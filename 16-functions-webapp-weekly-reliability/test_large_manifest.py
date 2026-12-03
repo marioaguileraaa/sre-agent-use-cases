@@ -74,7 +74,7 @@ class LargeManifestTest(unittest.TestCase):
             self.assertEqual(len(index["chunks"]), 20)
             self.assertTrue(all(0 < e["count"] <= 4096 and 0 < e["bytes"] <= 1024**2 for e in index["chunks"]))
             self.assertEqual(hashlib.sha256(store.blobs[ROOT]).hexdigest(), store.rows[final_key]["ManifestSha256"])
-            snap = weekly.collect([], sample.WINDOW, store, sample.CFG, provenance="synthetic")
+            snap = weekly.collect_durable([], sample.WINDOW, store, sample.CFG, provenance="synthetic")
             run = snap["durable"]["jobs"][0]["runs"][0]
             m = run["manifest"]
             self.assertEqual((m["status"], m["format_version"], m["verified_chunks"], m["count"]),
@@ -142,7 +142,7 @@ class LargeManifestTest(unittest.TestCase):
             return page(number)
         for reader, status in ((missing_last,"not_found"), (corrupt_last,"digest_mismatch"), (budget_at_last,"budget")):
             with self.subTest(status=status), patch.object(store, "chunk", side_effect=reader):
-                snap = weekly.collect([], sample.WINDOW, store, sample.CFG, provenance="synthetic")
+                snap = weekly.collect_durable([], sample.WINDOW, store, sample.CFG, provenance="synthetic")
                 r = snap["durable"]["jobs"][0]["runs"][0]
                 self.assertEqual((r["outcome"], r["manifest"]["status"], r["controls"]), ("success",status,{}))
                 self.assertNotIn("count", r["manifest"])
@@ -157,7 +157,7 @@ class LargeManifestTest(unittest.TestCase):
         with patch.dict(sys.modules, {"durable":None,"producer":None,"segmented_example":None,"azure.identity":None}), \
                 patch("socket.create_connection",side_effect=AssertionError("offline only")):
             exec(compile(code,"<standalone>","exec"),namespace)
-            snap=namespace["collect"]([],sample.WINDOW,store,sample.CFG,provenance="synthetic")
+            snap=namespace["collect_durable"]([],sample.WINDOW,store,sample.CFG,provenance="synthetic")
             html=namespace["render"](snap)
         self.assertNotIn("finish",namespace)
         self.assertEqual(snap["durable"]["jobs"][0]["runs"][0]["manifest"]["verified_chunks"],3)
@@ -201,7 +201,7 @@ class LargeManifestTest(unittest.TestCase):
         self.assertEqual(final["ManifestSha256"], hashlib.sha256(expected).hexdigest())
         never = Mock(side_effect=AssertionError("v1 has no pages"))
         with patch.object(store, "chunk", never):
-            snap = weekly.collect([], sample.WINDOW, store, sample.CFG, provenance="synthetic")
+            snap = weekly.collect_durable([], sample.WINDOW, store, sample.CFG, provenance="synthetic")
         m = snap["durable"]["jobs"][0]["runs"][0]["manifest"]
         self.assertEqual((m["status"],m["count"]), ("verified",3))
         self.assertNotIn("format_version", m)

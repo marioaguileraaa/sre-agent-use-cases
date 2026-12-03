@@ -82,4 +82,4 @@ def make_snapshot():
     store = MemoryLedger()
     partition = write_run(store, document())
     store.create_entity({"PartitionKey": partition, "RowKey": "seal", "Complete": True, "EventCount": 2})
-    return weekly.collect([], WINDOW, store, CFG, provenance="synthetic")
+    return weekly.collect_durable([], WINDOW, store, CFG, provenance="synthetic")

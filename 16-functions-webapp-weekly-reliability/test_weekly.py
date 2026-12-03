@@ -108,10 +108,11 @@ class WeeklyTest(unittest.TestCase):
             result=namespace["main"]("self_test")
             html=Path(result["report_path"]).read_text(encoding="utf-8")
             snap=json.loads(Path(result["snapshot_path"]).read_text(encoding="utf-8"))
-            self.assertEqual((snap["schema_version"],snap["source"],snap["durable"]["dataset"]),(2,"synthetic","synthetic"))
+            self.assertEqual((snap["schema_version"],snap["source"],snap["insights"]["status"]),(2,"synthetic","ok"))
+            self.assertEqual(snap["durable"]["status"],"not_configured")
             self.assertEqual(Path(result["report_path"]).read_bytes(),namespace["render"](snap).encode("utf-8"))
             self.assertEqual(Path(result["snapshot_path"]).read_bytes(),json.dumps(snap,indent=2).encode("utf-8"))
-            self.assertEqual(namespace["BRAND"],{"name":"","accent":"#245573","lang":"en","logo":""})
+            self.assertEqual((namespace["BRAND"]["name"],namespace["BRAND"]["lang"],namespace["BRAND"]["logo"]),("","en",""))
             self.assertIn('<html lang="en">',html)
             self.assertEqual(output.getvalue(),"")
             with self.assertRaisesRegex(ValueError,"config"):
@@ -165,7 +166,7 @@ class WeeklyTest(unittest.TestCase):
             weekly.metric_lane({"error":{},"value":[]},"Requests",WINDOW)
 
     def test_metrics_and_durable_fixtures_remain_separate(self):
-        with_data=weekly.demo_snapshot()
+        with_data=weekly.durable_snapshot()
         job=with_data["durable"]["jobs"][0]
         self.assertEqual((job["expected"],job["not_recorded"],job["duplicates"],job["manual"]),(5,1,1,1))
         runs=job["runs"]
@@ -180,7 +181,7 @@ class WeeklyTest(unittest.TestCase):
         proof=info["functions"]["catalog-refresh"]
         self.assertEqual((proof["records_read"],proof["table_http"],proof["blob_reads"],proof["manifests_verified"]),(12,None,{"ok":5},4))
         self.assertIsNone(job["missing"])
-        limited=weekly.demo_snapshot(telemetry=False)
+        limited=weekly.durable_snapshot(telemetry=False)
         self.assertEqual(limited["durable"]["status"],"not_configured")
         self.assertEqual(with_data["apps"],limited["apps"])
         self.assertEqual(sum(limited["apps"][-1]["lanes"]["http5xx"]["days"]),9)
@@ -198,7 +199,7 @@ class WeeklyTest(unittest.TestCase):
             self.assertEqual(json.loads(Path(first["snapshot_path"]).read_text(encoding="utf-8")), real)
 
     def test_verified_manifest_controls_distinguish_intent_effect_action_and_process_errors(self):
-        job=weekly.demo_snapshot()["durable"]["jobs"][0]
+        job=weekly.durable_snapshot()["durable"]["jobs"][0]
         regular,cancelled,retry,timeout,unfinished,unverified=job["runs"]
         self.assertEqual(timeout["baseline"],{"n":10,"median_ms":85000,"ratio":2.12})
         self.assertIsNone(cancelled["baseline"])

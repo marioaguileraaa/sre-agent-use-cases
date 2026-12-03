@@ -1,0 +1,106 @@
+{
+  "schema_version": 2,
+  "source": "synthetic",
+  "scope": "seed-insights",
+  "window": {
+    "start": "2025-01-27T00:00:00Z",
+    "end": "2025-02-03T00:00:00Z"
+  },
+  "function_keys": [
+    "catalog-busy",
+    "catalog-read",
+    "catalog-slow",
+    "catalog-validation"
+  ],
+  "inventory": [],
+  "web_dependency_aliases": [],
+  "apps": [
+    {
+      "alias": "web-01",
+      "kind": "web",
+      "lanes": {
+        "requests": {
+          "status": "partial",
+          "days": [
+            null,
+            null,
+            null,
+            null,
+            35,
+            28,
+            null
+          ]
+        },
+        "http5xx": {
+          "status": "partial",
+          "days": [
+            null,
+            null,
+            null,
+            null,
+            0,
+            1,
+            null
+          ]
+        }
+      }
+    }
+  ],
+  "durable": {
+    "dataset": null,
+    "status": "not_configured",
+    "jobs": []
+  },
+  "insights": {
+    "status": "empty",
+    "scope": "function_window",
+    "business_run_correlation": "not_established",
+    "functions": {
+      "catalog-read": {
+        "status": "empty",
+        "http": null,
+        "permission_check": "not_reported",
+        "requests": null,
+        "exceptions": null,
+        "dependencies": null
+      },
+      "catalog-busy": {
+        "status": "empty",
+        "http": null,
+        "permission_check": "not_reported",
+        "requests": null,
+        "exceptions": null,
+        "dependencies": null
+      },
+      "catalog-slow": {
+        "status": "empty",
+        "http": null,
+        "permission_check": "not_reported",
+        "requests": null,
+        "exceptions": null,
+        "dependencies": null
+      },
+      "catalog-validation": {
+        "status": "empty",
+        "http": null,
+        "permission_check": "not_reported",
+        "requests": null,
+        "exceptions": null,
+        "dependencies": null
+      }
+    },
+    "web_apps": {
+      "web-01": {
+        "scope": "web_window",
+        "status": "empty",
+        "http": null,
+        "permission_check": "not_reported",
+        "requests": null
+      }
+    }
+  },
+  "run_correlation": {
+    "status": "not_configured",
+    "functions": {}
+  }
+}

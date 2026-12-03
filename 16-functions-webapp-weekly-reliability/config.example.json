@@ -1,16 +1,26 @@
 {
   "identity": "<REPORTING_UAMI_CLIENT_ID>",
   "sites": [
-    {"kind": "function", "resource_id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Web/sites/<FUNCTION_APP>"},
-    {"kind": "web", "resource_id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Web/sites/<WEB_APP>"}
+    {"kind":"function","resource_id":"/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Web/sites/<FUNCTION_APP>"},
+    {"kind":"web","resource_id":"/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Web/sites/<WEB_APP>"}
   ],
-  "ledger": {
-    "account": "<STORAGE_ACCOUNT_NAME>",
-    "table": "<EXECUTION_TABLE_NAME>",
-    "container": "<MANIFEST_CONTAINER_NAME>",
-    "dataset": "operational",
-    "jobs": [
-      {"key": "catalog-refresh", "cron": "0 0 6 * * MON-FRI", "zone": "UTC", "enabled": true, "dependencies": ["seed-index"]}
-    ]
-  }
+  "function_keys": ["catalog-read","catalog-busy","catalog-slow","catalog-validation"],
+  "insights": {
+    "sources": [{
+      "component_id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Insights/components/<FUNCTIONS_COMPONENT>",
+      "role": "<OBSERVED_FUNCTIONS_CLOUD_ROLE>",
+      "functions": {
+        "catalog-read": {"operation":"CatalogRead"},
+        "catalog-busy": {"operation":"CatalogBusy"},
+        "catalog-slow": {"operation":"CatalogSlow"},
+        "catalog-validation": {"operation":"CatalogValidation"}
+      }
+    }],
+    "web_sources": [{
+      "component_id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Insights/components/<WEB_COMPONENT>",
+      "role": "<OBSERVED_WEB_CLOUD_ROLE>",
+      "site_alias": "web-01"
+    }]
+  },
+  "repository_access": {"host":"github.com","owner":"<APPROVED_OWNER>","name":"<APPROVED_REPOSITORY>","roots":["<APPROVED_FUNCTIONS_DIRECTORY>"]}
 }

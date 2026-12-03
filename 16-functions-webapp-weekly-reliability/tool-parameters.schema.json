@@ -3,9 +3,15 @@
   "properties": {
     "operation": {
       "type": "string",
-      "enum": ["self_test", "preflight", "report", "preview", "execution_metrics"],
+      "enum": ["self_test", "preflight", "report", "preview", "execution_metrics", "report_durable"],
       "default": "report",
-      "description": "Use report for the last closed UTC week, preview for a provisional manual read, execution_metrics for current-week Function App counters only, preflight for source coverage without files, or self_test for an offline demonstration."
+      "description": "Use report or preview for Application Insights; execution_metrics for Function App counters only; report_durable for the optional receipt route; preflight for coverage; self_test for a synthetic offline report."
+    },
+    "code_context": {
+      "type": "string",
+      "maxLength": 16384,
+      "default": "",
+      "description": "Leave empty for collection. For the second call in the same thread and mode, send a JSON string of at most 16 KiB UTF-8: original key, original revision and 1-12 verified source citation items. No source text, queries, credentials or caller-selected URLs."
     }
   },
   "additionalProperties": false

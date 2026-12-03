@@ -363,6 +363,101 @@ def baseline(run,pool,required_parameters=()):
     return {"n":len(durations),"median_ms":median,"ratio":round(run["duration_ms"]/median,2) if median>0 else None}
 
 
+def validate_jobs(jobs):
+    """Validate the declared inventory; a storage account is not part of a schedule."""
+    if not isinstance(jobs, list) or not 1 <= len(jobs) <= 24:
+        raise ValueError("expected one to 24 jobs")
+    seen = set()
+    for job in jobs:
+        if not isinstance(job, dict) or set(job) - {
+            "key",
+            "cron",
+            "zone",
+            "enabled",
+            "fold",
+            "dependencies",
+            *RANGE_FIELDS,
+            "baseline_keys",
+            "deployment",
+            "upstream",
+            "max_lag_s",
+            "lookback_days",
+            "expected_parameters",
+            "warnings_max",
+            "schedule_kind",
+            "effective_from",
+            "effective_until",
+        }:
+            raise ValueError("ledger job keys")
+        k = job.get("key")
+        if not isinstance(k, str) or not re.fullmatch(SAFE_KEY, k) or k in seen:
+            raise ValueError("unique safe job key")
+        seen.add(k)
+        if job.get("schedule_kind", "timer") not in ("timer", "manual_only", "unknown"):
+            raise ValueError("schedule_kind")
+        for boundary in ("effective_from", "effective_until"):
+            if boundary in job:
+                utc(job[boundary])
+        if (
+            "effective_from" in job
+            and "effective_until" in job
+            and utc(job["effective_from"]) >= utc(job["effective_until"])
+        ):
+            raise ValueError("empty effective schedule")
+        if job.get("deployment", "deployed") not in ("deployed", "not_deployed", "unknown"):
+            raise ValueError("deployment")
+        for field in ("max_lag_s", "lookback_days", "warnings_max"):
+            if field in job and not nat(job[field]):
+                raise ValueError("invalid threshold")
+        expected = job.get("expected_parameters", {})
+        if (
+            not isinstance(expected, dict)
+            or set(expected) - SAFE_PARAMETERS
+            or any(type(v) is not bool if k == "dry_run" else not nat(v) for k, v in expected.items())
+        ):
+            raise ValueError("expected parameters")
+        required = job.get("baseline_keys", [])
+        if (
+            not isinstance(required, list)
+            or not all(isinstance(s, str) and s in SAFE_PARAMETERS for s in required)
+            or len(required) != len(set(required))
+        ):
+            raise ValueError("baseline_keys")
+        if job.get("enabled") is not None and type(job["enabled"]) is not bool:
+            raise ValueError("enabled: true, false or null")
+        if job.get("fold", "unknown") not in ("unknown", "first", "second", "both"):
+            raise ValueError("fold")
+        for key, pat in (("zone", r"[a-zA-Z0-9_+/-]{1,64}"), ("cron", r"[a-zA-Z0-9 */,?-]{1,100}")):
+            if job.get(key) is not None and (
+                not isinstance(job[key], str) or not re.fullmatch(pat, job[key])
+            ):
+                raise ValueError("ledger " + key)
+        deps = job.get("dependencies", [])
+        if (
+            not isinstance(deps, list)
+            or len(deps) > 32
+            or not all(isinstance(s, str) and re.fullmatch(SAFE_KEY, s) for s in deps)
+            or len(set(deps)) != len(deps)
+        ):
+            raise ValueError("dependency aliases")
+        for field in RANGE_FIELDS:
+            if field not in job:
+                continue
+            band = job[field]
+            if (
+                not isinstance(band, list)
+                or len(band) != 2
+                or not all(nat(x) for x in band)
+                or band[0] > band[1]
+            ):
+                raise ValueError(field)
+    for j in jobs:
+        if "upstream" in j and (j["upstream"] not in seen or j["upstream"] == j["key"]):
+            raise ValueError("upstream must be a different configured job")
+    return seen
+
+
+
 def ledger_config(cfg):
     if not isinstance(cfg,dict) or set(cfg)-{"reference"}!={"account","table","container","dataset","jobs"}:
         raise ValueError("ledger keys")
@@ -372,55 +467,7 @@ def ledger_config(cfg):
             raise ValueError("ledger "+k)
     if cfg["dataset"]!="operational" or not isinstance(cfg["jobs"],list) or not 1<=len(cfg["jobs"])<=24:
         raise ValueError("ledger dataset / jobs")
-    seen=set()
-    for job in cfg["jobs"]:
-        if not isinstance(job,dict) or set(job)-{"key","cron","zone","enabled","fold","dependencies",*RANGE_FIELDS,"baseline_keys",
-            "deployment","upstream","max_lag_s","lookback_days","expected_parameters","warnings_max",
-            "schedule_kind","effective_from","effective_until"}:
-            raise ValueError("ledger job keys")
-        k=job.get("key")
-        if not isinstance(k,str) or not re.fullmatch(SAFE_KEY,k) or k in seen:
-            raise ValueError("unique safe job key")
-        seen.add(k)
-        if job.get("schedule_kind","timer") not in ("timer","manual_only","unknown"):
-            raise ValueError("schedule_kind")
-        for boundary in ("effective_from","effective_until"):
-            if boundary in job:
-                utc(job[boundary])
-        if "effective_from" in job and "effective_until" in job and utc(job["effective_from"])>=utc(job["effective_until"]):
-            raise ValueError("empty effective schedule")
-        if job.get("deployment","deployed") not in ("deployed","not_deployed","unknown"):
-            raise ValueError("deployment")
-        for field in ("max_lag_s","lookback_days","warnings_max"):
-            if field in job and not nat(job[field]):
-                raise ValueError("invalid threshold")
-        expected=job.get("expected_parameters",{})
-        if (not isinstance(expected,dict) or set(expected)-SAFE_PARAMETERS
-            or any(type(v) is not bool if k=="dry_run" else not nat(v) for k,v in expected.items())):
-            raise ValueError("expected parameters")
-        required=job.get("baseline_keys",[])
-        if (not isinstance(required,list) or not all(isinstance(s,str) and s in SAFE_PARAMETERS for s in required)
-                or len(required)!=len(set(required))):
-            raise ValueError("baseline_keys")
-        if job.get("enabled") is not None and type(job["enabled"]) is not bool:
-            raise ValueError("enabled: true, false or null")
-        if job.get("fold","unknown") not in ("unknown","first","second","both"):
-            raise ValueError("fold")
-        for key,pat in (("zone",r"[a-zA-Z0-9_+/-]{1,64}"),("cron",r"[a-zA-Z0-9 */,?-]{1,100}")):
-            if job.get(key) is not None and (not isinstance(job[key],str) or not re.fullmatch(pat,job[key])):
-                raise ValueError("ledger "+key)
-        deps=job.get("dependencies",[])
-        if not isinstance(deps,list) or len(deps)>32 or not all(isinstance(s,str) and re.fullmatch(SAFE_KEY,s) for s in deps) or len(set(deps))!=len(deps):
-            raise ValueError("dependency aliases")
-        for field in RANGE_FIELDS:
-            if field not in job:
-                continue
-            band=job[field]
-            if not isinstance(band,list) or len(band)!=2 or not all(nat(x) for x in band) or band[0]>band[1]:
-                raise ValueError(field)
-    for j in cfg["jobs"]:
-        if "upstream" in j and (j["upstream"] not in seen or j["upstream"]==j["key"]):
-            raise ValueError("upstream must be a different configured job")
+    seen=validate_jobs(cfg["jobs"])
     if "reference" in cfg:
         ref=cfg["reference"]
         allowed={j["key"] for j in cfg["jobs"] if j.get("deployment","deployed")=="deployed"}

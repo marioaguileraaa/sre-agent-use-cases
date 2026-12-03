@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Weekly reliability review</title>
+<style>
+:root{color-scheme:light;--text:#202c2b;--muted:#4e6260;--accent:#2c605a;--line:#cbd7d3;--wash:#edf3f0;--paper:#fbfcfa;font:100%/1.5 system-ui,sans-serif;color:var(--text);background:var(--paper)}
+*{box-sizing:border-box}body{margin:0}a{color:var(--accent);text-underline-offset:.18em}button,select{font:inherit;color:inherit;background:#fff;border:1px solid #81948e;border-radius:.25rem;padding:.38rem .65rem}button,summary,select{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}:focus-visible{outline:3px solid #3971a0;outline-offset:3px}
+.wrap{width:min(79rem,calc(100% - 3rem));margin-inline:auto}.skip{position:absolute;left:1rem;top:-5rem;padding:.5rem 1rem;background:white}.skip:focus{top:.5rem;z-index:2}
+.toolbar{border-bottom:1px solid var(--line);background:#fff}.toolbar .wrap,.tools,.stackhead{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap}.toolbar .wrap{min-height:3.5rem;padding-block:.4rem}.tools{justify-content:flex-end}.toolbar strong{color:var(--accent);font-weight:650}.intro{padding:clamp(2rem,4vw,4rem) 0 1.6rem;max-width:70rem}.intro h1,h2{font-family:ui-serif,Georgia,serif;font-weight:500;line-height:1.13;color:#193e37}.intro h1{font-size:clamp(2.4rem,5vw,4.6rem);letter-spacing:-.04em;margin:.2rem 0 1rem}h2{font-size:clamp(1.7rem,2.4vw,2.35rem);margin:.1rem 0 .45rem}h3{font-size:1.12rem;margin:.9rem 0 .35rem}h4{margin:.75rem 0 .25rem;font-size:1rem}p{margin:.35rem 0 .8rem}.intro p,.note{color:var(--muted);max-width:83ch}.intro p:first-child{margin:0;font:600 .85rem/1.4 system-ui,sans-serif}
+.layout{display:grid;grid-template-columns:12rem minmax(0,1fr);gap:clamp(1.5rem,3vw,3rem);align-items:start;padding-bottom:3rem}
+nav{position:sticky;top:.75rem;display:grid;gap:.35rem;padding-top:1rem;border-top:1px solid var(--line)}nav a{font-size:.92rem;padding:.15rem 0}
+.content{min-width:0}section{border-top:1px solid var(--line);padding:1.25rem 0 1.85rem;scroll-margin:.75rem}.stackhead>label{white-space:nowrap}
+article{padding:.75rem 0 .95rem;border-top:1px dashed var(--line)}article h3{margin:0 0 .5rem}
+.readout{display:flex;gap:.4rem;flex-wrap:wrap;align-items:baseline}.readout span{display:inline-block}
+.state{display:inline-block;border:1px solid #aebfb9;border-radius:.18rem;padding:.04rem .4rem;color:#284e46;background:#f1f6f3;font-size:.86rem}
+.gap{background:#fcf1e4;color:#68431c;border-color:#d8b891}code,.measure,time{font-variant-numeric:tabular-nums}code{font:.92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.sheet{max-width:100%;overflow-x:auto;margin:.5rem 0 1rem;border:1px solid var(--line);border-radius:.2rem;background:white}.sheet:focus-visible{outline-offset:1px}
+table{border-collapse:collapse;min-width:100%;font-size:.92rem;line-height:1.4}caption{text-align:left;padding:.45rem .65rem;background:var(--wash);font-weight:600}
+th,td{text-align:left;vertical-align:top;padding:.45rem .65rem;border-bottom:1px solid #e0e7e3}thead th{font-size:.82rem;color:#3e534c;font-weight:650}
+tbody tr:last-child>*{border-bottom:none}th[scope=row]{font-weight:570}
+#finding-list th[scope=row]{white-space:nowrap}#finding-list caption{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#period{display:flex;flex-wrap:wrap;align-items:baseline;gap:.12rem .45rem}#period time{white-space:nowrap}
+dl{display:grid;grid-template-columns:minmax(5rem,14rem) minmax(0,1fr);gap:.22rem .8rem;margin:.45rem 0 .85rem}dt{color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+details{margin:.45rem 0;padding:.3rem 0}summary{color:var(--accent);font-weight:600}details>div{padding:.4rem 0 .4rem .8rem;margin:.35rem 0}
+ul{padding-inline-start:1.2rem}li{margin:.25rem 0}footer{border-top:1px solid var(--line);padding:1rem 0 1.5rem;font-size:.85rem;color:var(--muted)}.empty{color:var(--muted);font-style:italic}
+@media(max-width:820px){.layout{grid-template-columns:minmax(0,1fr);gap:1rem}nav{position:static;display:flex;flex-wrap:wrap;gap:.15rem 1rem;border-left:none;border-top:1px solid var(--line);padding:.65rem 0 0}.wrap{width:calc(100% - 2rem)}}
+@media(max-width:480px){.wrap{width:calc(100% - 1.25rem)}.toolbar strong{flex-basis:100%}.tools{justify-content:flex-start}.intro{padding:1.65rem 0 1rem}dl{grid-template-columns:minmax(0,.95fr) minmax(0,1fr)}th,td{padding:.35rem .45rem}}
+@media print{@page{margin:13mm}body{background:#fff;font-size:9.5pt}.wrap{width:100%}.layout{display:block}.toolbar,.skip,nav,.interactive,footer{display:none!important}.intro{padding:.2rem 0 .5rem}.intro h1{font-size:23pt}.sheet{overflow:visible}table{font-size:8pt}thead{display:table-header-group}tr,h3,h4,summary{break-inside:avoid}h2,h3,h4,summary{break-after:avoid}.sheet,section,article{break-inside:auto}section{padding:.55rem 0}details>div{padding-left:.35rem}}
+:root{font-variant-numeric:tabular-nums;--rust:#8a381c;--rule:#9eb4ab;--tint:#e6efe9}::selection{background:#c9e5d7;color:#112c23}.intro{max-width:none;padding-bottom:1.75rem}.intro h1{margin-top:.15rem}.intro #period{font-weight:600;color:var(--text);margin-bottom:.5rem}.intro .headline{color:var(--text);font-size:clamp(1.05rem,2vw,1.35rem);max-width:70ch;margin:1.1rem 0}
+.kpis{display:flex;flex-wrap:wrap;gap:1.1rem 0;border-top:2px solid var(--accent);border-bottom:1px solid var(--line);margin-top:1.3rem;padding:1rem 0}.kpis div{flex:1 1 11rem;padding:0 1.15rem;border-inline-start:1px solid var(--line)}.kpis div:first-child{padding-inline-start:0;border:0}.kpis strong{display:block;font:500 clamp(1.8rem,3vw,2.7rem)/1.1 Georgia,serif;color:#193e37}.kpis span{font-size:.88rem;color:var(--muted)}.scope-note{font-size:.88rem;margin:.5rem 0 0}.empty-window{padding:.9rem 1rem;border:1px solid #d5bba0;background:#fcf4e8;color:#593c24;margin-bottom:1rem}
+#fallback{max-width:72ch;margin:1rem 0;padding:1rem;border:1px solid var(--rule);background:white}#fallback p{margin:.5rem 0}#fallback th,#fallback td{border-bottom:1px solid var(--line)}[hidden]{display:none!important}
+body:not(.ready) .layout,body:not(.ready) .tools,body:not(.ready) .kpis{display:none}
+.priority-list{list-style:decimal;padding-inline-start:1.8rem;margin:.35rem 0}.priority-list li{padding:.45rem 0 .55rem .25rem;border-bottom:1px solid var(--line)}.priority-list li::marker{font:600 1rem Georgia,serif;color:var(--rust)}.priority-list a{font-weight:650}.priority-list small{display:block;color:var(--muted)}
+.case-finding{border:0;border-top:1px solid var(--rule);padding:.8rem 0}.case-finding h3{color:#193e37}.case-finding dl{grid-template-columns:9.8rem minmax(0,1fr);margin:0}.case-finding dt{font-weight:600}.case-finding dd{max-width:73ch}.case-finding .owner{font-size:.85rem;color:var(--muted)}.source-link{overflow-wrap:anywhere}
+.function-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:1.15rem}.function-grid article{min-width:0;background:#fff;border:1px solid var(--line);padding:.9rem 1rem}.function-grid h3{font-size:1.12rem}.function-grid dl{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}.function-grid .sheet{margin-bottom:.25rem}
+h1,h2,.kpis strong{font-family:Georgia,"Times New Roman",serif}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}code{font-family:ui-monospace,Consolas,monospace}
+.activity-value{display:block;padding:.05rem .3rem;border-bottom:3px solid transparent;background:linear-gradient(to top,#d6e8df 0 3px,transparent 3px) no-repeat left bottom / var(--share) 100%}
+.edge{display:grid;grid-template-columns:minmax(8rem,1fr) 2.4rem minmax(7rem,1fr) minmax(12rem,1.4fr);gap:.65rem;align-items:center;padding:.65rem .2rem;border-top:1px solid var(--line)}.edge .route{height:1px;background:var(--rule);position:relative}.route::after{content:"";position:absolute;right:0;top:-3px;width:6px;height:6px;border-right:1px solid var(--accent);border-top:1px solid var(--accent);transform:rotate(45deg)}.edge small{color:var(--muted)}.coverage-cell{font-size:.84rem;white-space:nowrap}.coverage-cell.seen{color:#245b46}.coverage-cell.missing{color:#76502d}
+@media(max-width:600px){.kpis div,.kpis div:first-child{flex-basis:45%;padding:0 .55rem;border:none}.edge{grid-template-columns:minmax(0,1fr) 1.5rem minmax(0,1fr)}.edge small{grid-column:1/-1}.case-finding dl{grid-template-columns:minmax(6.7rem,.82fr) minmax(0,1.7fr)}}
+@media print{.kpis div{flex-basis:auto}.function-grid{display:block}.function-grid article{break-inside:avoid}.intro{padding:0}.priority-list li,.case-finding{break-inside:avoid}}
+</style>
+</head><body>
+<a class="skip" href="#evidence" data-msg="skip">Skip to evidence</a>
+<header class="toolbar"><div class="wrap"><strong data-msg="notebook">Application Insights · Functions and Web App</strong><div class="tools">
+<label for="lang" data-msg="language">Language</label><select id="lang"><option value="en" selected>English</option><option value="es">Español</option><option value="ca">Català</option></select>
+<button id="print" type="button" data-msg="print">Print</button></div></div></header>
+<main class="wrap" id="evidence"><div class="intro" id="cover"><p id="provenance"></p><h1 data-msg="title">Weekly reliability review</h1>
+<p id="period"></p><div id="fallback"><h2>Read-only summary</h2><p>Synthetic example · no live reads · 2025-01-27T00:00:00Z → 2025-02-03T00:00:00Z</p><div class="sheet"><table><thead><tr><th scope="col">Function</th><th scope="col">Host request rows</th><th scope="col">Failed host rows</th><th scope="col">Failed dependency rows</th><th scope="col">Exception rows</th></tr></thead><tbody><tr><th scope="row">catalog-busy</th><td>Not observed</td><td>Not observed</td><td>Not observed</td><td>Not observed</td></tr><tr><th scope="row">catalog-read</th><td>Not observed</td><td>Not observed</td><td>Not observed</td><td>Not observed</td></tr><tr><th scope="row">catalog-slow</th><td>Not observed</td><td>Not observed</td><td>Not observed</td><td>Not observed</td></tr><tr><th scope="row">catalog-validation</th><td>Not observed</td><td>Not observed</td><td>Not observed</td><td>Not observed</td></tr></tbody></table></div><p>Enable JavaScript for the full interactive report, or open the accompanying JSON. The end boundary is exclusive.</p></div><p data-msg="boundary">The interval includes the start, not the end. A dash means not evidenced, not zero.</p>
+<p class="headline" id="executive"></p><div id="empty-window" class="empty-window" hidden></div><div class="kpis" id="kpis"></div><p class="scope-note" id="kpi-scope"></p></div>
+<div class="layout"><nav aria-label="Report"><a href="#priorities" data-msg="firstTitle">What to review first</a><a href="#findings" data-msg="findingTitle">What the SRE Agent found</a><a href="#code" data-msg="whereCode">Where to look in the code</a><a href="#applications" data-msg="functionTitle">Function cards</a><a href="#activity" data-msg="activityTitle">Activity per day and P95</a><a href="#dependencies" data-msg="mapTitle">Dependency map</a><a href="#web" data-msg="webTitle">Web App</a><a href="#coverage" data-msg="dayCoverage">Day-by-day coverage</a><a href="#platform" data-msg="platformTitle">Platform metrics</a><a href="#register" data-msg="sourceTitle">Sources and limits</a></nav>
+<div class="content">
+<section id="priorities"><h2 data-msg="firstTitle">What to review first</h2><p class="note" data-msg="firstNote"></p><div id="priority-list"></div></section>
+<section id="findings"><h2 data-msg="findingTitle"></h2><p class="note" data-msg="findingNote"></p><div id="finding-list"></div></section>
+<section id="code"><h2 data-msg="whereCode">Where to look in the code</h2><p class="note" data-msg="codeNote"></p><div id="code-list"></div></section>
+<section id="applications"><div class="stackhead"><h2 data-msg="functionTitle"></h2><label class="interactive"><span data-msg="filter"></span> <select id="function-filter"></select></label></div>
+<p class="note" data-msg="functionNote"></p><div id="function-list" class="function-grid"></div></section>
+<section id="activity"><h2 data-msg="activityTitle">Activity per day and P95</h2><p class="note" data-msg="activityNote"></p><div id="activity-list"></div></section>
+<section id="dependencies"><h2 data-msg="mapTitle">Dependency map</h2><p class="note" data-msg="mapNote"></p><div id="edge-list"></div></section>
+<section id="web"><h2 data-msg="webTitle"></h2><p class="note" data-msg="webNote"></p><div id="web-list"></div></section>
+<section id="coverage"><h2 data-msg="dayCoverage">Day-by-day coverage</h2><p class="note" data-msg="coverageNote"></p><div id="coverage-list"></div></section>
+<section id="platform"><h2 data-msg="platformTitle"></h2><p class="note" data-msg="platformNote"></p><div id="platform-list"></div><button id="csv" type="button" class="interactive" data-msg="csv"></button></section>
+<section id="register"><h2 data-msg="sourceTitle"></h2><div id="source-list"></div></section></div></div></main>
+<footer><div class="wrap" data-msg="foot"></div></footer>
+<noscript>The read-only summary above works without JavaScript. No network connection is needed.</noscript>
+<script type="application/json" id="snapshot">{"schema_version":2,"source":"synthetic","scope":"seed-insights","window":{"start":"2025-01-27T00:00:00Z","end":"2025-02-03T00:00:00Z"},"function_keys":["catalog-busy","catalog-read","catalog-slow","catalog-validation"],"inventory":[],"web_dependency_aliases":[],"apps":[{"alias":"web-01","kind":"web","lanes":{"requests":{"status":"partial","days":[null,null,null,null,35,28,null]},"http5xx":{"status":"partial","days":[null,null,null,null,0,1,null]}}}],"durable":{"dataset":null,"status":"not_configured","jobs":[]},"insights":{"status":"empty","scope":"function_window","business_run_correlation":"not_established","functions":{"catalog-read":{"status":"empty","http":null,"permission_check":"not_reported","requests":null,"exceptions":null,"dependencies":null},"catalog-busy":{"status":"empty","http":null,"permission_check":"not_reported","requests":null,"exceptions":null,"dependencies":null},"catalog-slow":{"status":"empty","http":null,"permission_check":"not_reported","requests":null,"exceptions":null,"dependencies":null},"catalog-validation":{"status":"empty","http":null,"permission_check":"not_reported","requests":null,"exceptions":null,"dependencies":null}},"web_apps":{"web-01":{"scope":"web_window","status":"empty","http":null,"permission_check":"not_reported","requests":null}}},"run_correlation":{"status":"not_configured","functions":{}}}</script>
+<script type="application/json" id="settings">{"lang":"en"}</script>
+<script type="application/json" id="observations">[]</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = JSON.parse($("snapshot").textContent), B = JSON.parse($("settings").textContent);
+const findings = JSON.parse($("observations").textContent);
+const langs = ["ca","es","en"];
+const L = {
+  title:["Revisió setmanal de fiabilitat","Revisión semanal de fiabilidad","Weekly reliability review"],
+  skip:["Salta a les evidències","Saltar a las evidencias","Skip to evidence"],
+  notebook:["Application Insights · Funcions i Web App","Application Insights · Functions y Web App","Application Insights · Functions and Web App"],
+  language:["Idioma","Idioma","Language"],print:["Imprimeix","Imprimir","Print"],
+  boundary:["L’interval inclou l’inici, però no el final. Un guió indica que no hi ha evidència, no pas zero.","El intervalo incluye el inicio, pero no el final. Un guion indica que no hay evidencia, no cero.","The interval includes the start, not the end. A dash means not evidenced, not zero."],
+  closed:["Setmana UTC tancada","Semana UTC cerrada","Closed UTC week"],preview:["Interval provisional","Intervalo provisional","Provisional interval"],
+  synthetic:["Exemple sintètic · sense lectures en directe","Ejemplo sintético · sin lecturas en directo","Synthetic example · no live reads"],
+  live:["Observació en directe","Observación en directo","Live observation"],
+  findingTitle:["Què ha trobat l’agent SRE","Qué ha encontrado el agente SRE","What the SRE Agent found"],
+  findingNote:["L’evidència prové de la telemetria retinguda. Les hipòtesis i els responsables suggerits són orientacions d’investigació.","La evidencia procede de la telemetría retenida. Las hipótesis y los responsables sugeridos orientan la investigación.","Evidence comes from retained telemetry. Hypotheses, next checks and suggested owner roles guide investigation; they are not source observations."],
+  noFindings:["No s’ha observat cap senyal qualificat a les fonts llegides; no és una garantia d’absència de fallades.","No se ha observado ninguna señal válida en las fuentes leídas; no garantiza que no hubiera fallos.","No qualifying signal was observed in the available sources. This is not an all-clear."],
+  observed:["Senyal observat","Señal observada","Observed signal"],citationCount:["Cites de codi rebudes","Citas de código recibidas","Source citations received"],
+  requestSignal:["Sol·licituds fallides","Solicitudes fallidas","Failed requests"],dependencySignal:["Dependències fallides","Dependencias fallidas","Failed dependencies"],
+  exceptionSignal:["Files d’excepció","Filas de excepción","Exception rows"],web_http_503:["Resposta 503 amb unió verificada","Respuesta 503 con unión verificada","Joined 503 response"],
+  client_deadline:["Termini de client exhaurit","Plazo de cliente agotado","Client deadline"],marked_final:["Final marcat diferent d’èxit","Final marcado distinto de éxito","Marked non-success outcome"],
+  scheduleSignal:["Diferència entre franges i registres","Diferencia entre franjas y registros","Schedule-to-record difference"],finalSignal:["Resultat final diferent d’èxit","Resultado final distinto de éxito","Non-success ledger outcome"],
+  timingSignal:["Retard o final no registrat","Retraso o final no registrado","Late start or unrecorded final"],business_control:["Diferència en una comprovació declarada","Diferencia en un control declarado","Declared control discrepancy"],
+  functionTitle:["Fitxes de funció","Fichas de función","Function cards"],
+  functionNote:["Les files retingudes d’Application Insights no són execucions de negoci úniques. Una fila amb fallada requereix un resultat negatiu explícit.","Las filas retenidas de Application Insights no son ejecuciones de negocio únicas. Una fila fallida requiere un resultado negativo explícito.","Application Insights counts retained rows, not distinct business runs. A failed row requires an explicit unsuccessful result."],
+  webTitle:["Telemetria web","Telemetría web","Web telemetry"],
+  webNote:["Lectura independent de sol·licituds web. Un codi 5xx observat no identifica la funció que ha fet la crida.","Lectura independiente de solicitudes web. Un código 5xx observado no identifica la función que hizo la llamada.","An independent read of Web requests. An observed 5xx response does not identify a calling function."],
+  platformTitle:["Mètriques de plataforma","Métricas de plataforma","Platform metrics"],
+  platformNote:["Comptadors de cada lloc per dia UTC. No demostren el resultat d’una funció. Els dies sense mostres no són zeros.","Contadores de cada sitio por día UTC. No demuestran el resultado de una función. Los días sin muestras no son ceros.","Site counters by UTC day. They do not prove a function outcome. Days without samples are not zeros."],
+  sourceTitle:["Fonts i límits","Fuentes y límites","Sources and limits"],
+  all:["Totes","Todas","All"],filter:["Funció","Función","Function"],alias:["Àlies","Alias","Alias"],
+  noFunctions:["No hi ha funcions identificades a l’inventari autoritzat.","No hay funciones identificadas en el inventario autorizado.","No functions identified in the authorized inventory."],
+  noWeb:["Cap font de telemetria web configurada.","No se ha configurado ninguna fuente de telemetría web.","No Web telemetry source configured."],
+  noPlatform:["Cap sèrie de plataforma en aquest interval.","No hay series de plataforma en este intervalo.","No platform series in this interval."],
+  source:["Font","Fuente","Source"],status:["Estat","Estado","Status"],permissions:["Abast de permisos","Alcance de permisos","Permission scope"],
+  permissionNote:["La cobertura de permisos no equival a una ingesta completa.","La cobertura de permisos no equivale a una ingesta completa.","Permission coverage is not proof of complete ingestion."],
+  visible_rows_only:["Només les files visibles","Solo las filas visibles","Visible rows only"],scope_checked:["Abast comprovat","Alcance comprobado","Scope checked"],
+  restricted_or_unverifiable:["Restringit o no verificable","Restringido o no verificable","Restricted or unverifiable"],
+  not_reported:["No informat","No informado","Not reported"],not_received:["No rebut","No recibido","Not received"],
+  not_configured:["No configurat","No configurado","Not configured"],empty:["Sense files qualificades","Sin filas válidas observadas","No qualifying rows"],
+  denied:["Accés denegat","Acceso denegado","Access denied"],partial_result:["Resultat parcial","Resultado parcial","Partial result"],
+  partial:["Parcial","Parcial","Partial"],invalid:["No vàlid","No válido","Invalid"],ok:["Lectura disponible","Lectura disponible","Read available"],
+  verified:["Verificat","Verificado","Verified"],unknown:["Desconegut","Desconocido","Unknown"],unsealed:["Sense segell de completesa","Sin sello de completitud","Not sealed"],
+  not_offered:["No disponible al pla","No disponible en el plan","Not offered by plan"],not_deployed:["No desplegat","No desplegado","Not deployed"],
+  not_found:["No trobat","No encontrado","Not found"],source_timeout:["Temps d’espera de la font exhaurit","Tiempo de espera de la fuente agotado","Source timed out"],
+  query_rejected:["Consulta rebutjada","Consulta rechazada","Query rejected"],identity:["Identitat no disponible","Identidad no disponible","Identity unavailable"],
+  throttled:["Límit de peticions","Límite de solicitudes","Throttled"],unavailable:["No disponible","No disponible","Unavailable"],
+  success:["Èxit","Éxito","Success"],failure:["Fallada","Fallo","Failure"],timeout:["Temps exhaurit","Tiempo agotado","Timeout"],
+  interrupted:["Interromput","Interrumpido","Interrupted"],cancelled:["Cancel·lat","Cancelado","Cancelled"],missing_final:["Final no registrat","Final no registrado","Final not recorded"],
+  missing_start:["Inici no registrat","Inicio no registrado","Start not recorded"],no_basis:["Sense límits declarats","Sin límites declarados","No declared bounds"],
+  above:["Per sobre","Por encima","Above"],below:["Per sota","Por debajo","Below"],within:["Dins dels límits","Dentro de los límites","Within bounds"],
+  different_observed:["Versions observades diferents","Versiones observadas distintas","Observed versions differ"],matches_observed:["Coincideix amb la versió observada","Coincide con la versión observada","Matches observed version"],
+  noFacts:["No hi ha mesures verificades per a aquesta lectura; no es dedueix inactivitat.","No hay medidas verificadas para esta lectura; no se deduce inactividad.","No measurements verified for this read; inactivity is not inferred."],
+  telemetry:["Application Insights","Application Insights","Application Insights"],signal:["Senyal","Señal","Signal"],
+  requests:["Sol·licituds","Solicitudes","Requests"],exceptions:["Excepcions","Excepciones","Exceptions"],dependencies:["Dependències","Dependencias","Dependencies"],
+  rows:["Files retingudes","Filas retenidas","Retained rows"],items:["Elements ponderats","Elementos ponderados","Weighted items"],
+  failures:["Fallades explícites","Fallos explícitos","Explicit failures"],sampled:["Files amb mostreig","Filas con muestreo","Sampled rows"],
+  unknownWeights:["Files sense pes conegut","Filas sin peso conocido","Rows with unknown weight"],unknownSuccess:["Resultat desconegut","Resultado desconocido","Unknown success"],
+  lastFailure:["Última fallada (minut UTC)","Último fallo (minuto UTC)","Latest failure (UTC minute)"],
+  lastException:["Última excepció (minut UTC)","Última excepción (minuto UTC)","Latest exception (UTC minute)"],
+  last503:["Últim 503 (minut UTC)","Último 503 (minuto UTC)","Latest 503 (UTC minute)"],last5xx:["Últim 5xx (minut UTC)","Último 5xx (minuto UTC)","Latest 5xx (UTC minute)"],
+  latency:["Latència p95 (ms)","Latencia p95 (ms)","p95 latency (ms)"],durationRows:["Files amb durada","Filas con duración","Rows with duration"],
+  failedHTTP:["Dependències HTTP fallides","Dependencias HTTP fallidas","Failed HTTP dependencies"],failedSQL:["Dependències SQL fallides","Dependencias SQL fallidas","Failed SQL dependencies"],
+  missingCode:["Fallades HTTP sense codi","Fallos HTTP sin código","HTTP failures without a code"],timeoutClass:["Excepcions de classe timeout","Excepciones de clase timeout","Timeout-class exceptions"],
+  http503:["Files HTTP 503","Filas HTTP 503","HTTP 503 rows"],http5xx:["HTTP 5xx","HTTP 5xx","HTTP 5xx"],
+  uncoded:["Estat HTTP desconegut","Estado HTTP desconocido","Unknown HTTP status"],weightedNote:["El pes no és un recompte exacte d’execucions; el p95 només descriu les durades retingudes.","El peso no es un recuento exacto de ejecuciones; el p95 solo describe las duraciones retenidas.","Weights are not exact invocation totals; p95 describes retained durations only."],
+  daily:["Sèries diàries","Series diarias","Daily series"],series:["Sèrie","Serie","Series"],measures:["Detall de la lectura","Detalle de la lectura","Read details"],
+  declared:["Inventari declarat","Inventario declarado","Declared inventory"],schedule:["Calendari i zona","Calendario y zona","Schedule and zone"],
+  enabled:["Habilitat","Habilitado","Enabled"],yes:["Sí","Sí","Yes"],no:["No","No","No"],deployment:["Desplegament declarat","Despliegue declarado","Declared deployment"],
+  expected:["Franges esperades","Franjas esperadas","Expected slots"],expectedDeps:["Àlies de dependència declarats","Alias de dependencia declarados","Declared dependency aliases"],
+  inventoryNote:["El calendari i les dependències són declaracions de l’inventari, no activitat observada.","El calendario y las dependencias son declaraciones del inventario, no actividad observada.","Schedules and dependencies are inventory declarations, not observed activity."],
+  manual_only:["Només manual","Solo manual","Manual only"],deployed:["Desplegat","Desplegado","Deployed"],
+  ledger:["Registre d’execucions","Registro de ejecuciones","Run ledger"],records:["Registres llegits","Registros leídos","Records read"],
+  matched:["Franges coincidents","Franjas coincidentes","Matched slots"],notRecorded:["Franges sense registre","Franjas sin registro","Slots without a record"],
+  duplicates:["Franges duplicades","Franjas duplicadas","Duplicate slots"],manual:["Manual","Manual","Manual"],lastSeen:["Últim inici observat","Último inicio observado","Last observed start"],
+  nextSlot:["Franja següent prevista","Siguiente franja prevista","Next expected slot"],run:["Execució","Ejecución","Run"],outcome:["Resultat final","Resultado final","Terminal outcome"],
+  integrity:["Integritat","Integridad","Integrity"],manifest:["Manifest","Manifiesto","Manifest"],trigger:["Activador","Desencadenador","Trigger"],
+  duration:["Durada (ms)","Duración (ms)","Duration (ms)"],lag:["Retard d’inici (s)","Demora de inicio (s)","Start lag (s)"],
+  baseline:["Mediana comparable (ms)","Mediana comparable (ms)","Comparable median (ms)"],sampleSize:["Observacions comparables","Observaciones comparables","Comparable observations"],
+  baselineRatio:["Relació amb la mediana","Relación con la mediana","Ratio to median"],controls:["Controls declarats","Controles declarados","Declared controls"],
+  measure:["Mesura","Medida","Measure"],value:["Valor","Valor","Value"],bounds:["Límits declarats","Límites declarados","Declared bounds"],
+  input:["Entrada","Entrada","Input"],output:["Sortida","Salida","Output"],warnings:["Avisos","Avisos","Warnings"],
+  delete_candidates:["Candidats a eliminació","Candidatos a eliminación","Deletion candidates"],applied_deletes:["Eliminacions aplicades","Eliminaciones aplicadas","Applied deletions"],
+  action_errors:["Errors d’acció","Errores de acción","Action errors"],process_errors:["Errors de procés","Errores de proceso","Process errors"],
+  actions:["Accions verificades","Acciones verificadas","Verified actions"],chunks:["Segments verificats","Segmentos verificados","Verified chunks"],
+  freshness:["Comparació de versions","Comparación de versiones","Version comparison"],parameters:["Paràmetres observats","Parámetros observados","Observed parameters"],
+  mode:["Mode","Modo","Mode"],applied:["Aplicació","Aplicación","Apply"],dry_run:["Simulació","Simulación","Dry run"],
+  correlation:["Correlació opcional","Correlación opcional","Optional run correlation"],confirmed:["Execucions amb unió verificada","Ejecuciones con unión verificada","Runs with a verified join"],
+  markers:["Marcadors diferents confirmats","Marcadores distintos confirmados","Confirmed distinct markers"],finals:["Resultats finals marcats","Resultados finales marcados","Marked terminal outcomes"],
+  peer:["Dependència amb resposta verificada","Dependencia con respuesta verificada","Dependency with verified response"],responses:["Execucions amb resposta","Ejecuciones con respuesta","Runs with a response"],
+  response503:["Execucions amb resposta 503","Ejecuciones con respuesta 503","Runs with a 503 response"],deadlines:["Execucions amb termini de client exhaurit","Ejecuciones con plazo de cliente agotado","Runs with a client deadline"],
+  withoutCode:["Sense estat HTTP registrat","Sin estado HTTP registrado","Without recorded HTTP status"],latestFinal:["Últim final (minut UTC)","Último final (minuto UTC)","Latest final (UTC minute)"],
+  correlationNote:["Una unió només descriu registres compatibles observats. Un termini de client no confirma una resposta ni la identitat del servidor.","Una unión solo describe registros compatibles observados. Un plazo de cliente no confirma una respuesta ni la identidad del servidor.","A join describes matching observed records only. A client deadline does not confirm a response or identify a server."],
+  code:["Evidència de codi","Evidencia de código","Code evidence"],reported:["Cites de la segona lectura","Citas de la segunda lectura","Second-pass citations"],
+  received:["Rebut","Recibido","Received"],
+  receiptNote:["Una lectura correcta del contenidor o d’un objecte conegut no demostra una execució. El registre i el manifest es verifiquen per separat.","Una lectura correcta del contenedor o de un objeto conocido no demuestra una ejecución. El registro y el manifiesto se verifican por separado.","A readable container or known object does not prove a run. Event and manifest evidence are checked separately."],
+  container:["Lectura de metadades del contenidor","Lectura de metadatos del contenedor","Container metadata read"],reference:["Objecte de referència autoritzat","Objeto de referencia autorizado","Approved reference object"],
+  tableRead:["Lectura de la taula","Lectura de la tabla","Table read"],blobReads:["Lectures del manifest","Lecturas del manifiesto","Manifest reads"],
+  pairedEvents:["Parella d’esdeveniments","Par de eventos","Event pair"],historyWeeks:["Setmanes d’historial verificades","Semanas de historial verificadas","Verified history weeks"],
+  lastDependencyFailure:["Última dependència fallida (minut UTC)","Última dependencia fallida (minuto UTC)","Latest dependency failure (UTC minute)"],
+  connLimit:["L’absència de dades no estableix l’absència d’activitat.","La ausencia de datos no demuestra ausencia de actividad.","Missing data is not evidence of no activity."],
+  codeNote:["Les cites descriuen codi llegit en una revisió. No demostren desplegament, execució ni causa; el generador no autentica el connector.","Las citas describen código leído en una revisión. No demuestran despliegue, ejecución ni causa; el generador no autentica el conector.","Citations describe source read at one revision. They do not prove deployment, execution or cause; the generator does not authenticate the connector."],
+  pinned:["Context materialitzat","Contexto materializado","Materialized context"],languageCode:["Llenguatge","Lenguaje","Source language"],declaration:["Declaració","Declaración","Declaration"],
+  pathOnly:["Canvis de la ruta, no del símbol","Cambios de la ruta, no del símbolo","Path changes, not symbol changes"],coverage:["Cobertura temporal","Cobertura temporal","Time coverage"],
+  review:["Revisió de la persona responsable","Revisión de la persona responsable","Owner-attested review"],revision:["Revisió","Revisión","Revision"],
+  calls_http:["Fa una crida HTTP","Realiza una llamada HTTP","Calls HTTP"],propagates_failure:["Propaga la fallada","Propaga el fallo","Propagates failure"],
+  handles_timeout:["Gestiona el temps d’espera","Gestiona el tiempo de espera","Handles a timeout"],bounded_retry:["Reintent limitat","Reintento limitado","Bounded retry"],
+  returns_partial:["Retorna un resultat parcial","Devuelve un resultado parcial","Returns a partial result"],records_result:["Registra el resultat","Registra el resultado","Records a result"],
+  no_handling_verified:["Gestió no verificada","Gestión no verificada","Handling not verified"],
+  executions:["Comptador d’execucions","Contador de ejecuciones","Execution counter"],on_demand:["Execucions sota demanda","Ejecuciones bajo demanda","On-demand executions"],
+  always_ready:["Execucions sempre disponibles","Ejecuciones siempre disponibles","Always-ready executions"],
+  csv:["Descarrega les sèries de plataforma (CSV)","Descargar las series de plataforma (CSV)","Download platform series (CSV)"],
+  csvName:["series-de-plataforma.csv","series-de-plataforma.csv","platform-series.csv"],
+  timer:["Temporitzador","Temporizador","Timer"],failed:["Fallada","Fallo","Failed"],not_observed:["No observat","No observado","Not observed"],api_error:["Error de l’API","Error de la API","API error"],
+  not_attempted:["Lectura no intentada","Lectura no intentada","Read not attempted"],complete:["Completa","Completa","Complete"],
+  outside:["Fora de l’interval","Fuera del intervalo","Outside the interval"],not_provided:["No facilitat","No facilitado","Not supplied"],
+  other_revision:["Una altra revisió","Otra revisión","Different revision"],owner_attested:["Confirmat pel responsable","Confirmado por el responsable","Owner-attested"],
+  budget:["Límit de lectures assolit","Límite de lecturas alcanzado","Read budget reached"],too_large:["Supera el límit de mida","Supera el límite de tamaño","Exceeds the size limit"],
+  dns_error:["Error de DNS","Error de DNS","DNS error"],tls_error:["Error de TLS","Error de TLS","TLS error"],metric_rejected:["Mètrica rebutjada","Métrica rechazada","Metric rejected"],
+  count_mismatch:["Els recomptes no coincideixen","Los recuentos no coinciden","Counts do not match"],digest_mismatch:["La suma de verificació no coincideix","La suma de comprobación no coincide","Checksum mismatch"],
+  mode_mismatch:["Els modes no coincideixen","Los modos no coinciden","Modes do not match"],
+  limit:["Límit","Límite","Limit"],retention_days:["Dies de retenció","Días de retención","Retention days"],max_delete:["Màxim d’eliminacions","Máximo de eliminaciones","Maximum deletions"],lookback_days:["Dies d’historial","Días de historial","Lookback days"],
+  python:["Python","Python","Python"],csharp:["C#","C#","C#"],javascript:["JavaScript","JavaScript","JavaScript"],typescript:["TypeScript","TypeScript","TypeScript"],powershell:["PowerShell","PowerShell","PowerShell"],java:["Java","Java","Java"],
+  function:["Funció","Función","Function"],async_function:["Funció asíncrona","Función asíncrona","Async function"],method:["Mètode","Método","Method"],async_method:["Mètode asíncron","Método asíncrono","Async method"],
+  read:["Llegeix","Lee","Reads"],validate:["Valida","Valida","Validates"],write:["Escriu","Escribe","Writes"],summarize:["Resumeix","Resume","Summarizes"],
+  inputs:["Entrades","Entradas","Inputs"],outputs:["Sortides","Salidas","Outputs"],events:["Esdeveniments","Eventos","Events"],recordSubject:["Registres","Registros","Records"],
+  bug_fix:["Correcció d’un error","Corrección de un error","Bug fix"],feature_change:["Canvi funcional","Cambio funcional","Feature change"],compatibility:["Compatibilitat","Compatibilidad","Compatibility"],
+  dependency_update:["Actualització de dependència","Actualización de dependencia","Dependency update"],security_hardening:["Reforç de seguretat","Refuerzo de seguridad","Security hardening"],data_validation:["Validació de dades","Validación de datos","Data validation"],
+  error_handling:["Gestió d’errors","Gestión de errores","Error handling"],retry_policy:["Política de reintents","Política de reintentos","Retry policy"],timeout_policy:["Política de temps d’espera","Política de tiempos de espera","Timeout policy"],
+  rate_limit_handling:["Gestió del límit de peticions","Gestión del límite de solicitudes","Rate-limit handling"],idempotency:["Idempotència","Idempotencia","Idempotency"],observability:["Observabilitat","Observabilidad","Observability"],
+  performance:["Rendiment","Rendimiento","Performance"],retention_policy:["Política de retenció","Política de retención","Retention policy"],scheduling:["Programació","Programación","Scheduling"],
+  maintenance:["Manteniment","Mantenimiento","Maintenance"],refactor:["Reestructuració del codi","Reestructuración del código","Refactor"],documentation:["Documentació","Documentación","Documentation"],tests:["Proves","Pruebas","Tests"],
+  foot:["Generat a partir d’una única observació.","Generado a partir de una única observación.","Generated from a single observation."],
+  firstTitle:["Què cal revisar primer","Qué revisar primero","What to review first"],whereCode:["On mirar al codi","Dónde mirar en el código","Where to look in the code"],
+  firstNote:["Comenceu per les fallades del host; després, reviseu els errors de dependència que no van fer fallar la sol·licitud.","Empiece por los fallos del host; después revise los errores de dependencia aunque la solicitud haya terminado correctamente.","Start with host failures, then inspect dependency failures even when the host succeeded."],
+  hostKpi:["Sol·licituds de funció retingudes","Solicitudes de función retenidas","Retained Function requests"],hostBad:["Sol·licituds de funció fallides","Solicitudes de función fallidas","Failed Function requests"],
+  depBad:["Dependències fallides","Dependencias fallidas","Failed dependencies"],exRows:["Files d’excepció","Filas de excepción","Exception rows"],webBad:["Web App · HTTP 5xx","Web App · HTTP 5xx","Web App · HTTP 5xx"],
+  obsScope:["Funcions amb files de sol·licitud observades","Funciones con filas de solicitud observadas","Functions with observed request rows"],notAll:["Subtotals de files visibles; les fonts absents no es compten com a zeros.","Subtotales de filas visibles; las fuentes ausentes no se cuentan como ceros.","Visible-row subtotals only; missing sources do not count as zero."],
+  noAi:["No hi ha sol·licituds de funció observades en aquest interval UTC.","No se observaron solicitudes de función en este intervalo UTC.","No Function request rows were observed in this UTC window."],
+  checkWindow:["Comproveu l’interval, la ingestió, els permisos i la vinculació de l’emissor. Si la instrumentació és recent, utilitzeu preview per a la setmana oberta. Això no demostra que no hi hagués fallades.","Compruebe el intervalo, la ingesta, los permisos y la vinculación del emisor. Si la instrumentación es reciente, use preview para la semana abierta. Esto no demuestra que no hubiera fallos.","Check the window, ingestion, permissions and emitter binding. If instrumentation started recently, use preview for the open week. This is not an all-clear."],
+  hasFailures:["Hi ha fallades de funció i de dependència que cal investigar per separat.","Hay fallos de función y de dependencia que conviene investigar por separado.","Investigate host failures separately from failed dependency calls."],
+  hasDeps:["S’han observat fallades de dependència. No equivalen a fallades de funció.","Se observaron fallos de dependencia. No equivalen a fallos de función.","Dependency failures were observed. They are not the same as failed Function requests."],
+  hasHost:["Hi ha fallades en sol·licituds de funció retingudes.","Hay fallos en solicitudes de función retenidas.","Retained Function requests include explicit failures."],
+  webIssue:["Respostes 5xx de la Web App","Respuestas 5xx de la Web App","Web App returned 5xx responses"],webOwner:["Responsable de la Web App","Responsable de la Web App","Web App maintainer"],
+  webImpact:["El servidor web va registrar respostes d’error. No se n’identifiquen usuaris ni funcions que hi hagin trucat.","El servidor web registró respuestas de error. No se identifican usuarios ni Functions que lo hayan llamado.","The web server recorded unsuccessful responses. Affected users and calling Functions are not identified."],
+  webTheory:["Un error de l’aplicació web o d’una dependència és possible; la distribució de codis no els distingeix.","Es posible un error de la aplicación web o de una dependencia; los códigos no los distinguen.","An application or downstream error is possible; response codes alone cannot distinguish them."],
+  webNext:["Contrasteu l’últim 5xx amb els registres autoritzats del mateix emissor web.","Contraste el último 5xx con la evidencia autorizada del mismo emisor web.","Inspect the latest 5xx minute in the same web emitter before attributing it to a Function."],
+  checkEvidence:["Llegiu els resultats dins de l’interval i la cobertura indicats.","Lea los resultados dentro del intervalo y la cobertura indicados.","Read these observations within the stated window and source coverage."],
+  evidence:["Evidència","Evidencia","Evidence"],impact:["Impacte observat","Impacto observado","Observed impact"],hypothesis:["Hipòtesi no confirmada","Hipótesis no confirmada","Unconfirmed hypothesis"],nextCheck:["Comprovació següent","Siguiente comprobación","Next check"],owner:["Responsable suggerit","Responsable sugerido","Suggested owner"],
+  hostOwner:["Responsable de la Function","Responsable de la Function","Function maintainer"],peerOwner:["Responsables de la Function i de la dependència","Responsables de la Function y de la dependencia","Function and dependency owners"],
+  hostIssue:["Fallada del host","Fallo del host","Host failure"],busyIssue:["La dependència va retornar 503","La dependencia devolvió 503","Dependency returned 503"],deadlineIssue:["Fallada HTTP sense codi registrat","Fallo HTTP sin código registrado","Failed HTTP call with no recorded status"],otherIssue:["Senyal que cal revisar","Señal para revisar","Signal to review"],
+  hostImpact:["S’han registrat sol·licituds de funció fallides. No es pot inferir el nombre d’usuaris afectats.","Se registraron solicitudes de función fallidas. No se puede inferir el número de usuarios afectados.","The host recorded unsuccessful requests. The number of affected users is not known."],
+  handledImpact:["Les sol·licituds retingudes van tenir èxit al host tot i les fallades de dependència. Això no garanteix una resposta completa per a l’usuari.","Las solicitudes retenidas tuvieron éxito en el host pese a fallos de dependencia. Esto no garantiza una respuesta completa al usuario.","The retained host requests succeeded despite dependency failures. A successful response need not contain complete data."],
+  limitedImpact:["La font mostra un senyal; l’impacte final no està establert.","La fuente muestra una señal; el impacto final no está establecido.","The source shows a signal; end-user impact is not established."],
+  hostTheory:["Una excepció d’aplicació podria explicar la fallada; els agregats no proven l’ordre ni la causa.","Una excepción de aplicación podría explicar el fallo; los agregados no prueban el orden ni la causa.","An application exception could explain the failure. Aggregates do not establish event order or cause."],
+  peerTheory:["El servei dependent podria haver rebutjat la petició. El 503 és observat pel client, no una prova d’indisponibilitat global.","El servicio dependiente pudo rechazar la petición. El 503 observado por el cliente no prueba una caída general.","The peer may have rejected the call. A 503 observed by the caller is not proof of a service-wide outage."],
+  timeTheory:["És possible un límit de temps del client o un problema de transport. Sense un codi no es pot afirmar que hi hagués un 503.","Es posible un límite de tiempo del cliente o un problema de transporte. Sin código no puede afirmarse que hubo un 503.","A client deadline or transport error is possible. No status was recorded, so do not call it a 503."],
+  otherTheory:["No hi ha prou evidència per atribuir una causa.","No hay evidencia suficiente para atribuir una causa.","There is not enough evidence to assign a cause."],
+  hostNext:["Reviseu el punt de fallada i confirmeu la revisió desplegada amb el responsable.","Revise el punto de fallo y confirme la revisión desplegada con el responsable.","Inspect the failure path and ask the maintainer to verify the deployed revision."],
+  peerNext:["Contrasteu la crida HTTP i el tractament de l’error amb l’evidència del servei dependent en el mateix interval.","Contraste la llamada HTTP y su tratamiento con evidencia del servicio dependiente en el mismo intervalo.","Compare the outbound call and its handling with independent peer evidence in the same interval."],
+  timeNext:["Llegiu el límit de temps del client i el tractament de l’excepció; comproveu després una traça autoritzada.","Lea el timeout del cliente y el manejo de la excepción; contraste después una traza autorizada.","Read the client's timeout and exception handling, then check an authorized trace for the same operation."],
+  sourceFile:["Fitxer:línia · símbol","Archivo:línea · símbolo","File:line · symbol"],handling:["Comportament al codi","Comportamiento en código","Observed source behavior"],commitLink:["Commit de codi","Commit de código","Source commit"],
+  noCode:["Cap cita verificada disponible. Es conserva la telemetria original; això no prova que no hi hagi tractament al codi.","No hay citas verificadas disponibles. Se conserva la telemetría original; esto no prueba que falte tratamiento en el código.","No verified citation is available. The original telemetry remains; missing citations do not establish missing error handling."],
+  exampleCode:["Cites de l’exemple en un commit públic real; no és una lectura d’un connector en directe.","Citas del ejemplo en un commit público real; no es una lectura de un conector en vivo.","Example citations at a real public commit; no live Code access connection is claimed."],
+  activityTitle:["Activitat per dia i P95","Actividad por día y P95","Activity per day and P95"],activityNote:["Files de sol·licitud per dia UTC. El P95 és de les durades retingudes de tot l’interval, no un percentil diari ni un SLO.","Filas de solicitud por día UTC. El P95 es de las duraciones retenidas de todo el intervalo, no un percentil diario ni un SLO.","Request rows by UTC day. P95 describes retained durations over the whole interval; it is not a daily percentile, maximum or SLO."],
+  mapTitle:["Mapa de dependències","Mapa de dependencias","Dependency map"],mapNote:["Cada fletxa uneix una funció amb una classe de dependència observada. Sense una unió verificada no identifica una Web App ni un host concret.","Cada flecha une una función con una clase de dependencia observada. Sin una unión verificada no identifica una Web App ni un host concreto.","Each arrow connects a Function to an observed dependency class. Without a verified join it identifies neither the Web App nor a particular host."],
+  otherType:["Altres classes","Otras clases","Other class"],noEdges:["Cap dependència observada en les fonts disponibles; no es dedueix absència de crides.","No hay dependencias observadas en las fuentes disponibles; no se deduce ausencia de llamadas.","No dependency rows observed in the available sources. This does not establish that no calls occurred."],
+  dayCoverage:["Cobertura dia a dia","Cobertura día a día","Day-by-day coverage"],coverageNote:["La presència indica almenys una fila de sol·licitud retinguda aquell dia. Les dependències i excepcions només es resumeixen per interval. Una fila no certifica cobertura completa.","La presencia indica al menos una solicitud retenida ese día. Dependencias y excepciones se resumen por intervalo. Una fila no certifica cobertura completa.","Seen means at least one retained request row that day. Dependency and exception counts are window-level. One row does not certify complete coverage."],
+  seen:["Sí","Sí","Seen"],notSeen:["No observat","No observado","Not observed"],functionOwner:["Manteniment de l’aplicació","Mantenimiento de la aplicación","Application maintainer"],
+  example_source:["Només exemple local","Solo ejemplo local","Offline example only"],codeAccess:["Accés de lectura al codi","Acceso de lectura al código","Read-only Code access"],periodP95:["P95 de l’interval (ms)","P95 del intervalo (ms)","Period P95 (ms)"],
+  failedHere:["Fallades del host","Fallos del host","Host failures"],handledHere:["Dependències fallides amb host correcte","Dependencias fallidas con host correcto","Dependency failures with successful host requests"],
+  emptyStep:["Verifiqueu la finestra i l’emissor al registre de fonts","Verifique el intervalo y el emisor en el registro de fuentes","Verify the window and emitter in the source register"],
+};
+const lang = $("lang"), filter = $("function-filter");
+lang.value = langs.includes(B.lang) ? B.lang : "en";
+const t = key => L[key]?.[langs.indexOf(lang.value)] ?? key;
+const el = (tag,text,cls) => {const e=document.createElement(tag); if (text!==undefined) e.textContent=text; if (cls) e.className=cls; return e;};
+const format = v => typeof v==="number" && Number.isFinite(v) ? new Intl.NumberFormat(lang.value,{maximumFractionDigits:3}).format(v) : "—";
+const literal = v => v == null || v === "" ? "—" : String(v);
+const sym = k => typeof k==="string" && /^[a-z][a-z0-9_]{0,48}$/.test(k) ? t(k) : "—";
+const locale = () => ({en:"en-GB",es:"es-ES",ca:"ca-ES"})[lang.value];
+const day = d => new Intl.DateTimeFormat(locale(),{timeZone:"UTC",year:"numeric",month:"short",day:"numeric"}).format(d);
+const utc = v => {
+  if(typeof v!=="string"||!Number.isFinite(Date.parse(v))) return "—";
+  const d=new Date(v), clock={timeZone:"UTC",hour:"2-digit",minute:"2-digit",hourCycle:"h23"};
+  if(/T\d\d:\d\d:\d\d/.test(v)) clock.second="2-digit";
+  return day(d)+" · "+new Intl.DateTimeFormat(locale(),clock).format(d)+" UTC";
+};
+const badge = k => el("span",sym(k),"state" + (["ok","verified","scope_checked"].includes(k) ? "" : " gap"));
+const node = v => typeof v==="object" && v!==null && v.nodeType===1 ? v : el("span",literal(v));
+function facts(parent, pairs) {
+  const dl=el("dl"); for (const [label,val] of pairs) {const dd=el("dd"); dd.append(node(val)); dl.append(el("dt",t(label)),dd);} parent.append(dl);
+}
+function sheet(parent,caption,headers,rows) {
+  const wrap=el("div",undefined,"sheet"), table=el("table"), head=el("thead"), hr=el("tr"), body=el("tbody");
+  wrap.tabIndex=0; wrap.setAttribute("role","region"); wrap.setAttribute("aria-label",caption);
+  for (const h of headers) {const th=el("th",h); th.scope="col"; hr.append(th);}
+  head.append(hr); table.append(el("caption",caption),head);
+  for (const row of rows) {const tr=el("tr"); row.forEach((v,i)=>{const c=el(i?"td":"th"); if(!i)c.scope="row"; c.append(node(v)); tr.append(c);}); body.append(tr);}
+  table.append(body); wrap.append(table); parent.append(wrap);
+}
+function disclosure(parent,title,open=false) {
+  const d=el("details"), body=el("div"); d.open=open; d.append(el("summary",title),body); parent.append(d); return body;
+}
+const note = (parent,key,cls="note") => parent.append(el("p",t(key),cls));
+function sourceState(parent,item) {
+  const line=el("p",undefined,"readout"); line.append(badge(item?.status ?? "not_configured"));
+  if (Number.isInteger(item?.http)) line.append(el("code","HTTP "+item.http));
+  if (item?.permission_check) line.append(el("span",t("permissions")+": "+sym(item.permission_check)));
+  parent.append(line);
+}
+const invMap = new Map((S.inventory ?? []).map(j=>[j.key,j]));
+const functions=S.insights?.functions??{}, webApps=S.insights?.web_apps??{};
+const aliases = [...new Set([...(S.function_keys ?? []),...invMap.keys(),...Object.keys(functions)])].sort();
+const apps = S.apps ?? [];
+const dayMs=86400000, base=Date.parse(S.window.start), end=Date.parse(S.window.end);
+const indices=Array.from({length:7},(_,i)=>i).filter(i=>base+i*dayMs<end);
+const dayLabels=()=>indices.map(i=>day(new Date(base+i*dayMs)));
+function daily(parent,series) {
+  if(series.length && indices.length) sheet(parent,t("daily"),[t("series"),...dayLabels()],
+    series.map(([name,days])=>[t(name),...indices.map(i=>format(days?.[i]))]));
+}
+function inventoryView(parent,j) {
+  if (!j) return;
+  const d=disclosure(parent,t("declared")), deps=j.expected_dependencies;
+  facts(d,[["schedule",j.cron ? j.cron+" · "+literal(j.zone) : sym(j.schedule_kind)],
+    ["enabled",j.enabled==null?"—":t(j.enabled?"yes":"no")],["deployment",sym(j.deployment)],["expected",format(j.expected)],
+    ["expectedDeps",Array.isArray(deps)&&deps.length ? deps.join(", ") : "—"]]);
+  daily(d,[["expected",j.expected_days]]); note(d,"inventoryNote");
+}
+function functionSignals(parent,item) {
+  if (item?.status!=="ok") {note(parent,"noFacts","empty"); return;}
+  const signals=["requests","exceptions","dependencies"], r=item.requests, x=item.exceptions, p=item.dependencies;
+  sheet(parent,t("telemetry"),["signal","rows","failures","items","sampled","unknownWeights"].map(t),
+    signals.map(k=>[t(k),format(item[k]?.rows),format(item[k]?.failed_rows),format(item[k]?.items),format(item[k]?.sampled_rows),format(item[k]?.unknown_weight_rows)]));
+  const d=parent;
+  facts(d,[["unknownSuccess",format(r?.unknown_success_rows)],["durationRows",format(r?.duration_rows)],["latency",format(r?.p95_ms)],
+    ["lastFailure",utc(r?.last_failure_utc)],["timeoutClass",format(x?.classes?.timeout)],["lastException",utc(x?.last_exception_utc)],
+    ["failedHTTP",format(p?.failed_classes?.http)],["failedSQL",format(p?.failed_classes?.sql)],["http503",format(p?.http_503_rows)],
+    ["missingCode",format(p?.http_failed_no_code_rows)],["last503",utc(p?.last_http_503_utc)],["lastDependencyFailure",utc(p?.last_failure_utc)]]);
+  daily(d,[["requests",r?.days],["failures",r?.failed_days]]); note(d,"weightedNote");
+}
+function correlationView(parent,item) {
+  if (!item) return;
+  const d=disclosure(parent,t("correlation")); sourceState(d,item);
+  if(item.status==="ok"){
+    const w=item.web_app, c=item.client_deadline;
+    facts(d,[["confirmed",format(item.confirmed_runs)],["markers",format(item.confirmed_trace_markers)],["latestFinal",utc(item.last_final_utc)],
+      ["peer",literal(w?.dependency_alias)],["responses",format(w?.response_runs)],["response503",format(w?.http_503_runs)],
+      ["last503",utc(w?.last_http_503_utc)],["deadlines",format(c?.runs)],["withoutCode",format(c?.without_recorded_http_status_runs)]]);
+    if(item.final_outcomes) sheet(d,t("finals"),[t("outcome"),t("confirmed")],Object.entries(item.final_outcomes).map(([k,n])=>[sym(k),format(n)]));
+  } else note(d,"noFacts","empty");
+  note(d,"correlationNote");
+}
+function pointer(label,href) {
+  if(typeof href!=="string") return el("code",label);
+  let url; try {url=new URL(href);} catch {return el("code",label);}
+  if(url.protocol!=="https:" || url.username || url.password || url.port || url.search ||
+    !/^(?:github\.com|[a-z0-9-]+\.ghe\.com)$/.test(url.hostname) ||
+    !/^\/[\w-]+\/[\w.-]+\/(?:blob\/(?:[a-f0-9]{40}|[a-f0-9]{64})\/[\w./-]+|commit\/(?:[a-f0-9]{40}|[a-f0-9]{64}))$/.test(url.pathname) ||
+    (url.hash && !/^#L[1-9]\d*$/.test(url.hash))) return el("code",label);
+  const a=el("a",label,"source-link"); a.href=href; a.target="_blank"; a.rel="noreferrer noopener"; a.referrerPolicy="no-referrer"; return a;
+}
+function renderFunctions(){
+  const box=$("function-list"); box.replaceChildren();
+  const previous=filter.value; filter.replaceChildren();
+  for(const [key,name] of [["",t("all")],...aliases.map(a=>[a,a])]) {const o=el("option",name); o.value=key; filter.append(o);}
+  filter.value=aliases.includes(previous)?previous:"";
+  if(!aliases.length){note(box,"noFunctions","empty"); return;}
+  for(const alias of aliases.filter(a=>!filter.value||a===filter.value)){
+    const article=el("article"); article.dataset.alias=alias; article.append(el("h3",alias)); box.append(article);
+    const item=functions[alias],r=item?.requests;
+    sourceState(article,item);
+    if(item?.status==="ok"&&r) facts(article,[["hostKpi",format(r.rows)],["hostBad",format(r.failed_rows)],["periodP95",format(r.p95_ms)],
+      ["depBad",format(item.dependencies?.failed_rows)],["exRows",format(item.exceptions?.rows)]]);
+    else note(article,"noFacts","empty");
+    if(item?.status==="ok") functionSignals(disclosure(article,t("measures")),item);
+    correlationView(article,S.run_correlation?.functions?.[alias]);
+    inventoryView(article,invMap.get(alias));
+  }
+}
+const retained=Object.values(functions).filter(v=>v.status==="ok"&&v.requests);
+const subtotal=(items,get)=>{const a=items.map(get).filter(Number.isFinite);return a.length?a.reduce((l,r)=>l+r,0):null};
+function renderExecutive(){
+  const bad=subtotal(retained,v=>v.requests.failed_rows),deps=subtotal(retained,v=>v.dependencies?.failed_rows);
+  const named=(key,list)=>list.length?t(key)+": "+list.slice(0,3).join(", ")+(list.length>3?" …":"")+".":"";
+  const observed=aliases.filter(a=>functions[a]?.status==="ok");
+  const summary=[named("failedHere",observed.filter(a=>functions[a].requests?.failed_rows>0)),
+    named("handledHere",observed.filter(a=>functions[a].dependencies?.failed_rows>0&&functions[a].requests?.failed_rows===0&&functions[a].requests?.unknown_success_rows===0))].filter(Boolean).join(" ");
+  $("executive").textContent=summary||t(!retained.length?"noAi":bad>0&&deps>0?"hasFailures":bad>0?"hasHost":deps>0?"hasDeps":"checkEvidence");
+  $("empty-window").hidden=retained.length>0;
+  $("empty-window").textContent=t("checkWindow");
+  const box=$("kpis");box.replaceChildren();
+  for(const [key,value] of [["hostKpi",subtotal(retained,v=>v.requests.rows)],["hostBad",bad],["depBad",deps],
+    ["exRows",subtotal(retained,v=>v.exceptions?.rows)],["webBad",subtotal(Object.values(webApps).filter(w=>w.status==="ok"),w=>w.requests?.http_5xx_rows)]]){
+    const d=el("div");d.append(el("strong",format(value)),el("span",t(key)));box.append(d)
+  }
+  $("kpi-scope").textContent=t("obsScope")+": "+format(retained.length)+" / "+format(aliases.length)+". "+t("notAll");
+}
+function diagnosis(f){
+  const x=functions[f.alias],r=x?.requests,d=x?.dependencies,e=x?.exceptions,cor=S.run_correlation?.functions?.[f.alias];
+  const host=r?.failed_rows>0||e?.rows>0, busy=d?.http_503_rows>0, late=d?.http_failed_no_code_rows>0||cor?.client_deadline?.runs>0;
+  const fields=[[t("hostKpi"),r?.rows],[t("hostBad"),r?.failed_rows],[t("depBad"),d?.failed_rows],[t("http503"),d?.http_503_rows],[t("missingCode"),d?.http_failed_no_code_rows],[t("exRows"),e?.rows]];
+  const evidence=fields.filter(([,v])=>Number.isFinite(v)).map(([k,v])=>k+": "+format(v)).join(" · ") || f.signals.map(sym).join(" · ");
+  return {alias:f.alias, rank:host?0:busy?1:late?2:3,
+    title:t(host?"hostIssue":busy?"busyIssue":late?"deadlineIssue":"otherIssue"), evidence,
+    impact:t(r?.failed_rows>0?"hostImpact":d?.failed_rows>0&&r?.failed_rows===0&&r?.unknown_success_rows===0?"handledImpact":"limitedImpact"),
+    hypothesis:t(host?"hostTheory":busy?"peerTheory":late?"timeTheory":"otherTheory"),
+    next:t(host?"hostNext":busy?"peerNext":late?"timeNext":"hostNext"),owner:t(host?"hostOwner":busy||late?"peerOwner":"functionOwner")};
+}
+function renderFindings(){
+  const box=$("finding-list"),prior=$("priority-list");box.replaceChildren();prior.replaceChildren();
+  const items=findings.map(diagnosis);
+  for(const [alias,x] of Object.entries(webApps)){const r=x.requests;if(x.status==="ok"&&r?.http_5xx_rows>0)items.push({alias,rank:3,title:t("webIssue"),
+    evidence:t("rows")+": "+format(r.rows)+" · HTTP 5xx: "+format(r.http_5xx_rows)+" · "+t("last5xx")+": "+utc(r.last_http_5xx_utc),
+    impact:t("webImpact"),hypothesis:t("webTheory"),next:t("webNext"),owner:t("webOwner")})}
+  items.sort((a,b)=>a.rank-b.rank||a.alias.localeCompare(b.alias));
+  if(!items.length){note(box,"noFindings","empty");const a=el("a",t("emptyStep"));a.href="#register";prior.append(a);return}
+  const ol=el("ol",undefined,"priority-list");prior.append(ol);
+  for(const item of items){
+    const li=el("li"),a=el("a",item.alias+" · "+item.title);a.href="#finding-"+item.alias; li.append(a,el("small",item.next));ol.append(li);
+    const art=el("article",undefined,"case-finding");art.id="finding-"+item.alias;art.append(el("h3",item.alias+" · "+item.title));
+    facts(art,[["evidence",item.evidence],["impact",item.impact],["hypothesis",item.hypothesis],["nextCheck",item.next],["owner",item.owner]]);box.append(art)
+  }
+}
+function renderCode(){
+  const box=$("code-list");box.replaceChildren();
+  const code=S.agent_code,example=code?.source==="example_code_review"&&S.source==="synthetic";
+  if(!code||(!example&&code.source!=="agent_code_access")){note(box,"noCode","empty");return}
+  note(box,example?"exampleCode":"reported");
+  const entries=Object.entries(code.functions??{}).flatMap(([alias,r])=>(r.citations??[]).map(c=>[alias,c]));
+  const paths=[...new Set(entries.map(([,c])=>c.path))];
+  const rows=entries.map(([alias,c])=>{
+    const leaf=c.path.split("/").pop(),name=paths.filter(p=>p.split("/").pop()===leaf).length===1?leaf:c.path;
+    const file=pointer(name+":"+c.line+" · "+c.symbol,c.file_url);file.title=c.path+":"+c.line;
+    return [alias,file,sym(c.handling),pointer(code.revision.slice(0,10),c.revision_url)]});
+  if(rows.length)sheet(box,t("whereCode"),["alias","sourceFile","handling","commitLink"].map(t),rows);
+  else note(box,"noCode","empty");
+}
+function renderActivity(){
+  const box=$("activity-list");box.replaceChildren();
+  if(!retained.length){note(box,"noAi","empty");return}
+  const max=Math.max(1,...retained.flatMap(v=>v.requests.days??[]).filter(Number.isFinite));
+  sheet(box,t("daily"),[t("alias"),...dayLabels(),t("periodP95")],aliases.map(alias=>{
+    const r=functions[alias]?.requests;return [alias,...indices.map(i=>{
+      const v=r?.days?.[i],mark=el("span",format(v),"activity-value");mark.style.setProperty("--share",(Number.isFinite(v)?100*v/max:0)+"%");return mark}),format(r?.p95_ms)]}));
+}
+function renderEdges(){
+  const box=$("edge-list");box.replaceChildren();
+  for(const alias of aliases){const x=functions[alias];if(x?.status!=="ok"||!x.dependencies)continue;
+    const dep=x.dependencies;
+    for(const [kind,count] of Object.entries(dep.classes??{})){if(!count)continue;
+      const edge=el("div",undefined,"edge"),route=el("span",undefined,"route");route.setAttribute("aria-hidden","true");
+      const values=[[t("rows"),count],[t("failures"),dep.failed_classes?.[kind]]];
+      if(kind==="http")values.push([t("http503"),dep.http_503_rows],[t("missingCode"),dep.http_failed_no_code_rows]);
+      edge.append(el("strong",alias),route,el("span",kind==="other"?t("otherType"):kind.toUpperCase()),el("small",values.map(([k,v])=>k+": "+format(v)).join(" · ")));box.append(edge)
+    }
+  }
+  if(!box.childElementCount)note(box,"noEdges","empty");
+}
+function renderCoverage(){
+  const box=$("coverage-list");box.replaceChildren();
+  const rows=[...aliases.map(a=>[a,functions[a]]),...Object.entries(webApps)];
+  if(!rows.length){note(box,"noFacts","empty");return}
+  sheet(box,t("dayCoverage"),[t("alias"),t("status"),...dayLabels()],rows.map(([a,x])=>[a,badge(x?.status??"not_configured"),
+    ...indices.map(i=>{const seen=x?.status==="ok"&&x.requests?.days?.[i]>0;return el("span",t(seen?"seen":"notSeen"),"coverage-cell "+(seen?"seen":"missing"))})]));
+}
+function renderWeb(){
+  const box=$("web-list"); box.replaceChildren(); const entries=Object.entries(S.insights?.web_apps??{}).sort(([a],[b])=>a.localeCompare(b));
+  if(!entries.length) note(box,"noWeb","empty");
+  for(const [alias,item] of entries){
+    const a=el("article"); a.append(el("h3",alias)); box.append(a); sourceState(a,item);
+    if(item.status!=="ok"||!item.requests){note(a,"noFacts","empty"); continue;}
+    const r=item.requests;
+    facts(a,[["rows",format(r.rows)],["items",format(r.items)],["sampled",format(r.sampled_rows)],["unknownWeights",format(r.unknown_weight_rows)],
+      ["http5xx",format(r.http_5xx_rows)],["uncoded",format(r.unknown_status_rows)],["last5xx",utc(r.last_http_5xx_utc)],
+      ["durationRows",format(r.duration_rows)],["latency",format(r.p95_ms)]]);
+    daily(a,[["requests",r.days],["http5xx",r.http_5xx_days]]);
+  }
+}
+const platform=apps.flatMap(a=>Object.entries(a.lanes??{}).map(([key,lane])=>({alias:a.alias,key,lane})));
+const platformHeaders=()=>[t("alias"),t("series"),t("status"),...dayLabels()];
+function renderPlatform(){
+  const box=$("platform-list"); box.replaceChildren(); $("csv").disabled=!platform.length;
+  if(!platform.length){note(box,"noPlatform","empty"); return;}
+  sheet(box,t("daily"),platformHeaders(),
+    platform.map(({alias,key,lane})=>[alias,sym(key),badge(lane.status),...indices.map(i=>format(lane.days?.[i]))]));
+}
+function render(){
+  document.documentElement.lang=lang.value; document.title=t("title");
+  for(const e of document.querySelectorAll("[data-msg]")) e.textContent=t(e.dataset.msg);
+  $("provenance").textContent=t(S.source==="synthetic"?"synthetic":"live")+" · "+t(S.provisional?"preview":"closed");
+  const start=el("time",utc(S.window.start)), finish=el("time",utc(S.window.end));
+  start.dateTime=S.window.start;finish.dateTime=S.window.end;
+  $("period").replaceChildren(start,el("span","→"),finish);
+  renderExecutive();renderFindings();renderCode();renderFunctions();renderActivity();renderEdges();renderWeb();renderCoverage();renderPlatform();
+  const box=$("source-list"); box.replaceChildren();
+  sheet(box,t("sourceTitle"),[t("source"),t("status")],[["telemetry",S.insights?.status],["ledger","not_attempted"],
+    ["correlation",S.run_correlation?.status],["codeAccess",S.agent_code?.source==="example_code_review"?"example_source":S.agent_code?"received":"not_received"]]
+    .map(([k,v])=>[t(k),badge(v??"not_configured")]));
+  note(box,"connLimit");note(box,"permissionNote");note(box,"codeNote");
+  $("fallback").hidden=true;
+  document.body.classList.add("ready");
+}
+lang.addEventListener("change",render);filter.addEventListener("change",renderFunctions);
+$("print").addEventListener("click",()=>window.print());
+let folded=[];
+window.addEventListener("beforeprint",()=>{folded=[...document.querySelectorAll("details:not([open])")]; folded.forEach(d=>d.open=true);});
+window.addEventListener("afterprint",()=>{folded.forEach(d=>d.open=false); folded=[];});
+$("csv").addEventListener("click",()=>{
+  const csv=[platformHeaders(),...platform.map(({alias,key,lane})=>[alias,sym(key),sym(lane.status),...indices.map(i=>lane.days?.[i]??"")])];
+  const quote=v=>'"'+String(v).replace(/^[=+@\t\r-]/,c=>"'"+c).replaceAll('"','""')+'"';
+  const url=URL.createObjectURL(new Blob(["\ufeff",csv.map(row=>row.map(quote).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+  const a=el("a");a.href=url;a.download=t("csvName");a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+render();
+</script></body></html>
