@@ -260,7 +260,9 @@ def demo_snapshot(window=None,telemetry=True,*,execution_only=False):
     window=window or {"start":"2025-02-03T00:00:00Z",
                       "end":"2025-02-06T12:00:00Z" if execution_only else "2025-02-10T00:00:00Z"}
     job={"key":"catalog-refresh","cron":"0 0 6 * * MON-FRI","zone":"UTC","enabled":True,
-         "dependencies":["seed-index"],"max_lag_s":45,"warnings_max":0,"expected_parameters":{"dry_run":True,"limit":40}}
+         "dependencies":["seed-index"],"max_lag_s":45,"warnings_max":0,"expected_parameters":{"limit":40},
+         "baseline_keys":["lookback_days"],"output_range":[2,5],"delete_candidates_range":[0,2],
+         "applied_deletes_range":[0,0],"action_errors_range":[0,1],"process_errors_range":[0,1]}
     cfg={"account":"seedfixture","table":"SeedReceipts","container":"seed-lists","jobs":[job],"dataset":"synthetic"}
     series={
         "seed-intake":{"Requests":[82,88,85,91,94,58,62],"Http5xx":[0,0,0,0,2,0,0],
@@ -287,6 +289,7 @@ def demo_snapshot(window=None,telemetry=True,*,execution_only=False):
         def events(self,cfg,key,part):
             base=datetime.strptime(part,"%Y%m%d").replace(hour=6,tzinfo=timezone.utc)
             current=part==window["start"][:10].replace("-","")
+            previous=part==(utc(window["start"])-timedelta(days=7)).strftime("%Y%m%d")
             runs=([(0,35,90,"success"),(1,10,45,"cancelled"),(1,115,35,"success"),
                    (2,60,180,"timeout"),(3,30,None,None),(5,0,52,"failure")] if current
                   else [(0,12,80,"success"),(1,15,85,"success"),(2,10,90,"success")])
@@ -295,7 +298,9 @@ def demo_snapshot(window=None,telemetry=True,*,execution_only=False):
                 run=str(UUID(int=int(part)*100+i))
                 slot=base+timedelta(days=day)
                 at=slot+timedelta(seconds=delay)
-                start={"RowKey":"start."+run,"AtUtc":stamp(at),"Mode":"dry_run","Trigger":"manual" if day==5 else "timer"}
+                apply_retry=current and day==1 and status=="success"
+                start={"RowKey":"start."+run,"AtUtc":stamp(at),"Mode":"apply" if apply_retry else "dry_run",
+                       "Trigger":"manual" if day==5 else "timer"}
                 if day!=5:
                     start["SlotUtc"]=stamp(slot)
                 rows.append(start)
@@ -304,10 +309,23 @@ def demo_snapshot(window=None,telemetry=True,*,execution_only=False):
                 names=("elm","ash","alder")
                 ref=lambda name: hashlib.sha256(name.encode("ascii")).hexdigest()
                 actions=[{"seq":n,"kind":"read","ref":ref(name),"result":"ok"} for n,name in enumerate(names,1)]
+                counts={"input":3,"output":3,"warnings":int(status!="success")}
+                if status=="timeout":
+                    actions[-1]["result"]="failed"
+                    for name in ("birch","maple","cherry"):
+                        actions.append({"seq":len(actions)+1,"kind":"delete","ref":ref(name),"result":"skipped"})
+                    counts["output"]=1
+                else:
+                    counts["errors"]=2 if status=="cancelled" else 0
+                if apply_retry:
+                    for name,result in (("maple","ok"),("cherry","skipped")):
+                        actions.append({"seq":len(actions)+1,"kind":"delete","ref":ref(name),"result":result})
+                lookback=5 if status=="cancelled" or (previous and day in (0,1)) else 2
                 body=json.dumps({"v":1,"run":run,"actions":actions,
                     "dependencies":[{"name":"seed-index","state":"timeout" if status=="timeout" else "ok",
-                                     "ms":1600 if status=="timeout" else 85}],"parameters":{"dry_run":True,"limit":40},
-                    "counts":{"input":3,"output":3,"warnings":int(status!="success")}},separators=(",",":")).encode()
+                                     "ms":1600 if status=="timeout" else 85}],
+                    "parameters":{"dry_run":not apply_retry,"limit":40,"lookback_days":lookback},"counts":counts},
+                    separators=(",",":")).encode()
                 # The manual run's list has the right length but different bytes than its final receipt.
                 self.manifests[run]=body.replace(ref("ash").encode(),ref("birch").encode()) if day==5 else body
                 rows.append({"RowKey":"final."+run,"AtUtc":stamp(at+timedelta(seconds=duration)),
@@ -353,8 +371,8 @@ def write_report(snap,root):
         raise ValueError("unsafe report directory")
     with tempfile.TemporaryDirectory(dir=root) as temp:
         stage=Path(temp)/"new"; stage.mkdir()
-        (stage/files[0]).write_text(render(snap),encoding="utf-8")
-        (stage/files[1]).write_text(json.dumps(snap,indent=2,allow_nan=False),encoding="utf-8")
+        (stage/files[0]).write_bytes(render(snap).encode("utf-8"))
+        (stage/files[1]).write_bytes(json.dumps(snap,indent=2,allow_nan=False).encode("utf-8"))
         try:
             stage.rename(dest)
             reused=False

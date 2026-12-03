@@ -4,7 +4,7 @@
 
 [Open the weekly report](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/weekly-review.html) · [Compare the week without receipts](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/metrics-only.html) · [Inspect Flex execution counters](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/execution-metrics.html) · [Field guide entry](https://marioaguileraaa.github.io/sre-agent-use-cases/#plate-16)
 
-![Weekly findings from the invented seed catalog, showing timer slots, recorded outcomes and source coverage](images/weekly-findings.png)
+![Weekly findings for the invented catalog job, showing out-of-range deletion counts next to the number actually applied](images/weekly-findings.png)
 
 *All three reports and the screenshots were generated offline from invented data. They are not customer observations or evidence of an Azure deployment. Each report opens in English; Spanish and Catalan are available in the language selector.*
 
@@ -18,6 +18,10 @@ The fictional seed catalog has an intake function, a stock counter and a Web App
 | Tuesday's first run ended `cancelled` after **45 seconds**. Wednesday's run started **60 seconds** after its slot and ended `timeout` after **180 seconds**. | The final receipts establish the declared outcomes. Wednesday's verified manifest also records a **1,600 ms** timeout at `seed-index`, observed by the caller. It does not prove a dependency outage or root cause. |
 | Thursday has a start but no final receipt. Saturday has an explicit `failure`, but its manifest has the right action count and the **wrong SHA-256**. | Thursday's outcome and duration are unknown. Saturday's failure stands, but its action totals and dependency details cannot be trusted. Re-reading a list of the expected length is not an integrity check. |
 | The Web App returned **9 HTTP 5xx responses out of 1,180 requests** in both weekly reports. | These are HTTP responses, not nine function failures or nine affected users. In the weekly report without receipts, individual outcomes and durations are unavailable, not zero. |
+
+**Proposed is not applied.** Wednesday's dry run returned one output item (the example range is 2–5), identified **three deletion candidates and applied none**. It recorded one failed action; the process did not report an error total. Tuesday's retry, by contrast, recorded two candidates and one applied deletion. These are invented manifest entries: the example did not delete anything. The weekly findings put the exceptions beside the observed effect; open the run for all seven controls.
+
+**Was 180 seconds slow for this job?** Wednesday has ten verified successful runs with the same mode, trigger and complete parameters; their median is **85 seconds**. Its 180 seconds is **2.12×** that median. Tuesday's cancelled run also had a batch limit of 40, but a different lookback. Only two historical runs matched, so it shows **no comparable baseline**, rather than a misleading ratio.
 
 ![A simulated timed-out run with slot, observed start, elapsed time and final outcome](images/run-evidence.png)
 
@@ -93,9 +97,18 @@ The optional [application-side writer](producer.py) illustrates append-only star
 | `preview` | Manual only. Current Monday to read time, marked provisional; never use it to declare a missed firing or replace the scheduled close. |
 | `execution_metrics` | Manual current-week check of **Function App definitions and execution counters only**. Returns provisional HTML and JSON. No Web App, `Requests`, `Http5xx`, Table, Blob, container properties or Application Insights reads. Use `report`, not this check, for the weekly close or a job-outcome question. |
 
-The run baseline is the median of at least three verified successful runs for the same job, trigger, mode and limit, drawn from four prior closed weeks (thirteen for day-of-month schedules). Unsupported metrics, unreadable sources, absent schedules or insufficient baseline samples remain visible. A passive dependency timeout is what the caller recorded, not a downstream availability test. **Never add HTTP responses, timer slots and final outcomes into an incident total.**
+The duration baseline uses at least three verified successful historical runs from **the same job**, with matching trigger, mode and **all** safe parameter keys and values. Equal batch limits alone are not enough. The reporting run must have a valid start/final pair, a verified manifest and every key named in `baseline_keys` or `expected_parameters`. Those keys are *required*, not a subset to compare. Fewer than three matches or a missing key means no median or ratio; a zero median cannot yield a ratio. The lookback is four prior closed weeks (thirteen for day-of-month schedules), even for a midweek preview.
 
-Even a midweek preview uses **complete prior weeks** for comparison. An optional `warnings_max` compares a verified manifest's warning count to an owner-approved limit. A manifest that claims an effective write or deletion during a dry run is rejected, not reported as a successful simulation. Jobs marked `not_deployed` are excluded without reading their partitions or manifests. A run with no final still has a technical ID for private investigation.
+**Per-run controls.** For a verified manifest, each `run.controls` entry carries `value`, `bounds` and `status`. Bounds are optional per job: use an owner-approved inclusive `[minimum, maximum]`, not the sample thresholds. `below`, `within` and `above` compare a reported value with that range. `no_basis` means the value was reported but no range was approved; `not_reported` means the value is absent, not zero. A missing or unverified manifest supplies no controls.
+
+| Control and optional configuration | What is measured |
+|---|---|
+| `input`, `output` → `input_range`, `output_range` | Counts reported in the manifest, not inferred from list length. |
+| `warnings` → `warnings_max` | Reported warnings, compared with `[0, warnings_max]`. |
+| `delete_candidates`, `applied_deletes` → corresponding `*_range` | All `delete` entries versus successful deletes in apply mode. Skipped and failed deletes are candidates, not applied effects. |
+| `action_errors`, `process_errors` → corresponding `*_range` | Failed action entries versus optional explicit `counts.errors`. Never derive process errors from failed actions or add the two. |
+
+A manifest that claims an effective write or deletion during a dry run is rejected. Jobs marked `not_deployed` are excluded without reading their partitions or manifests. A run with no final still has a technical ID for private investigation. **Do not add HTTP responses, timer slots and final outcomes into an incident total.**
 
 For schedule changes an owner can set `effective_from` (inclusive) and `effective_until` (exclusive) as UTC timestamps, or `schedule_kind: "manual_only"` for a job without a timer. In a private ledger configuration an optional `reference` can pin **one** approved manifest using `job`, `week`, `run`, `sha256` and `count`. It applies only to its matching week and deployed job. A successful check of that blob does not repair missing or denied Table evidence. Never supply these private values in chat.
 

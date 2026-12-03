@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "source": "synthetic",
-  "scope": "6a2597fcabff",
+  "scope": "cdfb3d5148a1",
   "window": {
     "start": "2025-02-03T00:00:00Z",
     "end": "2025-02-10T00:00:00Z"
@@ -194,15 +194,70 @@
             "freshness": "unknown",
             "lookback_gap_s": null,
             "baseline": {
-              "n": 12,
+              "n": 10,
               "median_ms": 85000.0,
               "ratio": 1.06
             },
             "volume": "unknown",
             "warning_state": "within",
+            "controls": {
+              "input": {
+                "value": 3,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "output": {
+                "value": 3,
+                "bounds": [
+                  2,
+                  5
+                ],
+                "status": "within"
+              },
+              "warnings": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "within"
+              },
+              "delete_candidates": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  2
+                ],
+                "status": "within"
+              },
+              "applied_deletes": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "within"
+              },
+              "action_errors": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "within"
+              },
+              "process_errors": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "within"
+              }
+            },
             "manifest": {
               "status": "verified",
-              "sha256": "52cb9e2586d457fcdb07d81628d52f900f8469a8e78f83cba8381fa9890ac477",
+              "sha256": "8d9994d6eb610aed414093e04cab9a7f43eedfaf817ffc879d37b700c466e77e",
               "count": 3,
               "actions": {
                 "read": 3,
@@ -218,12 +273,14 @@
               "applied_deletes": 0,
               "parameters": {
                 "dry_run": true,
-                "limit": 40
+                "limit": 40,
+                "lookback_days": 2
               },
               "counts": {
                 "input": 3,
                 "output": 3,
-                "warnings": 0
+                "warnings": 0,
+                "errors": 0
               },
               "dependencies": [
                 {
@@ -250,16 +307,67 @@
             "parameter_state": "within",
             "freshness": "unknown",
             "lookback_gap_s": null,
-            "baseline": {
-              "n": 12,
-              "median_ms": 85000.0,
-              "ratio": 0.53
-            },
+            "baseline": null,
             "volume": "unknown",
             "warning_state": "outside",
+            "controls": {
+              "input": {
+                "value": 3,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "output": {
+                "value": 3,
+                "bounds": [
+                  2,
+                  5
+                ],
+                "status": "within"
+              },
+              "warnings": {
+                "value": 1,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "above"
+              },
+              "delete_candidates": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  2
+                ],
+                "status": "within"
+              },
+              "applied_deletes": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "within"
+              },
+              "action_errors": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "within"
+              },
+              "process_errors": {
+                "value": 2,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "above"
+              }
+            },
             "manifest": {
               "status": "verified",
-              "sha256": "c3da9b11b81e7f50d11123e86e9719c209567b8b4332881ddc7e47097b4b11de",
+              "sha256": "7e9696c1b821275bf6e4cd9c1eaef1c507d5409df7ab17dd58bcadce8492bcfc",
               "count": 3,
               "actions": {
                 "read": 3,
@@ -275,12 +383,14 @@
               "applied_deletes": 0,
               "parameters": {
                 "dry_run": true,
-                "limit": 40
+                "limit": 40,
+                "lookback_days": 5
               },
               "counts": {
                 "input": 3,
                 "output": 3,
-                "warnings": 1
+                "warnings": 1,
+                "errors": 2
               },
               "dependencies": [
                 {
@@ -297,7 +407,7 @@
             "at": "2025-02-04T06:01:55Z",
             "end": "2025-02-04T06:02:30Z",
             "slot": "2025-02-04T06:00:00Z",
-            "mode": "dry_run",
+            "mode": "apply",
             "trigger": "timer",
             "outcome": "success",
             "integrity": "verified",
@@ -307,37 +417,90 @@
             "parameter_state": "within",
             "freshness": "unknown",
             "lookback_gap_s": null,
-            "baseline": {
-              "n": 12,
-              "median_ms": 85000.0,
-              "ratio": 0.41
-            },
+            "baseline": null,
             "volume": "unknown",
             "warning_state": "within",
+            "controls": {
+              "input": {
+                "value": 3,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "output": {
+                "value": 3,
+                "bounds": [
+                  2,
+                  5
+                ],
+                "status": "within"
+              },
+              "warnings": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "within"
+              },
+              "delete_candidates": {
+                "value": 2,
+                "bounds": [
+                  0,
+                  2
+                ],
+                "status": "within"
+              },
+              "applied_deletes": {
+                "value": 1,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "above"
+              },
+              "action_errors": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "within"
+              },
+              "process_errors": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "within"
+              }
+            },
             "manifest": {
               "status": "verified",
-              "sha256": "1005e7ab5c7dfc2740c2d57a2641a15e600b426a4163d5941af94c047a776ba4",
-              "count": 3,
+              "sha256": "3935d461f9ed98aeafc77c3bb59be86dd7504e250b53aa394a114b8e2d50eab8",
+              "count": 5,
               "actions": {
                 "read": 3,
                 "write": 0,
-                "delete": 0,
+                "delete": 2,
                 "skip": 0
               },
               "results": {
-                "ok": 3,
+                "ok": 4,
                 "failed": 0,
-                "skipped": 0
+                "skipped": 1
               },
-              "applied_deletes": 0,
+              "applied_deletes": 1,
               "parameters": {
-                "dry_run": true,
-                "limit": 40
+                "dry_run": false,
+                "limit": 40,
+                "lookback_days": 2
               },
               "counts": {
                 "input": 3,
                 "output": 3,
-                "warnings": 0
+                "warnings": 0,
+                "errors": 0
               },
               "dependencies": [
                 {
@@ -365,35 +528,91 @@
             "freshness": "unknown",
             "lookback_gap_s": null,
             "baseline": {
-              "n": 12,
+              "n": 10,
               "median_ms": 85000.0,
               "ratio": 2.12
             },
             "volume": "unknown",
             "warning_state": "outside",
+            "controls": {
+              "input": {
+                "value": 3,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "output": {
+                "value": 1,
+                "bounds": [
+                  2,
+                  5
+                ],
+                "status": "below"
+              },
+              "warnings": {
+                "value": 1,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "above"
+              },
+              "delete_candidates": {
+                "value": 3,
+                "bounds": [
+                  0,
+                  2
+                ],
+                "status": "above"
+              },
+              "applied_deletes": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "within"
+              },
+              "action_errors": {
+                "value": 1,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "within"
+              },
+              "process_errors": {
+                "value": null,
+                "bounds": [
+                  0,
+                  1
+                ],
+                "status": "not_reported"
+              }
+            },
             "manifest": {
               "status": "verified",
-              "sha256": "7adf6dba2920fbd9ec12dbbfbd4f8b4354685d648dc977dc50c6dbbef0812791",
-              "count": 3,
+              "sha256": "fe9f56717b36b26ae5b35204399c46a8c209678b754da6055dafb25ab128fd3d",
+              "count": 6,
               "actions": {
                 "read": 3,
                 "write": 0,
-                "delete": 0,
+                "delete": 3,
                 "skip": 0
               },
               "results": {
-                "ok": 3,
-                "failed": 0,
-                "skipped": 0
+                "ok": 2,
+                "failed": 1,
+                "skipped": 3
               },
               "applied_deletes": 0,
               "parameters": {
                 "dry_run": true,
-                "limit": 40
+                "limit": 40,
+                "lookback_days": 2
               },
               "counts": {
                 "input": 3,
-                "output": 3,
+                "output": 1,
                 "warnings": 1
               },
               "dependencies": [
@@ -424,6 +643,7 @@
             "baseline": null,
             "volume": "unknown",
             "warning_state": "unknown",
+            "controls": {},
             "manifest": {
               "status": "missing_final"
             }
@@ -446,6 +666,7 @@
             "baseline": null,
             "volume": "unknown",
             "warning_state": "unknown",
+            "controls": {},
             "manifest": {
               "status": "digest_mismatch"
             }

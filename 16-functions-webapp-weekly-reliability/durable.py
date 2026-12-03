@@ -9,6 +9,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 RUN_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 SAFE_KEY = r"[a-z][a-z0-9-]{0,30}"
+SAFE_PARAMETERS = {"dry_run", "limit", "retention_days", "max_delete", "lookback_days"}
+RANGE_FIELDS = ("input_range", "output_range", "delete_candidates_range", "applied_deletes_range",
+                "action_errors_range", "process_errors_range")
 OUTCOMES = ("success", "partial", "failure", "timeout", "interrupted", "cancelled", "unknown")
 MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
@@ -138,9 +141,10 @@ def manifest(raw, run, digest, count, allowed_dependencies):
             complete_writes+=int(action["kind"]=="write" and action["result"]=="ok")
         params=doc["parameters"]
         counts=doc["counts"]
-        if (not {"dry_run","limit"}<=set(params)<={"dry_run","limit","retention_days","max_delete","lookback_days"} or
+        if (not {"dry_run","limit"}<=set(params)<=SAFE_PARAMETERS or
             type(params["dry_run"]) is not bool or not all(nat(v) for k,v in params.items() if k!="dry_run")
-            or set(counts)!={"input","output","warnings"} or not all(nat(v) for v in counts.values())):
+            or not {"input","output","warnings"}<=set(counts)<={"input","output","warnings","errors"}
+            or not all(nat(v) for v in counts.values())):
             raise ValueError("safe parameters and counters")
         if params["dry_run"] and (complete_deletes or complete_writes):
             raise EvidenceGap("mode_mismatch")
@@ -166,6 +170,22 @@ def manifest(raw, run, digest, count, allowed_dependencies):
                 "parameters":params,"counts":counts,"dependencies":deps,"lineage":lineage}
     except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
         raise EvidenceGap("invalid") from None
+
+
+def run_controls(job, m):
+    observed = {
+        "input": m["counts"]["input"], "output": m["counts"]["output"], "warnings": m["counts"]["warnings"],
+        "delete_candidates": m["actions"]["delete"], "applied_deletes": m["applied_deletes"],
+        "action_errors": m["results"]["failed"], "process_errors": m["counts"].get("errors"),
+    }
+    controls = {}
+    for key, value in observed.items():
+        bounds = (([0, job["warnings_max"]] if "warnings_max" in job else None)
+                  if key == "warnings" else job.get(key + "_range"))
+        status = ("not_reported" if value is None else "no_basis" if bounds is None else
+                  "below" if value < bounds[0] else "above" if value > bounds[1] else "within")
+        controls[key] = {"value": value, "bounds": bounds, "status": status}
+    return controls
 
 
 def assess(job, window, events, read_blob):
@@ -197,7 +217,7 @@ def assess(job, window, events, read_blob):
         r={"id":run,"at":None,"end":None,"slot":None,"mode":"unknown","trigger":"unknown","outcome":"unknown",
            "integrity":"verified","duration_ms":None,"start_lag_s":None,"timing":"unknown","parameter_state":"unknown",
            "freshness":"unknown","lookback_gap_s":None,"baseline":None,"volume":"unknown",
-           "warning_state":"unknown","manifest":{"status":"missing_final"}}
+           "warning_state":"unknown","controls":{},"manifest":{"status":"missing_final"}}
         runs[run]=r
         try:
             if first:
@@ -231,11 +251,11 @@ def assess(job, window, events, read_blob):
                     if first and (mode=="dry_run")!=m["parameters"]["dry_run"]:
                         raise EvidenceGap("mode_mismatch")
                     r["manifest"]=m
-                    low,high=job.get("input_range",[None,None])
-                    if low is not None:
-                        r["volume"]="within" if low<=m["counts"]["input"]<=high else "outside"
-                    if "warnings_max" in job:
-                        r["warning_state"]="within" if m["counts"]["warnings"]<=job["warnings_max"] else "outside"
+                    r["controls"]=run_controls(job,m)
+                    for field,key in (("volume","input"),("warning_state","warnings")):
+                        control=r["controls"][key]
+                        if control["bounds"] is not None:
+                            r[field]="within" if control["status"]=="within" else "outside"
                     if job.get("expected_parameters"):
                         matches=[m["parameters"].get(k)==v if k in m["parameters"] else None
                                  for k,v in job["expected_parameters"].items()]
@@ -266,14 +286,15 @@ def assess(job, window, events, read_blob):
             "manual":manual if sealed or runs else None,"runs":list(runs.values())}
 
 
-def baseline(run,pool):
+def baseline(run,pool,required_parameters=()):
     m=run["manifest"]
-    if run["duration_ms"] is None or m["status"]!="verified":
+    if (run["duration_ms"] is None or run["integrity"]!="verified" or m["status"]!="verified"
+            or not set(required_parameters).issubset(m["parameters"])):
         return None
     durations=[p["duration_ms"] for p in pool if p["outcome"]=="success" and p["integrity"]=="verified"
                and p["manifest"]["status"]=="verified" and p["duration_ms"] is not None
-               and (p["mode"],p["trigger"],p["manifest"]["parameters"]["limit"])==
-                   (run["mode"],run["trigger"],m["parameters"]["limit"])]
+               and (p["mode"],p["trigger"],p["manifest"]["parameters"])==
+                   (run["mode"],run["trigger"],m["parameters"])]
     if len(durations)<3:
         return None
     median=statistics.median(durations)
@@ -291,7 +312,7 @@ def ledger_config(cfg):
         raise ValueError("ledger dataset / jobs")
     seen=set()
     for job in cfg["jobs"]:
-        if not isinstance(job,dict) or set(job)-{"key","cron","zone","enabled","fold","dependencies","input_range",
+        if not isinstance(job,dict) or set(job)-{"key","cron","zone","enabled","fold","dependencies",*RANGE_FIELDS,"baseline_keys",
             "deployment","upstream","max_lag_s","lookback_days","expected_parameters","warnings_max",
             "schedule_kind","effective_from","effective_until"}:
             raise ValueError("ledger job keys")
@@ -312,9 +333,13 @@ def ledger_config(cfg):
             if field in job and not nat(job[field]):
                 raise ValueError("invalid threshold")
         expected=job.get("expected_parameters",{})
-        if (not isinstance(expected,dict) or set(expected)-{"dry_run","limit","retention_days","max_delete","lookback_days"}
+        if (not isinstance(expected,dict) or set(expected)-SAFE_PARAMETERS
             or any(type(v) is not bool if k=="dry_run" else not nat(v) for k,v in expected.items())):
             raise ValueError("expected parameters")
+        required=job.get("baseline_keys",[])
+        if (not isinstance(required,list) or not all(isinstance(s,str) and s in SAFE_PARAMETERS for s in required)
+                or len(required)!=len(set(required))):
+            raise ValueError("baseline_keys")
         if job.get("enabled") is not None and type(job["enabled"]) is not bool:
             raise ValueError("enabled: true, false or null")
         if job.get("fold","unknown") not in ("unknown","first","second","both"):
@@ -325,10 +350,12 @@ def ledger_config(cfg):
         deps=job.get("dependencies",[])
         if not isinstance(deps,list) or len(deps)>32 or not all(isinstance(s,str) and re.fullmatch(SAFE_KEY,s) for s in deps) or len(set(deps))!=len(deps):
             raise ValueError("dependency aliases")
-        if "input_range" in job:
-            band=job["input_range"]
+        for field in RANGE_FIELDS:
+            if field not in job:
+                continue
+            band=job[field]
             if not isinstance(band,list) or len(band)!=2 or not all(nat(x) for x in band) or band[0]>band[1]:
-                raise ValueError("input_range")
+                raise ValueError(field)
     for j in cfg["jobs"]:
         if "upstream" in j and (j["upstream"] not in seen or j["upstream"]==j["key"]):
             raise ValueError("upstream must be a different configured job")
@@ -398,7 +425,7 @@ def collect_ledger(cfg,window,source):
         history_by_job[job["key"]]=pool
         previous_starts=sorted(utc(r["at"]) for r in pool if r["at"])
         for r in sorted(current["runs"],key=lambda x:x["at"] or ""):
-            r["baseline"]=baseline(r,pool)
+            r["baseline"]=baseline(r,pool,set(job.get("baseline_keys",[])) | set(job.get("expected_parameters",{})))
             if r["at"]:
                 at=utc(r["at"])
                 if job.get("lookback_days") and previous_starts:

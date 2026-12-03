@@ -248,15 +248,15 @@
       "latin": "app-reliability-reviewer",
       "key": "Did a function time out, or did the web app just return an error?",
       "symptom": "The web app returned errors last week. We need to know which jobs started, which were cancelled or timed out, and which runs left too little evidence to explain.",
-      "does": "It matches timer slots to recorded starts and outcomes, checks elapsed time and keeps web errors separate. If the application has no receipts, platform metrics still work. For a Flex Consumption function it shows on-demand and always-ready execution counts separately, with gaps where evidence is missing.",
+      "does": "It matches timer slots to recorded outcomes and compares duration only with runs that used the same parameters. It flags counts outside the approved range and shows what was actually applied, not just proposed. Without receipts, web errors and separate Flex execution counters still show what the platform observed.",
       "runs": "Weekly, on Mondays",
       "reads": "Azure Monitor, an application-owned Azure Table and private Blob manifests; no Application Insights required",
       "delivers": "An offline HTML report with a coverage CSV export, and a JSON snapshot",
       "image": "site/img/plates/16.webp",
       "thumb": "site/img/plates/16-thumb.webp",
       "full": "16-functions-webapp-weekly-reliability/sample-run/weekly-review.html",
-      "alt": "Weekly findings for an invented catalog job, with expected timer slots and the outcomes recorded by the application.",
-      "caption": "Synthetic example. The weekly report distinguishes recorded outcomes from missing receipts; the guide also links to a standalone Flex counter check.",
+      "alt": "Weekly findings for an invented catalog job, with deletion candidates, applied deletions and the approved ranges.",
+      "caption": "Synthetic example. A dry run proposed three deletions and applied none. The guide also includes a separate Flex execution-counter check.",
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "12-sqlmi-maintenance-resilience"

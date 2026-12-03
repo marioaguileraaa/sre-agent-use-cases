@@ -75,13 +75,13 @@ def main():
         parser.error("select --output, --sample or --snapshot")
     code = build(json.loads(load_json(args.config)) if args.config else None, args.brand, args.default_lang)
     if args.output:
-        args.output.write_text(code, encoding="utf-8")
+        args.output.write_bytes(code.encode("utf-8"))
     if args.sample or args.snapshot:
         snap = weekly.demo_snapshot(telemetry=not args.metrics_only, execution_only=args.execution_metrics)
         if args.sample:
-            args.sample.write_text(weekly.render(snap, brand_settings(args.brand, args.default_lang)), encoding="utf-8")
+            args.sample.write_bytes(weekly.render(snap, brand_settings(args.brand, args.default_lang)).encode("utf-8"))
         if args.snapshot:
-            args.snapshot.write_text(json.dumps(snap, indent=2), encoding="utf-8")
+            args.snapshot.write_bytes(json.dumps(snap, indent=2, allow_nan=False).encode("utf-8"))
 
 
 if __name__ == "__main__":

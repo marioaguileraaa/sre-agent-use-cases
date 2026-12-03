@@ -109,6 +109,8 @@ class WeeklyTest(unittest.TestCase):
             html=Path(result["report_path"]).read_text(encoding="utf-8")
             snap=json.loads(Path(result["snapshot_path"]).read_text(encoding="utf-8"))
             self.assertEqual((snap["schema_version"],snap["source"],snap["durable"]["dataset"]),(2,"synthetic","synthetic"))
+            self.assertEqual(Path(result["report_path"]).read_bytes(),namespace["render"](snap).encode("utf-8"))
+            self.assertEqual(Path(result["snapshot_path"]).read_bytes(),json.dumps(snap,indent=2).encode("utf-8"))
             self.assertEqual(namespace["BRAND"],{"name":"","accent":"#245573","lang":"en","logo":""})
             self.assertIn('<html lang="en">',html)
             self.assertEqual(output.getvalue(),"")
@@ -194,6 +196,26 @@ class WeeklyTest(unittest.TestCase):
             self.assertTrue(second["reused"])
             self.assertNotEqual(first["report_path"], demo["report_path"])
             self.assertEqual(json.loads(Path(first["snapshot_path"]).read_text(encoding="utf-8")), real)
+
+    def test_verified_manifest_controls_distinguish_intent_effect_action_and_process_errors(self):
+        job=weekly.demo_snapshot()["durable"]["jobs"][0]
+        regular,cancelled,retry,timeout,unfinished,unverified=job["runs"]
+        self.assertEqual(timeout["baseline"],{"n":10,"median_ms":85000,"ratio":2.12})
+        self.assertIsNone(cancelled["baseline"])
+        self.assertEqual(timeout["controls"],{
+            "input":{"value":3,"bounds":None,"status":"no_basis"},
+            "output":{"value":1,"bounds":[2,5],"status":"below"},
+            "warnings":{"value":1,"bounds":[0,0],"status":"above"},
+            "delete_candidates":{"value":3,"bounds":[0,2],"status":"above"},
+            "applied_deletes":{"value":0,"bounds":[0,0],"status":"within"},
+            "action_errors":{"value":1,"bounds":[0,1],"status":"within"},
+            "process_errors":{"value":None,"bounds":[0,1],"status":"not_reported"}})
+        self.assertEqual(cancelled["controls"]["process_errors"],{"value":2,"bounds":[0,1],"status":"above"})
+        self.assertEqual(cancelled["controls"]["action_errors"]["value"],0)
+        self.assertEqual(regular["controls"]["process_errors"],{"value":0,"bounds":[0,1],"status":"within"})
+        self.assertEqual(retry["controls"]["delete_candidates"],{"value":2,"bounds":[0,2],"status":"within"})
+        self.assertEqual(retry["controls"]["applied_deletes"],{"value":1,"bounds":[0,0],"status":"above"})
+        self.assertEqual((unfinished["controls"],unverified["controls"]),({},{}))
 
 
 if __name__ == "__main__":

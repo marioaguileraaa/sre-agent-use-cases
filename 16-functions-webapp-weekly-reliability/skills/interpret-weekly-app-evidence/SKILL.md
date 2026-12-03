@@ -15,4 +15,6 @@ Start with the UTC window and the observed source. Distinguish an HTTP response 
 
 Use only verified manifests for action counts, parameters, input/output counts, versions and passive dependency timings. A failed digest or count check invalidates those details, not the existence of an explicit final receipt. Do not turn a caller-observed timeout into a dependency outage or actively probe the dependency. If the ledger is absent or unreadable, preserve the available platform evidence and explain what remains unknown.
 
+For duration comparisons, use the tool's baseline and sample count. Do not form your own group by batch limit alone. All safe parameter keys and values must match within the same job, mode and trigger; fewer than three verified successful comparisons or a missing required key gives no baseline. For controls, quote the value, inclusive range and status. Separate proposed from applied deletions and failed actions from process-reported errors. `no_basis` is a measurement without an approved range; `not_reported` is not a measurement.
+
 Return the actual HTML and JSON, using the tool's returned links when available. Start with the finding that most needs a human decision, its evidence, and one specific next check. Use English by default. Never grant access, change app settings, write receipts, replay a job, restart an app or enable monitoring.

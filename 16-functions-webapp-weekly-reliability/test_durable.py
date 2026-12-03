@@ -82,6 +82,37 @@ class DurableTest(unittest.TestCase):
         self.assertIsNone(d.baseline({**r,"mode":"dry_run"},pool))
         self.assertEqual(d.baseline(r,pool)["median_ms"],1000)
 
+    def test_baseline_requires_all_parameter_keys_and_values_not_just_the_batch_limit(self):
+        events,body=fixture()
+        run=d.assess(JOB,W,events,lambda _:body)["runs"][0]
+        run["manifest"]["parameters"].update(retention_days=45,lookback_days=2,max_delete=4)
+        history=[dict(deepcopy(run),outcome="success",duration_ms=ms) for ms in (1200,1600,2000)]
+        self.assertEqual(d.baseline(run,history),{"n":3,"median_ms":1600,"ratio":2.5})
+        for key in ("retention_days","lookback_days","max_delete"):
+            for change in ("different","missing"):
+                with self.subTest(key=key,change=change):
+                    other=deepcopy(history)
+                    if change=="missing":
+                        del other[0]["manifest"]["parameters"][key]
+                    else:
+                        other[0]["manifest"]["parameters"][key]+=1
+                    self.assertIsNone(d.baseline(run,other))
+        for item in [run,*history]:
+            del item["manifest"]["parameters"]["lookback_days"]
+        self.assertIsNone(d.baseline(run,history,{"lookback_days"}))
+        self.assertIsNone(d.baseline({**run,"integrity":"invalid"},history))
+
+    def test_private_control_policy_rejects_invalid_ranges_and_baseline_keys(self):
+        cfg={"dataset":"operational","account":"seedfixture","table":"SeedReceipts","container":"seed-lists"}
+        valid={"output_range":[0,0],"delete_candidates_range":[0,8],"applied_deletes_range":[0,1],
+               "action_errors_range":[0,2],"process_errors_range":[0,3],"baseline_keys":["lookback_days"]}
+        d.ledger_config({**cfg,"jobs":[{**JOB,**valid}]})
+        for field,value in (("output_range",[2,1]),("process_errors_range",[False,1]),("applied_deletes_range",[0]),
+                            ("action_errors_range",[-1,3]),("baseline_keys",["lookback_days","lookback_days"]),
+                            ("baseline_keys",["unapproved"]),("baseline_keys","limit")):
+            with self.subTest(field=field,value=value), self.assertRaisesRegex(ValueError,field):
+                d.ledger_config({**cfg,"jobs":[{**JOB,**valid,field:value}]})
+
     def test_denial_is_not_no_activity_or_zero_and_no_blob_is_attempted(self):
         class Denied:
             def events(self,*args):
