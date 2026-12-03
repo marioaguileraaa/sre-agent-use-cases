@@ -64,9 +64,9 @@ def slots(job, window):
     """None means not safely enumerable. UTC output distinguishes both sides of a DST fold."""
     if job.get("deployment") in ("not_deployed","unknown"):
         return None
-    if job.get("enabled") is False:
+    if job.get("enabled") is False or job.get("schedule_kind")=="manual_only":
         return []
-    if job.get("enabled") is not True:
+    if job.get("enabled") is not True or job.get("schedule_kind")=="unknown":
         return None
     try:
         sec, minute, hour, dom, month, dow = job["cron"].split()
@@ -74,6 +74,12 @@ def slots(job, window):
                   _cron_set(dom,1,31),_cron_set(month,1,12,MONTHS),_cron_set(dow,0,6,WEEKDAYS)]
         zone = ZoneInfo(job["zone"])
         start, end = utc(window["start"]), utc(window["end"])
+        if "effective_from" in job:
+            start=max(start,utc(job["effective_from"]))
+        if "effective_until" in job:
+            end=min(end,utc(job["effective_until"]))
+        if end<=start:
+            return []
     except (ValueError, KeyError, TypeError, AttributeError, ZoneInfoNotFoundError):
         return None
     day, last = start.astimezone(zone).date(), (end - timedelta(microseconds=1)).astimezone(zone).date()
@@ -236,6 +242,8 @@ def assess(job, window, events, read_blob):
                         r["parameter_state"]="outside" if False in matches else "unknown" if None in matches else "within"
                 except EvidenceGap as ex:
                     r["manifest"]={"status":str(ex)}
+                    if ex.http is not None:
+                        r["manifest"]["http"]=ex.http
             elif first:
                 r["integrity"]="missing_final"
         except (KeyError,ValueError,TypeError):
@@ -247,7 +255,8 @@ def assess(job, window, events, read_blob):
     return {"key":job["key"],"status":"verified" if sealed else "unsealed","enabled":job.get("enabled"),
             "cron":job.get("cron"),"zone":job.get("zone"),"fold":job.get("fold","unknown"),
             "expected_days":[sum(slot.startswith(day) for slot in dates) for day in days] if expected is not None else [None]*7,
-            "deployment":job.get("deployment","deployed"),"lookback_days":job.get("lookback_days"),
+            "deployment":job.get("deployment","deployed"),"schedule_kind":job.get("schedule_kind","timer"),
+            "effective_from":job.get("effective_from"),"effective_until":job.get("effective_until"),"lookback_days":job.get("lookback_days"),
             "expected_dependencies":job.get("dependencies",[]),"expected":len(dates) if expected is not None else None,
             "matched":len(dates & occupied.keys()) if expected is not None and (sealed or runs) else None,
             "not_recorded":len(dates-occupied.keys()) if safe_absence else None,"missing":None,
@@ -272,7 +281,7 @@ def baseline(run,pool):
 
 
 def ledger_config(cfg):
-    if not isinstance(cfg,dict) or set(cfg)!={"account","table","container","dataset","jobs"}:
+    if not isinstance(cfg,dict) or set(cfg)-{"reference"}!={"account","table","container","dataset","jobs"}:
         raise ValueError("ledger keys")
     for k,pat in (("account",r"[a-z0-9]{3,24}"),("table",r"[a-zA-Z][a-zA-Z0-9]{2,62}"),
                   ("container",r"[a-z0-9](?:[a-z0-9]|-(?!-)){1,61}[a-z0-9]")):
@@ -283,12 +292,20 @@ def ledger_config(cfg):
     seen=set()
     for job in cfg["jobs"]:
         if not isinstance(job,dict) or set(job)-{"key","cron","zone","enabled","fold","dependencies","input_range",
-            "deployment","upstream","max_lag_s","lookback_days","expected_parameters","warnings_max"}:
+            "deployment","upstream","max_lag_s","lookback_days","expected_parameters","warnings_max",
+            "schedule_kind","effective_from","effective_until"}:
             raise ValueError("ledger job keys")
         k=job.get("key")
         if not isinstance(k,str) or not re.fullmatch(SAFE_KEY,k) or k in seen:
             raise ValueError("unique safe job key")
         seen.add(k)
+        if job.get("schedule_kind","timer") not in ("timer","manual_only","unknown"):
+            raise ValueError("schedule_kind")
+        for boundary in ("effective_from","effective_until"):
+            if boundary in job:
+                utc(job[boundary])
+        if "effective_from" in job and "effective_until" in job and utc(job["effective_from"])>=utc(job["effective_until"]):
+            raise ValueError("empty effective schedule")
         if job.get("deployment","deployed") not in ("deployed","not_deployed","unknown"):
             raise ValueError("deployment")
         for field in ("max_lag_s","lookback_days","warnings_max"):
@@ -315,6 +332,15 @@ def ledger_config(cfg):
     for j in cfg["jobs"]:
         if "upstream" in j and (j["upstream"] not in seen or j["upstream"]==j["key"]):
             raise ValueError("upstream must be a different configured job")
+    if "reference" in cfg:
+        ref=cfg["reference"]
+        allowed={j["key"] for j in cfg["jobs"] if j.get("deployment","deployed")=="deployed"}
+        if (not isinstance(ref,dict) or set(ref)!={"job","week","run","sha256","count"}
+            or not isinstance(ref["job"],str) or ref["job"] not in allowed
+            or not isinstance(ref["week"],str) or not re.fullmatch(r"\d{8}",ref["week"])
+            or not isinstance(ref["run"],str) or not re.fullmatch(RUN_ID,ref["run"])
+            or not isinstance(ref["sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",ref["sha256"]) or not nat(ref["count"])):
+            raise ValueError("one explicit, approved receipt reference for a deployed job required")
     return cfg
 
 
@@ -419,4 +445,29 @@ def collect_ledger(cfg,window,source):
             container={"status":"ok","http":source.container_metadata(cfg)}
         except EvidenceGap as ex:
             container={"status":str(ex),"http":ex.http}
-    return {"dataset":cfg["dataset"],"container":container,"status":"verified" if complete and any(j["deployment"]!="not_deployed" for j in jobs) else "partial","jobs":jobs}
+    reference=None
+    ref=cfg.get("reference")
+    if ref and ref["week"]==window["start"][:10].replace("-",""):
+        job=next(j for j in jobs if j["key"]==ref["job"])
+        hit=next((r for r in job["runs"] if r["id"]==ref["run"]),None)
+        reference={"table_read":job["table_read"],"table_http":job["table_http"],
+                   "event_pair":hit["integrity"] if hit else "not_observed" if job["table_read"]=="ok" else "unknown"}
+        read_http=200 if getattr(source,"transport",None)=="azure-rest" else None
+        blob_http=None
+        try:
+            if hit and hit["end"]:
+                m=hit["manifest"]
+                if m["status"]!="verified":
+                    raise EvidenceGap(m["status"],m.get("http"))
+                blob_http=read_http
+            else:
+                body=source.blob(cfg,ref["job"],ref["week"],ref["run"])
+                blob_http=read_http
+                m=manifest(body,ref["run"],ref["sha256"],ref["count"],job["expected_dependencies"])
+            if m["sha256"]!=ref["sha256"] or m["count"]!=ref["count"]:
+                raise EvidenceGap("digest_mismatch",read_http)
+            reference.update(manifest="verified",blob_http=blob_http)
+        except EvidenceGap as ex:
+            reference.update(manifest=str(ex),blob_http=ex.http if ex.http is not None else blob_http)
+    return {"dataset":cfg["dataset"],"container":container,"reference":reference,
+            "status":"verified" if complete and any(j["deployment"]!="not_deployed" for j in jobs) else "partial","jobs":jobs}

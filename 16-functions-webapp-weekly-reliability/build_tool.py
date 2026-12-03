@@ -67,7 +67,9 @@ def main():
     parser.add_argument("--output", type=Path, help="Standalone Python tool for the catalog")
     parser.add_argument("--sample", type=Path, help="Write offline HTML with synthetic evidence")
     parser.add_argument("--snapshot", type=Path, help="Write the corresponding synthetic JSON")
-    parser.add_argument("--metrics-only", action="store_true", help="Omit durable application receipts; keep the same platform metrics")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--metrics-only", action="store_true", help="Omit durable application receipts; keep weekly platform metrics")
+    mode.add_argument("--execution-metrics", action="store_true", help="Show only function execution counters in a synthetic open week")
     args = parser.parse_args()
     if not any((args.output, args.sample, args.snapshot)):
         parser.error("select --output, --sample or --snapshot")
@@ -75,7 +77,7 @@ def main():
     if args.output:
         args.output.write_text(code, encoding="utf-8")
     if args.sample or args.snapshot:
-        snap = weekly.demo_snapshot(telemetry=not args.metrics_only)
+        snap = weekly.demo_snapshot(telemetry=not args.metrics_only, execution_only=args.execution_metrics)
         if args.sample:
             args.sample.write_text(weekly.render(snap, brand_settings(args.brand, args.default_lang)), encoding="utf-8")
         if args.snapshot:

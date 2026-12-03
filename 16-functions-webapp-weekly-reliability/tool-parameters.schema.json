@@ -3,9 +3,9 @@
   "properties": {
     "operation": {
       "type": "string",
-      "enum": ["self_test", "preflight", "report", "preview"],
+      "enum": ["self_test", "preflight", "report", "preview", "execution_metrics"],
       "default": "report",
-      "description": "Use report for the last closed UTC week, preview for a provisional manual read, preflight for source coverage without files, or self_test for a synthetic offline report."
+      "description": "Use report for the last closed UTC week, preview for a provisional manual read, execution_metrics for current-week Function App counters only, preflight for source coverage without files, or self_test for an offline demonstration."
     }
   },
   "additionalProperties": false

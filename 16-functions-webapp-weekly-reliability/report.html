@@ -24,7 +24,7 @@ dd{min-width:0;overflow-wrap:anywhere}dl{grid-template-columns:minmax(7rem,1fr) 
 <section id="review"><h2 data-t="review"></h2><p id="no-function" class="caption"></p><div class="scroll"><table class="review"><thead><tr><th data-t="resource"></th><th data-t="observations"></th><th data-t="next"></th></tr></thead><tbody id="findings"></tbody></table></div></section>
 <section id="coverage"><h2 data-t="coverage"></h2><p class="caption" data-t="matrixHelp"></p><div class="scroll" tabindex="0" role="region" id="matrix-area"><table class="matrix"><thead id="days"></thead><tbody id="matrix"></tbody></table></div><p id="count" class="caption" role="status"></p><button id="csv" data-t="csv"></button></section>
 <section id="runs"><h2 data-t="runs"></h2><p class="caption" data-t="runHelp"></p><div id="detail"></div></section>
-<section id="method" class="fine"><h2 data-t="method"></h2><p data-t="limits"></p><p data-t="contract"></p><p data-t="baselineRule"></p><p data-t="durableWhy"></p></section>
+<section id="method" class="fine"><h2 data-t="method"></h2><p data-t="limits"></p><p data-t="flexRule"></p><p data-t="contract"></p><p data-t="baselineRule"></p><p data-t="durableWhy"></p></section>
 </main><footer><div class="wrap" data-t="footer"></div></footer>
 <script type="application/json" id="snapshot">__REPORT_DATA__</script>
 <script type="application/json" id="branding">__REPORT_BRAND__</script>
@@ -91,6 +91,13 @@ fixtureTransport:["Exemple local: no s’han fet peticions HTTP a Azure.","Ejemp
 runId:["Identificador tècnic del run","Identificador técnico del run","Technical run ID"],warningState:["Avisos envers el límit aprovat","Avisos frente al límite aprobado","Warnings versus approved limit"],uncertainSlots:["Franges esperades sense rebut (no és prova d’omissió)","Horarios previstos sin recibo (no prueba una omisión)","Expected slots without receipts (not proof of a missed run)"],unexpectedDisabled:["Hi ha inicis amb la funció declarada deshabilitada. Comproveu l’origen manual o un canvi de configuració.","Hay inicios con la función declarada deshabilitada. Comprobad el origen manual o un cambio de configuración.","Starts were recorded for a function declared disabled. Check for manual activation or configuration changes."],
 longer:["Més llarga","Más larga","Longer"],shorter:["Més curta","Más corta","Shorter"],same:["Igual","Igual","Unchanged"],trend:["Durada envers la mediana","Duración frente a la mediana","Duration versus median"],history:["Setmanes de referència llegides i reconciliades","Semanas de referencia leídas y conciliadas","Read and reconciled reference weeks"],
 previewBounds:["Des de dilluns a les 00:00 UTC fins a la lectura. No es confirmen omissions.","Desde el lunes a las 00:00 UTC hasta la lectura. No se confirman omisiones.","From Monday at 00:00 UTC to read time. No missed runs are confirmed."],
+on_demand:["Execucions Flex sota demanda","Ejecuciones Flex bajo demanda","Flex on-demand execution count"],always_ready:["Execucions Flex sempre preparades","Ejecuciones Flex siempre preparadas","Flex always-ready execution count"],not_offered:["No publicada pel recurs","No publicada por el recurso","Not advertised by this resource"],aggregation_unsupported:["Total no admès","Total no admitido","Total aggregation unsupported"],
+metricsTitle:["Comptadors d’execució de les funcions","Contadores de ejecución de las funciones","Function execution counters"],observedSum:["Suma de punts observats","Suma de puntos observados","Sum of observed points"],
+observedDays:["dies amb punt","días con dato","days with a point"],matrixCounters:["Un zero és un punt mesurat. «—» vol dir que no s’ha observat cap punt per a la sèrie aquell dia UTC. Els dies posteriors al límit de la lectura són fora de la finestra.","Un cero es un dato medido. «—» indica que no se observó un punto de la serie en ese día UTC. Los días posteriores al límite de lectura están fuera de la ventana.","Zero is a measured point. A dash means no point was observed for that series on that UTC day. Days after the read boundary are outside the window."],
+metricsOnly:["Només comptadors de les Function Apps. No s’han consultat la Web App, la taula ni els manifests.","Solo contadores de las Function Apps. No se han consultado la Web App, la tabla ni los manifiestos.","Function App counters only. The Web App, execution table and manifests were not queried."],
+flexRule:["En Flex, les execucions sota demanda i sempre preparades es mostren per separat, sense sumar-les entre si ni al comptador clàssic. L’absència d’un punt no és zero. Els comptadors no identifiquen invocacions úniques ni el resultat final.","En Flex, las ejecuciones bajo demanda y siempre preparadas se muestran por separado, sin sumarlas entre sí ni al contador clásico. La ausencia de un punto no es cero. Los contadores no identifican invocaciones únicas ni el resultado final.","Flex on-demand and always-ready counts are separate. Do not add them together or to the classic counter. A missing point is not zero. Platform counts do not identify unique invocations or final outcomes."],
+declared:["Calendari declarat","Horario declarado","Declared schedule"],outsidePeriod:["Fora de la finestra","Fuera de la ventana","Outside the window"],outsideCell:["Fora","Fuera","Outside"],
+manualOnly:["Només manual; sense franges programades","Solo manual; sin horarios programados","Manual only; no scheduled slots"],effective:["Vigència UTC de la programació","Vigencia UTC del horario","Schedule validity in UTC"],knownReference:["Execució de referència aprovada","Ejecución de referencia aprobada","Approved reference run"],not_observed:["No observat","No observado","Not observed"],
 matrixHelp:["Comptadors per dia UTC. Un zero mesurat és un valor; «—» vol dir que no es pot confirmar. Els manifests es compten el dia del final. El segell de la taula acredita el període, no l’èxit de cada execució.","Contadores por día UTC. Un cero medido es un valor; «—» significa que no se puede confirmar. Los manifiestos se cuentan el día del final. El sello de la tabla acredita el período, no el éxito de cada ejecución.","Counts by UTC day. A measured zero is a value; “—” means unconfirmed. Manifests count on the day of the final event. A table seal attests to the period, not the success of each run."]
 };
 const $=id=>document.getElementById(id),el=(tag,txt)=>{const x=document.createElement(tag);if(txt!==undefined)x.textContent=txt;return x};
@@ -98,13 +105,15 @@ const langs=["ca","es","en"], lang=$("lang"), sel=$("resource"), gaps=$("gaps");
 lang.value=B.lang;const t=k=>L[k][langs.indexOf(lang.value)],num=n=>new Intl.NumberFormat(lang.value).format(n);
 const fmt=(d,opts)=>new Intl.DateTimeFormat(lang.value,{timeZone:"UTC",...opts}).format(new Date(d));
 const day=n=>new Date(Date.parse(S.window.start)+86400000*n);
+const withinWindow=i=>day(i).getTime()<Date.parse(S.window.end);
+const stateText=v=>t(v.status)+(v.http?" (HTTP "+v.http+")":"");
 document.documentElement.style.setProperty("--accent",B.accent);$("brand").textContent=B.name;
 if(B.logo){const logo=el("img");logo.src=B.logo;logo.alt=B.name;$("brand").replaceWith(logo)}
 const shown=a=>sel.value==="all"||a.id===sel.value,number=v=>v===null||v===undefined?t("unknown"):num(v);
 const when=v=>v?fmt(v,{dateStyle:"medium",timeStyle:"medium"})+" UTC":t("unknown");
 const outcome=v=>t(({partial:"partialRun",cancelled:"cancelledRun",timeout:"timedOut"})[v]||v);
 function jobLanes(j){
- const result={expected:{status:j.expected===null?"unknown":"ok",days:j.expected_days}};
+ const result={expected:{status:j.expected===null?"unknown":"declared",days:j.expected_days}};
  for(const [k,attr] of [["starts","at"],["finals","end"],["manifests","end"]]){
   let state=j.status;const days=Array.from({length:7},(_,i)=>{const date=day(i).toISOString().slice(0,10),r=j.runs.filter(r=>r[attr]?.startsWith(date));
    if(k==="manifests"&&r.some(x=>x.manifest.status!=="verified")){if(state==="verified")state="partial";return null}
@@ -113,15 +122,17 @@ function jobLanes(j){
  }return result
 }
 const resources=[...S.durable.jobs.map(j=>({id:"j:"+j.key,alias:j.key,kind:"function",j,lanes:jobLanes(j)})),...S.apps.map(a=>({...a,id:"a:"+a.alias}))];
-const allApps=()=>resources.filter(shown), isGap=v=>!["ok","verified"].includes(v.status)||v.days.includes(null);
+const allApps=()=>resources.filter(shown), isGap=v=>!["ok","partial","verified","declared"].includes(v.status)||v.days.some((x,i)=>withinWindow(i)&&x===null);
 const rows=()=>allApps().flatMap(a=>Object.entries(a.lanes).filter(([,v])=>!gaps.checked||isGap(v)).map(([k,v])=>({a,k,v})));
 function facts(a){const j=a.j;
  if(j){const hits={};j.runs.forEach(r=>hits[r.outcome]=(hits[r.outcome]||0)+1);
   return [[["expected","matched","notRecorded","duplicate","manual","extra"].map((k,i)=>t(k)+": "+number([j.expected,j.matched,j.not_recorded,j.runs.length||j.status==="verified"?j.duplicates:null,j.runs.length||j.status==="verified"?j.manual:null,j.runs.length||j.status==="verified"?j.extra:null][i])).join(" · "),
       ...Object.entries(hits).map(([k,n])=>outcome(k)+": "+num(n))],
-    [t("cron")+": "+(j.deployment==="not_deployed"?t("not_deployed"):j.enabled===false?t("disabled"):(j.cron||t("unknown")))+" · "+(j.zone||t("unknown")),
+    [t("cron")+": "+(j.deployment==="not_deployed"?t("not_deployed"):j.enabled===false?t("disabled"):j.schedule_kind==="manual_only"?t("manualOnly"):j.schedule_kind==="unknown"?t("unknown"):(j.cron||t("unknown")))+" · "+(j.zone||t("unknown")),
+     ...(j.effective_from||j.effective_until?[t("effective")+": "+when(j.effective_from)+" → "+when(j.effective_until)]:[]),
      t("lastSeen")+": "+when(j.last_seen),t("nextSlot")+": "+when(j.next_slot),t("partition")+": "+t(j.status),t(j.status==="verified"?"needRun":"needSeal"),
      ...(j.enabled===false&&j.runs.length?[t("unexpectedDisabled")]:[])]]}
+ if(S.execution_metrics_only){const f=Object.entries(a.lanes).map(([k,v])=>{const points=v.days.filter((x,i)=>withinWindow(i)&&x!==null);return t(k)+": "+stateText(v)+" · "+t("observedSum")+": "+(points.length?num(points.reduce((sum,x)=>sum+x,0)):"—")+" ("+num(points.length)+" "+t("observedDays")+")"});return [f,[t("flexRule")]]}
  const seen=a.lanes.http5xx.days.filter(x=>x!==null);
  return [[seen.length?t("httpFact")+num(seen.reduce((x,y)=>x+y,0))+".":t("none")],[t("webLimit")]]}
 function runDetail(a,r,opened){
@@ -145,14 +156,16 @@ function runDetail(a,r,opened){
 }
 function render(){
  const selected=sel.value||"all",opened=new Set([...$("detail").querySelectorAll("details[open]")].map(x=>x.dataset.id));
- document.documentElement.lang=lang.value;document.title=[B.name,t("mast")].filter(Boolean).join(" · ");
+ document.documentElement.lang=lang.value;document.title=[B.name,t(S.execution_metrics_only?"metricsTitle":"mast")].filter(Boolean).join(" · ");
  for(const x of document.querySelectorAll("[data-t]"))x.textContent=t(x.dataset.t);
+ if(S.execution_metrics_only){document.querySelector("h1").textContent=t("metricsTitle");document.querySelector('[data-t="matrixHelp"]').textContent=t("matrixCounters");
+  for(const node of document.querySelectorAll('#runs,nav a[href="#runs"],#method [data-t="contract"],#method [data-t="baselineRule"],#method [data-t="durableWhy"]'))node.hidden=true}
  ["langCA","langES","langEN"].forEach((k,i)=>lang.options[i].text=t(k));
  sel.replaceChildren(new Option(t("all"),"all"),...resources.map(a=>new Option(a.alias,a.id)));sel.value=selected;
- $("mode").textContent=t(S.provisional?"preview":S.source)+(S.source==="live"&&S.durable.dataset?" · "+t(S.durable.dataset):"");$("dates").textContent=[S.window.start,S.window.end].map(d=>S.provisional?when(d):fmt(d,{dateStyle:"long"})).join(" → ");
+ $("mode").textContent=[t(S.source),S.provisional?t("preview"):"",S.source==="live"&&S.durable.dataset?t(S.durable.dataset):""].filter(Boolean).join(" · ");$("dates").textContent=[S.window.start,S.window.end].map(d=>S.provisional?when(d):fmt(d,{dateStyle:"long"})).join(" → ");
  if(S.provisional)document.querySelector('[data-t="bounds"]').textContent=t("previewBounds");
  $("filter-note").textContent=t("resource")+": "+sel.selectedOptions[0].text+(gaps.checked?" · "+t("gaps"):"");
- $("no-function").textContent=S.durable.jobs.length?t("receiptSource")+": "+t(S.durable.status)+".":t("notLedger");
+ $("no-function").textContent=S.execution_metrics_only?t("metricsOnly")+(resources.length?"":" "+t("noFunction")):S.durable.jobs.length?t("receiptSource")+": "+t(S.durable.status)+".":t("notLedger");
  $("findings").replaceChildren();$("matrix").replaceChildren();$("days").replaceChildren();$("detail").replaceChildren();
  for(const a of allApps()){const tr=el("tr"),th=el("th",a.alias);th.scope="row";th.append(el("small",t(a.j?"receiptSource":a.kind==="web"?"webKind":"function")));tr.append(th);
   for(const lines of facts(a)){const td=el("td");for(const line of lines)td.append(el("p",line));tr.append(td)}$("findings").append(tr);
@@ -166,12 +179,14 @@ function render(){
   }
  }
  if(!$("detail").querySelector("details"))$("detail").append(el("p",t("noRuns")));
+ if(S.durable.reference&&sel.value==="all"){const r=S.durable.reference;$("detail").prepend(el("p",t("knownReference")+" · "+t("integrity")+": "+t(r.event_pair)+" · "+t("tableRead")+": "+t(r.table_read)+(r.table_http?" (HTTP "+r.table_http+")":"")+" · "+t("manifest")+": "+t(r.manifest)+(r.blob_http?" (HTTP "+r.blob_http+")":"")))}
  const h=el("tr");h.append(el("th",t("source")),el("th",t("status")));
  for(let i=0;i<7;i++){const th=el("th",fmt(day(i),{weekday:"short",day:"numeric"}));th.className="day";th.title=fmt(day(i),{dateStyle:"full"});h.append(th)}$("days").append(h);
  const visible=rows();let last="";
  for(const {a,k,v} of visible){if(last!==a.alias){const tr=el("tr"),th=el("th",a.alias);tr.className="group";th.colSpan=9;tr.append(th);$("matrix").append(tr);last=a.alias}
-  const tr=el("tr"),name=el("th",t(k)),state=el("td",t(v.status));name.className="lane";name.scope="row";state.className="state";tr.append(name,state);
-  v.days.forEach((value,i)=>{const td=el("td",value===null?"—":num(value));
+  const tr=el("tr"),name=el("th",t(k)),state=el("td",stateText(v));name.className="lane";name.scope="row";state.className="state";tr.append(name,state);
+  v.days.forEach((value,i)=>{if(!withinWindow(i)){const td=el("td",t("outsideCell"));td.title=t("outsidePeriod");tr.append(td);return}
+   const td=el("td",value===null?"—":num(value));
    td.className=value===null?(["empty","partial","ok","not_configured"].includes(v.status)?"absent":"blocked"):"present";
    td.title=fmt(day(i),{dateStyle:"full"})+" · "+(value===null?t("noPoint")+" · "+t(v.status):td.textContent);tr.append(td)});$("matrix").append(tr)
  }
@@ -179,8 +194,8 @@ function render(){
 }
 function exportCsv(){
  const weekday=[...Array(7)].map((_,i)=>fmt(day(i),{dateStyle:"long"}));
- const lines=[[t("resource"),t("source"),t("status"),...weekday],...rows().map(({a,k,v})=>[a.alias,t(k),t(v.status),
- ...v.days.map(x=>x===null?t("noPoint"):num(x))])];
+ const lines=[[t("resource"),t("source"),t("status"),...weekday],...rows().map(({a,k,v})=>[a.alias,t(k),stateText(v),
+ ...v.days.map((x,i)=>!withinWindow(i)?t("outsidePeriod"):x===null?t("noPoint"):num(x))])];
  const csv="\uFEFF"+lines.map(row=>row.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(";")).join("\r\n");
  const u=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),a=el("a");
  a.href=u;a.download=t("csvname")+"-"+lang.value+"-"+S.window.start.slice(0,10)+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)

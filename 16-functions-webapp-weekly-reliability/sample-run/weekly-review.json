@@ -35,16 +35,28 @@
             0
           ]
         },
-        "executions": {
+        "on_demand": {
           "status": "ok",
           "days": [
-            66,
-            69,
-            71,
-            74,
-            82,
-            44,
-            49
+            4,
+            0,
+            9,
+            3,
+            7,
+            0,
+            2
+          ]
+        },
+        "always_ready": {
+          "status": "partial",
+          "days": [
+            1,
+            0,
+            null,
+            6,
+            0,
+            1,
+            1
           ]
         }
       }
@@ -128,6 +140,7 @@
       "status": "not_attempted",
       "http": null
     },
+    "reference": null,
     "status": "partial",
     "jobs": [
       {
@@ -147,6 +160,9 @@
           0
         ],
         "deployment": "deployed",
+        "schedule_kind": "timer",
+        "effective_from": null,
+        "effective_until": null,
         "lookback_days": null,
         "expected_dependencies": [
           "seed-index"

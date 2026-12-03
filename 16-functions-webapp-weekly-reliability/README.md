@@ -2,11 +2,11 @@
 
 **Did the timer run, how long did it take, and what actually failed?** Azure Monitor can count HTTP 5xx responses from a Web App. It cannot tell you that a particular background invocation was cancelled. This read-only specialist combines platform metrics with the application's own start and final receipts in Azure Table Storage and its action manifests in Blob Storage. **It does not query or require Application Insights or Log Analytics.**
 
-[Open the report in your browser](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/weekly-review.html) · [Compare the metrics-only report](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/metrics-only.html) · [Field guide entry](https://marioaguileraaa.github.io/sre-agent-use-cases/#plate-16)
+[Open the weekly report](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/weekly-review.html) · [Compare the week without receipts](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/metrics-only.html) · [Inspect Flex execution counters](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/execution-metrics.html) · [Field guide entry](https://marioaguileraaa.github.io/sre-agent-use-cases/#plate-16)
 
 ![Weekly findings from the invented seed catalog, showing timer slots, recorded outcomes and source coverage](images/weekly-findings.png)
 
-*Both reports and all screenshots were generated offline from invented data. They are not customer observations or evidence of an Azure deployment. The report opens in English; Spanish and Catalan are available in the language selector.*
+*All three reports and the screenshots were generated offline from invented data. They are not customer observations or evidence of an Azure deployment. Each report opens in English; Spanish and Catalan are available in the language selector.*
 
 ## Read the example
 
@@ -17,7 +17,7 @@ The fictional seed catalog has an intake function, a stock counter and a Web App
 | Five expected weekday slots; four with a recorded start. Tuesday has an additional start for the same slot. A Saturday manual run is separate. | Friday has **no start receipt** in a sealed partition. This is not a confirmed missed firing. Ask the scheduler owner for independent evidence. |
 | Tuesday's first run ended `cancelled` after **45 seconds**. Wednesday's run started **60 seconds** after its slot and ended `timeout` after **180 seconds**. | The final receipts establish the declared outcomes. Wednesday's verified manifest also records a **1,600 ms** timeout at `seed-index`, observed by the caller. It does not prove a dependency outage or root cause. |
 | Thursday has a start but no final receipt. Saturday has an explicit `failure`, but its manifest has the right action count and the **wrong SHA-256**. | Thursday's outcome and duration are unknown. Saturday's failure stands, but its action totals and dependency details cannot be trusted. Re-reading a list of the expected length is not an integrity check. |
-| The Web App returned **9 HTTP 5xx responses out of 1,180 requests** in both reports. | These are HTTP responses, not nine function failures or nine affected users. In the metrics-only report, individual outcomes and durations are unavailable, not zero. |
+| The Web App returned **9 HTTP 5xx responses out of 1,180 requests** in both weekly reports. | These are HTTP responses, not nine function failures or nine affected users. In the weekly report without receipts, individual outcomes and durations are unavailable, not zero. |
 
 ![A simulated timed-out run with slot, observed start, elapsed time and final outcome](images/run-evidence.png)
 
@@ -25,11 +25,25 @@ The fictional seed catalog has an intake function, a stock counter and a Web App
 
 ![The synthetic Web App still shows nine HTTP errors with no execution ledger configured](images/metrics-without-receipts.png)
 
+### Read the Flex counters
+
+The [execution-counter example](sample-run/execution-metrics.html) and its [JSON snapshot](sample-run/execution-metrics.json) stop at **Thursday, 6 February, 12:00 UTC**. Select `fn-01`: its *on-demand* series has four observed daily points (`4, 0, 9, 3`), summing to **16**. Its *always-ready* series has three (`1, 0, —, 6`), summing to **7 observed**, not seven for a complete period. Tuesday's zero is measured; Wednesday's dash is missing; Friday through Sunday are outside this read. `fn-02` exposes the classic counter instead. No counts are added between series, and none identifies a unique, successful or failed invocation.
+
+![Synthetic Flex coverage matrix: Tuesday has measured zeros, Wednesday has no always-ready point, and Friday through Sunday are outside the window](images/flex-counter-coverage.png)
+
+The reader first requests the site's **metric definitions**. If either Flex counter is advertised it selects `OnDemandFunctionExecutionCount` and `AlwaysReadyFunctionExecutionCount` as separate rows and does not request the classic counter, even if it is also advertised. Without a Flex definition it uses `FunctionExecutionCount` only if offered. It never substitutes execution *units*. [Azure Monitor metric names and aggregations](https://learn.microsoft.com/azure/azure-monitor/reference/supported-metrics/microsoft-web-sites-metrics).
+
+| What the execution row says | What it means |
+|---|---|
+| `not_offered` / `aggregation_unsupported` | The site did not advertise that counter, or its definition does not support `Total`. No series read was attempted. |
+| `denied` (HTTP 403) | A read was refused. If the **definitions** read failed, no metric family is guessed. |
+| `empty` / `partial` / `ok` | A series read returned zero daily points, one to six, or all seven. A numeric zero is a point; `null` is not. For a provisional read, future days are labelled outside the window. |
+
 ## What to prepare privately
 
 | Source | Required evidence and access |
 |---|---|
-| Azure Monitor | Approved `Microsoft.Web/sites` or slots. The reporting managed identity needs `Microsoft.Insights/metrics/read`, for example **Monitoring Reader** at each approved site or slot. The tool requests daily `Requests` and `Http5xx`; for Function Apps it also requests `FunctionExecutionCount`. That metric is [plan-dependent](https://learn.microsoft.com/azure/azure-functions/monitor-functions). A missing or rejected metric is not a measured zero. |
+| Azure Monitor | Approved `Microsoft.Web/sites` or slots. The reporting managed identity needs `Microsoft.Insights/metricDefinitions/read` and `Microsoft.Insights/metrics/read`, for example **Monitoring Reader** at each approved site or slot. The weekly review requests available daily `Requests`, `Http5xx` and the [plan-appropriate execution counts](#read-the-flex-counters). The dedicated counter check skips Web Apps and HTTP metrics. |
 | Execution ledger | An existing dedicated Azure Storage table following the receipt contract below. Scope **Storage Table Data Reader** to the approved table. Management-plane Reader alone does not grant data access. [Table authorization](https://learn.microsoft.com/azure/storage/tables/authorize-access-azure-active-directory) |
 | Manifests | A dedicated private container in the same storage account. Scope **Storage Blob Data Reader** to that container. The specialist reads only manifest paths derived from a configured job, week and receipt ID. Do not give it account keys, SAS tokens or writer roles. [Blob authorization](https://learn.microsoft.com/azure/storage/blobs/assign-azure-role-data-access) |
 
@@ -56,6 +70,7 @@ The optional [application-side writer](producer.py) illustrates append-only star
    python -m unittest discover -p "test_*.py"
    python build_tool.py --sample sample-run/weekly-review.html --snapshot sample-run/weekly-review.json
    python build_tool.py --metrics-only --sample sample-run/metrics-only.html --snapshot sample-run/metrics-only.json
+   python build_tool.py --execution-metrics --sample sample-run/execution-metrics.html --snapshot sample-run/execution-metrics.json
    ```
 
 2. **Prepare the private scope.** Create a local `private` directory and copy [config.example.json](config.example.json) to `private/config.json`. Replace the placeholders with the UAMI **client ID**, approved site IDs and, if used, storage names. Use private aliases rather than customer or service names for `jobs[].key` and `dependencies`. Replace the illustrative six-field [Functions timer expression](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer), enablement and zone with the effective values. Supply `fold` only when the owner knows how repeated local times are handled. An unsupported or ambiguous calendar is **unknown**. Bounds: up to eight sites/slots and 24 jobs. Never commit the configured copy or generated private output.
@@ -76,10 +91,13 @@ The optional [application-side writer](producer.py) illustrates append-only star
 | `preflight` | Reads the allowlisted sources for the last closed week; returns coverage, not report files. |
 | `report` | Last closed Monday-to-Monday UTC week, end exclusive. HTML and schema-v2 JSON. |
 | `preview` | Manual only. Current Monday to read time, marked provisional; never use it to declare a missed firing or replace the scheduled close. |
+| `execution_metrics` | Manual current-week check of **Function App definitions and execution counters only**. Returns provisional HTML and JSON. No Web App, `Requests`, `Http5xx`, Table, Blob, container properties or Application Insights reads. Use `report`, not this check, for the weekly close or a job-outcome question. |
 
 The run baseline is the median of at least three verified successful runs for the same job, trigger, mode and limit, drawn from four prior closed weeks (thirteen for day-of-month schedules). Unsupported metrics, unreadable sources, absent schedules or insufficient baseline samples remain visible. A passive dependency timeout is what the caller recorded, not a downstream availability test. **Never add HTTP responses, timer slots and final outcomes into an incident total.**
 
 Even a midweek preview uses **complete prior weeks** for comparison. An optional `warnings_max` compares a verified manifest's warning count to an owner-approved limit. A manifest that claims an effective write or deletion during a dry run is rejected, not reported as a successful simulation. Jobs marked `not_deployed` are excluded without reading their partitions or manifests. A run with no final still has a technical ID for private investigation.
+
+For schedule changes an owner can set `effective_from` (inclusive) and `effective_until` (exclusive) as UTC timestamps, or `schedule_kind: "manual_only"` for a job without a timer. In a private ledger configuration an optional `reference` can pin **one** approved manifest using `job`, `week`, `run`, `sha256` and `count`. It applies only to its matching week and deployed job. A successful check of that blob does not repair missing or denied Table evidence. Never supply these private values in chat.
 
 **Access, content and integrity are separate checks.** A live report records the Table read status and row count (including the seal), checks the configured container's properties with `HEAD` without listing it, and records manifest reads separately from successful verification. An HTTP 200 on an empty table or on container properties does not demonstrate a single run. HTTP 403, DNS resolution failure, TLS failure and source timeout are distinct from an empty result. In the offline fixture, 12 table rows and five manifest reads yield four verified manifests; no HTTP status or Azure network test is claimed.
 

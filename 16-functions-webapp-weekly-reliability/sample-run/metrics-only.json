@@ -35,16 +35,28 @@
             0
           ]
         },
-        "executions": {
+        "on_demand": {
           "status": "ok",
           "days": [
-            66,
-            69,
-            71,
-            74,
-            82,
-            44,
-            49
+            4,
+            0,
+            9,
+            3,
+            7,
+            0,
+            2
+          ]
+        },
+        "always_ready": {
+          "status": "partial",
+          "days": [
+            1,
+            0,
+            null,
+            6,
+            0,
+            1,
+            1
           ]
         }
       }

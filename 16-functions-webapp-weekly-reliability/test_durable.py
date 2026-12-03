@@ -32,6 +32,9 @@ class DurableTest(unittest.TestCase):
         self.assertEqual(d.slots(JOB, W), ["2026-03-23T09:00:00Z"])
         self.assertEqual(d.slots({**JOB, "cron": "0 0 9 1 * *"}, W), [])
         self.assertEqual(d.slots({**JOB, "enabled": False}, W), [])
+        self.assertEqual(d.slots({**JOB,"cron":None,"schedule_kind":"manual_only"},W),[])
+        self.assertIsNone(d.slots({**JOB,"schedule_kind":"unknown"},W))
+        self.assertEqual(d.slots({**JOB,"effective_until":W["start"]},W),[])
         self.assertIsNone(d.slots({**JOB, "cron": "%UNKNOWN%"}, W))
         dst = {**JOB, "zone": "Europe/Berlin", "cron": "0 30 2 * * SUN"}
         self.assertEqual(d.slots(dst, W), [])  # nonexistent local 02:30
@@ -132,6 +135,29 @@ class DurableTest(unittest.TestCase):
         job=d.collect_ledger(cfg,W,object())["jobs"][0]
         self.assertEqual((job["status"],job["runs"],job["history_states"]),("not_deployed",[],{}))
         self.assertIsNone(job["expected"])
+
+    def test_exact_reference_does_not_replace_denied_table_or_expand_to_other_blobs(self):
+        _,body=fixture()
+        class SplitAccess:
+            transport="azure-rest"
+            def __init__(self):
+                self.requested=[]
+            def events(self,*args):
+                raise d.EvidenceGap("denied",403)
+            def blob(self,cfg,key,week,run):
+                self.requested.append((key,week,run))
+                return body
+        ref={"job":JOB["key"],"week":"20260323","run":RID,"sha256":hashlib.sha256(body).hexdigest(),"count":1}
+        cfg={"dataset":"operational","account":"seedfixture","table":"SeedReceipts","container":"seed-lists","jobs":[JOB],"reference":ref}
+        source=SplitAccess()
+        result=d.collect_ledger(d.ledger_config(cfg),W,source)
+        self.assertEqual(source.requested,[(JOB["key"],ref["week"],RID)])
+        self.assertEqual(result["reference"],{"table_read":"denied","table_http":403,"event_pair":"unknown","manifest":"verified","blob_http":200})
+        self.assertEqual(result["jobs"][0]["runs"],[])
+        mismatched=d.collect_ledger({**cfg,"reference":{**ref,"sha256":"0"*64}},W,source)["reference"]
+        self.assertEqual((mismatched["manifest"],mismatched["blob_http"],mismatched["table_http"]),("digest_mismatch",200,403))
+        with self.assertRaises(ValueError):
+            d.ledger_config({**cfg,"jobs":[{**JOB,"deployment":"not_deployed"}]})
 
     def test_dry_runs_reject_applied_mutations_and_warnings_compare_only_verified_lists(self):
         _,body=fixture()

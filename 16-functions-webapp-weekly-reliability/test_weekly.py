@@ -3,7 +3,7 @@ import io
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from uuid import UUID
@@ -24,10 +24,79 @@ def metrics(name, points):
 
 
 class NoLogs:
+    def definitions(self,site):
+        return {k:"ok" for k in ("requests","http5xx","executions")}
+
     def metric(self, site, name, window):
         return metrics(name, [(window["start"], 0 if name != "Http5xx" else 4)])
 
 class WeeklyTest(unittest.TestCase):
+    def test_definitions_choose_flex_over_classic_and_preserve_zero_and_missing_points(self):
+        demand,ready="OnDemandFunctionExecutionCount","AlwaysReadyFunctionExecutionCount"
+        def caps(names):
+            return weekly.metric_capabilities({"value":[{"name":{"value":n},"supportedAggregationTypes":aggs}
+                                                       for n,aggs in names]})
+        source=MagicMock()
+        source.definitions.return_value=caps([(demand,["Total"]),(ready,["Total"]),("FunctionExecutionCount",["Total"]),
+                                              ("OnDemandFunctionExecutionUnits",["Total"])])
+        def points(site,name,w):
+            values={demand:[4,0,9,3,7,0,2],ready:[1,0,None,6,0,1,1]}[name]
+            return metrics(name,[(weekly.stamp(weekly.utc(w["start"])+timedelta(days=i)),n)
+                                 for i,n in enumerate(values) if n is not None])
+        source.metric.side_effect=points
+        out=weekly.platform_lanes(SITE,WINDOW,source,execution_only=True)
+        self.assertEqual(list(out),["on_demand","always_ready"])
+        self.assertEqual([c.args[1] for c in source.metric.call_args_list],[demand,ready])
+        self.assertEqual(out["on_demand"],{"status":"ok","days":[4,0,9,3,7,0,2]})
+        self.assertEqual(out["always_ready"],{"status":"partial","days":[1,0,None,6,0,1,1]})
+
+        source.reset_mock()
+        source.definitions.return_value=caps([("FunctionExecutionCount",["Total"])])
+        source.metric.side_effect=lambda site,name,w: metrics(name,[])
+        out=weekly.platform_lanes(SITE,WINDOW,source,execution_only=True)
+        self.assertEqual(out,{"executions":{"status":"empty","days":[None]*7}})
+        source.metric.assert_called_once_with(SITE,"FunctionExecutionCount",WINDOW)
+
+    def test_unavailable_flex_counters_do_not_trigger_fallback_or_turn_into_zero(self):
+        source=MagicMock()
+        source.definitions.return_value={"always_ready":"ok","executions":"ok"}
+        source.metric.side_effect=weekly.EvidenceGap("denied",403)
+        out=weekly.platform_lanes(SITE,WINDOW,source,execution_only=True)
+        self.assertEqual(out,{"on_demand":{"status":"not_offered","days":[None]*7},
+                              "always_ready":{"status":"denied","http":403,"days":[None]*7}})
+        source.metric.assert_called_once_with(SITE,"AlwaysReadyFunctionExecutionCount",WINDOW)
+        source.reset_mock()
+        source.definitions.return_value=weekly.metric_capabilities({"value":[
+            {"name":{"value":"OnDemandFunctionExecutionCount"},"primaryAggregationType":"Average"},
+            {"name":{"value":"OnDemandFunctionExecutionUnits"},"primaryAggregationType":"Total"}]})
+        self.assertEqual(weekly.platform_lanes(SITE,WINDOW,source,True)["on_demand"]["status"],"aggregation_unsupported")
+        for error in (weekly.EvidenceGap("denied",403),weekly.EvidenceGap("partial_result")):
+            source.definitions.side_effect=error
+            lane=weekly.platform_lanes(SITE,WINDOW,source,True)["executions"]
+            self.assertEqual((lane["status"],lane["days"],lane.get("http")),(str(error),[None]*7,error.http))
+        source.metric.assert_not_called()
+        with self.assertRaisesRegex(weekly.EvidenceGap,"partial_result"):
+            weekly.metric_capabilities({"value":[],"nextLink":"not-consumed"})
+
+    def test_execution_metrics_operation_reads_function_counters_only(self):
+        fake=MagicMock(spec_set=["definitions","metric"])
+        fake.definitions.return_value={"on_demand":"ok","always_ready":"ok","requests":"ok","http5xx":"ok"}
+        fake.metric.side_effect=lambda site,name,w: metrics(name,[(w["start"],0)])
+        web={**SITE,"kind":"web","resource_id":SITE["resource_id"]+"-web"}
+        cfg={"identity":SUB,"sites":[web,SITE],"ledger":{"account":"seedfixture","table":"SeedReceipts",
+             "container":"seed-lists","dataset":"operational","jobs":[{"key":"catalog-refresh"}]}}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path,"cwd",return_value=Path(tmp)), \
+                patch.object(weekly,"CONFIG",cfg), patch.object(weekly,"AzureSource",return_value=fake), \
+                patch.dict("sys.modules",{"azure.identity":MagicMock()}):
+            result=weekly.main("execution_metrics")
+            snap=json.loads(Path(result["snapshot_path"]).read_text(encoding="utf-8"))
+        fake.definitions.assert_called_once_with(SITE)
+        self.assertEqual([call.args[:2] for call in fake.metric.call_args_list],
+                         [(SITE,"OnDemandFunctionExecutionCount"),(SITE,"AlwaysReadyFunctionExecutionCount")])
+        self.assertTrue(snap["execution_metrics_only"] and snap["provisional"])
+        self.assertTrue(result["key"].startswith("metrics-v2-"))
+        self.assertEqual(([a["alias"] for a in snap["apps"]],snap["durable"]["jobs"]),(["fn-01"],[]))
+
     def test_standalone_hydrates_without_io_and_self_test_needs_no_network_or_identity(self):
         code=build_tool.build()
         namespace={"__name__":"__main__"}

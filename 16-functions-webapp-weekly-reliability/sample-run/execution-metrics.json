@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "source": "synthetic",
+  "scope": "6a2597fcabff",
+  "window": {
+    "start": "2025-02-03T00:00:00Z",
+    "end": "2025-02-06T12:00:00Z"
+  },
+  "apps": [
+    {
+      "alias": "fn-01",
+      "kind": "function",
+      "lanes": {
+        "on_demand": {
+          "status": "partial",
+          "days": [
+            4,
+            0,
+            9,
+            3,
+            null,
+            null,
+            null
+          ]
+        },
+        "always_ready": {
+          "status": "partial",
+          "days": [
+            1,
+            0,
+            null,
+            6,
+            null,
+            null,
+            null
+          ]
+        }
+      }
+    },
+    {
+      "alias": "fn-02",
+      "kind": "function",
+      "lanes": {
+        "executions": {
+          "status": "partial",
+          "days": [
+            34,
+            32,
+            35,
+            null,
+            null,
+            null,
+            null
+          ]
+        }
+      }
+    }
+  ],
+  "durable": {
+    "dataset": null,
+    "status": "not_configured",
+    "jobs": []
+  },
+  "execution_metrics_only": true,
+  "provisional": true
+}

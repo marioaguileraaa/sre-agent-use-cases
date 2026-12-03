@@ -23,7 +23,10 @@ TEMPLATE = None
 GUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 RID = rf"/subscriptions/{GUID}/resourceGroups/[a-zA-Z0-9_.()-]{{1,90}}/providers/"
 ARM = "https://management.azure.com"
-METRICS = {"requests": "Requests", "http5xx": "Http5xx", "executions": "FunctionExecutionCount"}
+METRICS = {
+    "requests": "Requests", "http5xx": "Http5xx", "executions": "FunctionExecutionCount",
+    "on_demand": "OnDemandFunctionExecutionCount", "always_ready": "AlwaysReadyFunctionExecutionCount",
+}
 EVENT_FIELDS = "PartitionKey,RowKey,AtUtc,Trigger,Mode,SlotUtc,Outcome,ManifestSha256,ActionCount,Complete,EventCount"
 
 
@@ -115,6 +118,13 @@ class AzureSource:
         except (ValueError,UnicodeError):
             raise EvidenceGap("invalid") from None
 
+    def definitions(self,site):
+        namespace="Microsoft.Web/sites/slots" if "/slots/" in site["resource_id"].lower() else "Microsoft.Web/sites"
+        u=ARM+site["resource_id"]+"/providers/Microsoft.Insights/metricDefinitions?"+urllib.parse.urlencode(
+            {"api-version":"2018-01-01","metricnamespace":namespace})
+        raw,_=self.read(u,limit=1048576)
+        return metric_capabilities(self.document(raw))
+
     def metric(self,site,name,window):
         namespace="Microsoft.Web/sites/slots" if "/slots/" in site["resource_id"].lower() else "Microsoft.Web/sites"
         params={"api-version":"2023-10-01","metricnames":name,"metricnamespace":namespace,
@@ -187,33 +197,75 @@ def metric_lane(data,name,window):
         raise EvidenceGap("invalid") from None
 
 
-def collect(sites,window,source,ledger=None,*,provenance="live"):
+def metric_capabilities(data):
+    if data.get("nextLink") or data.get("error"):
+        raise EvidenceGap("partial_result")
+    values=data.get("value")
+    if not isinstance(values,list):
+        raise EvidenceGap("invalid")
+    reverse={name.lower():key for key,name in METRICS.items()}
+    result={}
+    for d in values:
+        if not isinstance(d,dict) or not isinstance(d.get("name"),dict) or not isinstance(d["name"].get("value"),str):
+            raise EvidenceGap("invalid")
+        key=reverse.get(d["name"]["value"].lower())
+        if key:
+            kinds=d.get("supportedAggregationTypes") or [d.get("primaryAggregationType")]
+            if not isinstance(kinds,list):
+                raise EvidenceGap("invalid")
+            result[key]="ok" if any(isinstance(k,str) and k.lower()=="total" for k in kinds) else "aggregation_unsupported"
+    return result
+
+
+def platform_lanes(site,window,source,execution_only=False):
+    prefix=[] if execution_only else ["requests","http5xx"]
+    try:
+        cap=source.definitions(site)
+    except EvidenceGap as ex:
+        keys=prefix+(["executions"] if site["kind"]=="function" else [])
+        return {k:{"status":str(ex),"days":[None]*7,**({"http":ex.http} if ex.http else {})} for k in keys}
+    keys=list(prefix)
+    if site["kind"]=="function":
+        keys.extend(["on_demand","always_ready"] if {"on_demand","always_ready"}.intersection(cap) else ["executions"])
+    lanes={}
+    for key in keys:
+        try:
+            status=cap.get(key,"not_offered")
+            if status!="ok":
+                raise EvidenceGap(status)
+            lanes[key]=metric_lane(source.metric(site,METRICS[key],window),METRICS[key],window)
+        except EvidenceGap as ex:
+            lanes[key]={"status":str(ex),"days":[None]*7,**({"http":ex.http} if ex.http else {})}
+    return lanes
+
+
+def collect(sites,window,source,ledger=None,execution_only=False,*,provenance="live"):
     counts={"function":0,"web":0}
     apps=[]
     for site in sites:
-        kind=site["kind"]; counts[kind]+=1
+        kind=site["kind"]
+        if execution_only and kind!="function":
+            continue
+        counts[kind]+=1
         alias=("fn" if kind=="function" else "web")+f"-{counts[kind]:02}"
-        lanes={}
-        for key in (METRICS if kind=="function" else ("requests","http5xx")):
-            try:
-                lanes[key]=metric_lane(source.metric(site,METRICS[key],window),METRICS[key],window)
-            except EvidenceGap as ex:
-                lanes[key]={"status":str(ex),"days":[None]*7}
+        lanes=platform_lanes(site,window,source,execution_only)
         apps.append({"alias":alias,"kind":kind,"lanes":lanes})
     scope=hashlib.sha256(json.dumps([sites,ledger],sort_keys=True).encode()).hexdigest()[:12]
     return {"schema_version":2,"source":provenance,"scope":scope,"window":window,"apps":apps,
-            "durable":collect_ledger(ledger,window,source)}
+            "durable":collect_ledger(None if execution_only else ledger,window,source)}
 
 
-def demo_snapshot(window=None,telemetry=True):
-    """Invented seed-catalog workload. Both modes use the normal collectors and no Azure clients."""
-    window=window or {"start":"2025-02-03T00:00:00Z","end":"2025-02-10T00:00:00Z"}
+def demo_snapshot(window=None,telemetry=True,*,execution_only=False):
+    """Invented seed-catalog workload, using the normal collectors and no Azure clients."""
+    window=window or {"start":"2025-02-03T00:00:00Z",
+                      "end":"2025-02-06T12:00:00Z" if execution_only else "2025-02-10T00:00:00Z"}
     job={"key":"catalog-refresh","cron":"0 0 6 * * MON-FRI","zone":"UTC","enabled":True,
          "dependencies":["seed-index"],"max_lag_s":45,"warnings_max":0,"expected_parameters":{"dry_run":True,"limit":40}}
     cfg={"account":"seedfixture","table":"SeedReceipts","container":"seed-lists","jobs":[job],"dataset":"synthetic"}
     series={
         "seed-intake":{"Requests":[82,88,85,91,94,58,62],"Http5xx":[0,0,0,0,2,0,0],
-                       "FunctionExecutionCount":[66,69,71,74,82,44,49]},
+                       "OnDemandFunctionExecutionCount":[4,0,9,3,7,0,2],
+                       "AlwaysReadyFunctionExecutionCount":[1,0,None,6,0,1,1]},
         "stock-counter":{"Requests":[2,1,2,1,3,1,2],"Http5xx":[0]*7,
                          "FunctionExecutionCount":[34,32,35,None,40,33,38]},
         "catalog-web":{"Requests":[160,170,140,180,190,160,180],"Http5xx":[0,0,1,0,7,1,0]}}
@@ -222,6 +274,10 @@ def demo_snapshot(window=None,telemetry=True):
     class Fixture:
         def __init__(self):
             self.manifests={}
+
+        def definitions(self,site):
+            return metric_capabilities({"value":[{"name":{"value":name},"primaryAggregationType":"Total"}
+                                                  for name in series[site["resource_id"]]]})
 
         def metric(self,site,name,w):
             points=[{"timeStamp":stamp(utc(w["start"])+timedelta(days=i)),"total":n}
@@ -260,11 +316,14 @@ def demo_snapshot(window=None,telemetry=True):
 
         def blob(self,cfg,key,part,run):
             return self.manifests[run]
-    return collect(sites,window,Fixture(),cfg if telemetry else None,provenance="synthetic")
+    snap=collect(sites,window,Fixture(),cfg if telemetry else None,execution_only,provenance="synthetic")
+    if execution_only:
+        snap.update(execution_metrics_only=True,provisional=True)
+    return snap
 
 
 def report_key(snap):
-    return ("preview" if snap.get("provisional") else "weekly")+"-v2-"+snap["source"]+"-"+snap["window"]["start"][:10]+"-"+snap["scope"]
+    return ("metrics" if snap.get("execution_metrics_only") else "preview" if snap.get("provisional") else "weekly")+"-v2-"+snap["source"]+"-"+snap["window"]["start"][:10]+"-"+snap["scope"]
 
 
 def render(snap,brand=None):
@@ -277,6 +336,7 @@ def render(snap,brand=None):
 def coverage(snap):
     return {"window":snap["window"],"provisional":bool(snap.get("provisional")),"dataset":snap["durable"]["dataset"],"durable":snap["durable"]["status"],
             "container_metadata":snap["durable"].get("container",{"status":"not_attempted","http":None}),
+            "reference":snap["durable"].get("reference"),
             "functions":{j["key"]:{"partition":j["status"],"table_read":j["table_read"],"table_http":j["table_http"],
                          "records_read":j["records_read"],"blob_reads":j["blob_reads"],"runs":len(j["runs"]) if j["status"]=="verified" or j["runs"] else None,
                          "manifests_verified":sum(r["manifest"]["status"]=="verified" for r in j["runs"])} for j in snap["durable"]["jobs"]},
@@ -315,9 +375,9 @@ def write_report(snap,root):
 
 
 def main(operation: str = "report") -> dict:
-    """Review the closed UTC week, check coverage, preview the open week, or run the offline example."""
-    if operation not in ("report","preflight","self_test","preview"):
-        raise ValueError("operation: report | preflight | self_test | preview")
+    """Review the closed week, preview the open week, check execution counters or run the offline example."""
+    if operation not in ("report","preflight","self_test","preview","execution_metrics"):
+        raise ValueError("operation: report | preflight | self_test | preview | execution_metrics")
     if operation=="self_test":
         snap=demo_snapshot()
     else:
@@ -325,11 +385,13 @@ def main(operation: str = "report") -> dict:
         from azure.identity import ManagedIdentityCredential
         source=AzureSource(ManagedIdentityCredential(client_id=CONFIG["identity"]))
         window=closed_week()
-        if operation=="preview":
+        if operation in ("preview","execution_metrics"):
             window={"start":window["end"],"end":stamp(datetime.now(timezone.utc))}
-        snap=collect(CONFIG["sites"],window,source,CONFIG.get("ledger"))
-        if operation=="preview":
+        snap=collect(CONFIG["sites"],window,source,CONFIG.get("ledger"),execution_only=operation=="execution_metrics")
+        if operation in ("preview","execution_metrics"):
             snap["provisional"]=True
+            if operation=="execution_metrics":
+                snap["execution_metrics_only"]=True
             for j in snap["durable"]["jobs"]:
                 j["not_recorded"]=j["unmatched_slots"]=None
         if operation=="preflight":
