@@ -1,0 +1,16 @@
+{
+  "identity": "<REPORTING_UAMI_CLIENT_ID>",
+  "sites": [
+    {"kind": "function", "resource_id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Web/sites/<FUNCTION_APP>"},
+    {"kind": "web", "resource_id": "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<GROUP>/providers/Microsoft.Web/sites/<WEB_APP>"}
+  ],
+  "ledger": {
+    "account": "<STORAGE_ACCOUNT_NAME>",
+    "table": "<EXECUTION_TABLE_NAME>",
+    "container": "<MANIFEST_CONTAINER_NAME>",
+    "dataset": "operational",
+    "jobs": [
+      {"key": "catalog-refresh", "cron": "0 0 6 * * MON-FRI", "zone": "UTC", "enabled": true, "dependencies": ["seed-index"]}
+    ]
+  }
+}

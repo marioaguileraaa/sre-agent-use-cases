@@ -1,0 +1,322 @@
+"""Weekly read-only reliability review. No Application Insights or Log Analytics queries."""
+import errno
+import hashlib
+import json
+import re
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.utils import formatdate
+from pathlib import Path
+from uuid import UUID
+
+from durable import EvidenceGap, collect_ledger, ledger_config, nat, stamp, utc
+
+CONFIG = None
+BRAND = {"name": "", "accent": "#245573", "lang": "en", "logo": ""}
+TEMPLATE = None
+GUID = r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
+RID = rf"/subscriptions/{GUID}/resourceGroups/[a-zA-Z0-9_.()-]{{1,90}}/providers/"
+ARM = "https://management.azure.com"
+METRICS = {"requests": "Requests", "http5xx": "Http5xx", "executions": "FunctionExecutionCount"}
+EVENT_FIELDS = "PartitionKey,RowKey,AtUtc,Trigger,Mode,SlotUtc,Outcome,ManifestSha256,ActionCount,Complete,EventCount"
+
+
+def validate_config(config):
+    if not isinstance(config,dict) or set(config) not in ({"identity","sites"},{"identity","sites","ledger"}):
+        raise ValueError("config: identity, sites, optional ledger")
+    if not isinstance(config["identity"],str) or not re.fullmatch(GUID,config["identity"]):
+        raise ValueError("config: UAMI client ID")
+    if "ledger" in config:
+        ledger_config(config["ledger"])
+    sites=config["sites"]
+    if not isinstance(sites,list) or len(sites)>8 or not (sites or config.get("ledger")):
+        raise ValueError("config: up to eight sites or an approved ledger required")
+    seen=set()
+    for site in sites:
+        if not isinstance(site,dict) or set(site)!={"kind","resource_id"}:
+            raise ValueError("config: site keys")
+        rid=site["resource_id"]
+        if (site["kind"] not in ("function","web") or not isinstance(rid,str) or not re.fullmatch(
+            RID+r"Microsoft\.Web/sites/[a-zA-Z0-9-]{2,60}(?:/slots/[a-zA-Z0-9-]{1,60})?",rid,re.I) or rid.lower() in seen):
+            raise ValueError("config: unique Microsoft.Web/sites resource ID and kind")
+        seen.add(rid.lower())
+    return config
+
+
+def closed_week(now=None):
+    date=(now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+    end=date-timedelta(days=date.weekday())
+    return {"start":(end-timedelta(days=7)).isoformat()+"T00:00:00Z","end":end.isoformat()+"T00:00:00Z"}
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        return None
+
+
+class AzureSource:
+    def __init__(self,credential):
+        self.credential=credential
+        self.opener=urllib.request.build_opener(NoRedirect())
+        self.deadline=time.monotonic()+360
+
+    def token(self,audience):
+        from azure.core.exceptions import ClientAuthenticationError, ServiceRequestError
+        from azure.identity import CredentialUnavailableError
+        try:
+            return self.credential.get_token(audience+"/.default").token
+        except (ClientAuthenticationError,CredentialUnavailableError,ServiceRequestError):
+            raise EvidenceGap("identity") from None
+
+    def read(self,url,storage=False,limit=262144):
+        if time.monotonic()>=self.deadline:
+            raise EvidenceGap("budget")
+        token=self.token("https://storage.azure.com" if storage else ARM)
+        headers={"Authorization":"Bearer "+token,"Accept":"application/json"}
+        if storage:
+            headers.update({"x-ms-version":"2020-12-06","x-ms-date":formatdate(usegmt=True),
+                            "Accept":"application/json;odata=nometadata"})
+        try:
+            with self.opener.open(urllib.request.Request(url,headers=headers),timeout=15) as response:
+                body=response.read(limit+1)
+                if len(body)>limit:
+                    raise EvidenceGap("too_large")
+                return body,response.headers
+        except urllib.error.HTTPError as ex:
+            raise EvidenceGap({400:"query_rejected" if storage else "metric_rejected",401:"identity",403:"denied",
+                404:"not_found",429:"throttled"}.get(ex.code,"unavailable")) from None
+        except (urllib.error.URLError,OSError):
+            raise EvidenceGap("unavailable") from None
+
+    @staticmethod
+    def document(raw):
+        try:
+            obj=json.loads(raw)
+            if not isinstance(obj,dict):
+                raise ValueError()
+            return obj
+        except (ValueError,UnicodeError):
+            raise EvidenceGap("invalid") from None
+
+    def metric(self,site,name,window):
+        namespace="Microsoft.Web/sites/slots" if "/slots/" in site["resource_id"].lower() else "Microsoft.Web/sites"
+        params={"api-version":"2023-10-01","metricnames":name,"metricnamespace":namespace,
+                "timespan":window["start"]+"/"+window["end"],"interval":"P1D","aggregation":"Total","AutoAdjustTimegrain":"false"}
+        raw,_=self.read(ARM+site["resource_id"]+"/providers/Microsoft.Insights/metrics?"+urllib.parse.urlencode(params))
+        return self.document(raw)
+
+    def events(self,cfg,key,part):
+        pk=key+"_"+part
+        params={"$filter":f"PartitionKey eq '{pk}'","$select":EVENT_FIELDS}
+        base="https://"+cfg["account"]+".table.core.windows.net/"+cfg["table"]+"()?"
+        rows,seen=[],set()
+        while True:
+            raw,headers=self.read(base+urllib.parse.urlencode(params),True,2097152)
+            page=self.document(raw).get("value")
+            if not isinstance(page,list) or any(not isinstance(e,dict) or e.get("PartitionKey")!=pk for e in page):
+                raise EvidenceGap("invalid")
+            rows.extend(page)
+            np=headers.get("x-ms-continuation-NextPartitionKey")
+            nr=headers.get("x-ms-continuation-NextRowKey")
+            if not np and not nr:
+                return rows
+            if len(rows)>20000 or len(seen)>=100:
+                raise EvidenceGap("too_large")
+            if (np,nr) in seen:
+                raise EvidenceGap("partial_result")
+            seen.add((np,nr))
+            for name,val in (("NextPartitionKey",np),("NextRowKey",nr)):
+                if val:
+                    params[name]=val
+                else:
+                    params.pop(name,None)
+
+    def blob(self,cfg,key,part,run):
+        url=f"https://{cfg['account']}.blob.core.windows.net/{cfg['container']}/v1/{key}/{part}/{run}.json"
+        return self.read(url,True,8388608)[0]
+
+
+def metric_lane(data,name,window):
+    try:
+        if data.get("error"):
+            raise EvidenceGap("unavailable")
+        metric,=data["value"]
+        if metric["name"]["value"]!=name or metric.get("errorCode","Success")!="Success":
+            raise EvidenceGap("metric_rejected")
+        series=metric["timeseries"]
+        if not isinstance(series,list) or len(series)>1:
+            raise EvidenceGap("invalid")
+        start,end=utc(window["start"]),utc(window["end"])
+        days,seen=[None]*7,set()
+        for point in (series[0]["data"] if series else []):
+            ts=datetime.fromisoformat(point["timeStamp"].replace("Z","+00:00"))
+            if ts.tzinfo is None:
+                raise EvidenceGap("invalid")
+            ts=ts.astimezone(timezone.utc)
+            if not start<=ts<end:
+                continue
+            i=(ts.date()-start.date()).days
+            if ts.time()!=datetime.min.time() or i in seen:
+                raise EvidenceGap("invalid")
+            seen.add(i)
+            value=point.get("total")
+            if value is not None:
+                if type(value) not in (int,float) or not 0<=value<=2**53-1 or int(value)!=value:
+                    raise EvidenceGap("invalid")
+                days[i]=int(value)
+        n=sum(x is not None for x in days)
+        return {"status":"ok" if n==7 else "partial" if n else "empty","days":days}
+    except (ValueError,KeyError,TypeError,IndexError,AttributeError):
+        raise EvidenceGap("invalid") from None
+
+
+def collect(sites,window,source,ledger=None,*,provenance="live"):
+    counts={"function":0,"web":0}
+    apps=[]
+    for site in sites:
+        kind=site["kind"]; counts[kind]+=1
+        alias=("fn" if kind=="function" else "web")+f"-{counts[kind]:02}"
+        lanes={}
+        for key in (METRICS if kind=="function" else ("requests","http5xx")):
+            try:
+                lanes[key]=metric_lane(source.metric(site,METRICS[key],window),METRICS[key],window)
+            except EvidenceGap as ex:
+                lanes[key]={"status":str(ex),"days":[None]*7}
+        apps.append({"alias":alias,"kind":kind,"lanes":lanes})
+    scope=hashlib.sha256(json.dumps([sites,ledger],sort_keys=True).encode()).hexdigest()[:12]
+    return {"schema_version":2,"source":provenance,"scope":scope,"window":window,"apps":apps,
+            "durable":collect_ledger(ledger,window,source)}
+
+
+def demo_snapshot(window=None,telemetry=True):
+    """Invented seed-catalog workload. Both modes use the normal collectors and no Azure clients."""
+    window=window or {"start":"2025-02-03T00:00:00Z","end":"2025-02-10T00:00:00Z"}
+    job={"key":"catalog-refresh","cron":"0 0 6 * * MON-FRI","zone":"UTC","enabled":True,
+         "dependencies":["seed-index"],"max_lag_s":45,"expected_parameters":{"dry_run":True,"limit":40}}
+    cfg={"account":"seedfixture","table":"SeedReceipts","container":"seed-lists","jobs":[job],"dataset":"synthetic"}
+    series={
+        "seed-intake":{"Requests":[82,88,85,91,94,58,62],"Http5xx":[0,0,0,0,2,0,0],
+                       "FunctionExecutionCount":[66,69,71,74,82,44,49]},
+        "stock-counter":{"Requests":[2,1,2,1,3,1,2],"Http5xx":[0]*7,
+                         "FunctionExecutionCount":[34,32,35,None,40,33,38]},
+        "catalog-web":{"Requests":[160,170,140,180,190,160,180],"Http5xx":[0,0,1,0,7,1,0]}}
+    sites=[{"kind":"web" if k=="catalog-web" else "function","resource_id":k} for k in series]
+
+    class Fixture:
+        def __init__(self):
+            self.manifests={}
+
+        def metric(self,site,name,w):
+            points=[{"timeStamp":stamp(utc(w["start"])+timedelta(days=i)),"total":n}
+                    for i,n in enumerate(series[site["resource_id"]][name])]
+            return {"value":[{"name":{"value":name},"timeseries":[{"data":points}]}]}
+
+        def events(self,cfg,key,part):
+            base=datetime.strptime(part,"%Y%m%d").replace(hour=6,tzinfo=timezone.utc)
+            current=part==window["start"][:10].replace("-","")
+            runs=([(0,35,90,"success"),(1,10,45,"cancelled"),(1,115,35,"success"),
+                   (2,60,180,"timeout"),(3,30,None,None),(5,0,52,"failure")] if current
+                  else [(0,12,80,"success"),(1,15,85,"success"),(2,10,90,"success")])
+            rows=[]
+            for i,(day,delay,duration,status) in enumerate(runs,1):
+                run=str(UUID(int=int(part)*100+i))
+                slot=base+timedelta(days=day)
+                at=slot+timedelta(seconds=delay)
+                start={"RowKey":"start."+run,"AtUtc":stamp(at),"Mode":"dry_run","Trigger":"manual" if day==5 else "timer"}
+                if day!=5:
+                    start["SlotUtc"]=stamp(slot)
+                rows.append(start)
+                if status is None:
+                    continue
+                names=("elm","ash","alder")
+                ref=lambda name: hashlib.sha256(name.encode("ascii")).hexdigest()
+                actions=[{"seq":n,"kind":"read","ref":ref(name),"result":"ok"} for n,name in enumerate(names,1)]
+                body=json.dumps({"v":1,"run":run,"actions":actions,
+                    "dependencies":[{"name":"seed-index","state":"timeout" if status=="timeout" else "ok",
+                                     "ms":1600 if status=="timeout" else 85}],"parameters":{"dry_run":True,"limit":40},
+                    "counts":{"input":3,"output":3,"warnings":int(status!="success")}},separators=(",",":")).encode()
+                # The manual run's list has the right length but different bytes than its final receipt.
+                self.manifests[run]=body.replace(ref("ash").encode(),ref("birch").encode()) if day==5 else body
+                rows.append({"RowKey":"final."+run,"AtUtc":stamp(at+timedelta(seconds=duration)),
+                    "Outcome":status,"ManifestSha256":hashlib.sha256(body).hexdigest(),"ActionCount":len(actions)})
+            return rows+[{"RowKey":"seal","Complete":True,"EventCount":len(rows)}]
+
+        def blob(self,cfg,key,part,run):
+            return self.manifests[run]
+    return collect(sites,window,Fixture(),cfg if telemetry else None,provenance="synthetic")
+
+
+def report_key(snap):
+    return ("preview" if snap.get("provisional") else "weekly")+"-v2-"+snap["source"]+"-"+snap["window"]["start"][:10]+"-"+snap["scope"]
+
+
+def render(snap):
+    template=TEMPLATE if TEMPLATE is not None else Path(__file__).with_name("report.html").read_text(encoding="utf-8")
+    def safe(obj):
+        return json.dumps(obj,ensure_ascii=True,separators=(",",":"),allow_nan=False).replace("<","\\u003c")
+    return template.replace("__REPORT_DATA__",safe(snap)).replace("__REPORT_BRAND__",safe(BRAND))
+
+
+def coverage(snap):
+    return {"window":snap["window"],"provisional":bool(snap.get("provisional")),"dataset":snap["durable"]["dataset"],"durable":snap["durable"]["status"],
+            "functions":{j["key"]:{"partition":j["status"],"runs":len(j["runs"]) if j["status"]=="verified" or j["runs"] else None,
+                         "manifests_verified":sum(r["manifest"]["status"]=="verified" for r in j["runs"])} for j in snap["durable"]["jobs"]},
+            "platform":{a["alias"]:{k:v["status"] for k,v in a["lanes"].items()} for a in snap["apps"]}}
+
+
+def write_report(snap,root):
+    root=root.resolve(strict=True)
+    name=report_key(snap)
+    revision=hashlib.sha256(json.dumps(snap,sort_keys=True,separators=(",",":")).encode()).hexdigest()[:16]
+    dest=root/(name+"-"+revision)
+    files=("report.html","snapshot.json")
+    if dest.is_symlink() or any((dest/f).is_symlink() for f in files):
+        raise ValueError("unsafe report directory")
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        stage=Path(temp)/"new"; stage.mkdir()
+        (stage/files[0]).write_text(render(snap),encoding="utf-8")
+        (stage/files[1]).write_text(json.dumps(snap,indent=2,allow_nan=False),encoding="utf-8")
+        try:
+            stage.rename(dest)
+            reused=False
+        except OSError as ex:
+            if ex.errno not in (errno.EEXIST,errno.ENOTEMPTY) or not dest.is_dir():
+                raise
+            previous=json.loads((dest/files[1]).read_text(encoding="utf-8"))
+            if (previous!=snap or
+                not (dest/files[0]).is_file() or not (dest/files[0]).stat().st_size):
+                raise ValueError("incomplete previous report") from ex
+            snap,reused=previous,True
+    res={"key":name,"revision":revision,"source":snap["source"],"reused":reused,"coverage":coverage(snap),
+         "report_path":str(dest/files[0]),"snapshot_path":str(dest/files[1])}
+    if re.fullmatch(r"/root/sreagent/terminalRoot/tmp/ThreadFiles/"+GUID,root.as_posix(),re.I):
+        for key,f in zip(("report_url","snapshot_url"),files):
+            res[key]="/api/files/tmp/ThreadFiles/"+root.name+"/"+dest.name+"/"+f
+    return res
+
+
+def main(operation: str = "report") -> dict:
+    """Review the closed UTC week, check coverage, preview the open week, or run the offline example."""
+    if operation not in ("report","preflight","self_test","preview"):
+        raise ValueError("operation: report | preflight | self_test | preview")
+    if operation=="self_test":
+        snap=demo_snapshot()
+    else:
+        validate_config(CONFIG)
+        from azure.identity import ManagedIdentityCredential
+        source=AzureSource(ManagedIdentityCredential(client_id=CONFIG["identity"]))
+        window=closed_week()
+        if operation=="preview":
+            window={"start":window["end"],"end":stamp(datetime.now(timezone.utc))}
+        snap=collect(CONFIG["sites"],window,source,CONFIG.get("ledger"))
+        if operation=="preview":
+            snap["provisional"]=True
+            for j in snap["durable"]["jobs"]:
+                j["not_recorded"]=j["unmatched_slots"]=None
+        if operation=="preflight":
+            return {"operation":operation,"source":"live","coverage":coverage(snap)}
+    return write_report(snap,Path.cwd())

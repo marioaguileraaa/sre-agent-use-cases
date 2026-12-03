@@ -1,0 +1,384 @@
+"""Provider-independent reconciliation of append-only run events and safe manifest bytes."""
+import hashlib
+import itertools
+import json
+import re
+import statistics
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+RUN_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+SAFE_KEY = r"[a-z][a-z0-9-]{0,30}"
+OUTCOMES = ("success", "partial", "failure", "timeout", "interrupted", "cancelled", "unknown")
+MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
+WEEKDAYS = "SUN MON TUE WED THU FRI SAT".split()
+
+
+class EvidenceGap(Exception):
+    """Finite reason for evidence we cannot verify; never include response bodies."""
+
+
+def utc(value):
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,7})?Z", value):
+        raise ValueError("UTC timestamp with Z required")
+    return datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+def stamp(dt):
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def nat(value):
+    return type(value) is int and 0 <= value <= 2**53-1
+
+
+def _cron_set(expr, lo, hi, names=()):
+    known = {name: lo+i for i,name in enumerate(names)}
+    def number(token):
+        if token in known:
+            return known[token]
+        if not re.fullmatch(r"[0-9]{1,3}", token):
+            raise ValueError("unsupported NCRONTAB field")
+        return int(token)
+    values = set()
+    for part in expr.upper().split(","):
+        base, sep, stride = part.partition("/")
+        step = number(stride) if sep else 1
+        if base == "*":
+            first, last = lo, hi
+        else:
+            a, dash, b = base.partition("-")
+            first = number(a)
+            last = number(b) if dash else hi if sep else first
+        if not lo <= first <= last <= hi or not 1 <= step <= hi+1:
+            raise ValueError("unsupported NCRONTAB range")
+        values.update(range(first, last+1, step))
+    return sorted(values)
+
+
+def slots(job, window):
+    """None means not safely enumerable. UTC output distinguishes both sides of a DST fold."""
+    if job.get("deployment") in ("not_deployed","unknown"):
+        return None
+    if job.get("enabled") is False:
+        return []
+    if job.get("enabled") is not True:
+        return None
+    try:
+        sec, minute, hour, dom, month, dow = job["cron"].split()
+        fields = [_cron_set(sec,0,59),_cron_set(minute,0,59),_cron_set(hour,0,23),
+                  _cron_set(dom,1,31),_cron_set(month,1,12,MONTHS),_cron_set(dow,0,6,WEEKDAYS)]
+        zone = ZoneInfo(job["zone"])
+        start, end = utc(window["start"]), utc(window["end"])
+    except (ValueError, KeyError, TypeError, AttributeError, ZoneInfoNotFoundError):
+        return None
+    day, last = start.astimezone(zone).date(), (end - timedelta(microseconds=1)).astimezone(zone).date()
+    out = set()
+    while day <= last:
+        if day.day in fields[3] and day.month in fields[4] and (day.weekday()+1)%7 in fields[5]:
+            if len(fields[0])*len(fields[1])*len(fields[2]) > 12000:
+                return None
+            for h,m,s in itertools.product(fields[2], fields[1], fields[0]):
+                local = datetime(day.year,day.month,day.day,h,m,s)
+                possibilities = sorted({local.replace(tzinfo=zone,fold=f).astimezone(timezone.utc)
+                    for f in (0,1) if local.replace(tzinfo=zone,fold=f).astimezone(timezone.utc)
+                    .astimezone(zone).replace(tzinfo=None) == local})
+                if len(possibilities) == 2:
+                    fold = job.get("fold","unknown")
+                    if fold not in ("first","second","both"):
+                        return None
+                    if fold != "both":
+                        possibilities = [possibilities[0 if fold=="first" else 1]]
+                out.update(stamp(t) for t in possibilities if start <= t < end)
+                if len(out)>12000:
+                    return None
+        day += timedelta(days=1)
+    return sorted(out)
+
+
+def manifest(raw, run, digest, count, allowed_dependencies):
+    if not raw or not isinstance(raw,bytes):
+        raise EvidenceGap("not_found")
+    if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest) or not nat(count):
+        raise EvidenceGap("invalid")
+    if hashlib.sha256(raw).hexdigest()!=digest:
+        raise EvidenceGap("digest_mismatch")
+    def unique(pairs):
+        obj=dict(pairs)
+        if len(obj)!=len(pairs):
+            raise ValueError("duplicate key")
+        return obj
+    try:
+        doc=json.loads(raw, object_pairs_hook=unique)
+        if (set(doc)-{"lineage"}!={"v","run","actions","dependencies","parameters","counts"} or
+                type(doc["v"]) is not int or doc["v"]!=1 or doc["run"]!=run or not isinstance(doc["actions"],list)):
+            raise ValueError("schema")
+        if len(doc["actions"])!=count:
+            raise EvidenceGap("count_mismatch")
+        kinds=dict.fromkeys(("read","write","delete","skip"),0)
+        results=dict.fromkeys(("ok","failed","skipped"),0)
+        complete_deletes=0
+        for i,action in enumerate(doc["actions"],1):
+            if (set(action)!={"seq","kind","ref","result"} or not nat(action["seq"]) or action["seq"]!=i or
+                    not re.fullmatch(r"[0-9a-f]{64}",action["ref"]) or action["kind"] not in kinds or action["result"] not in results):
+                raise ValueError("action")
+            kinds[action["kind"]]+=1
+            results[action["result"]]+=1
+            complete_deletes+=int(action["kind"]=="delete" and action["result"]=="ok")
+        params=doc["parameters"]
+        counts=doc["counts"]
+        if (not {"dry_run","limit"}<=set(params)<={"dry_run","limit","retention_days","max_delete","lookback_days"} or
+            type(params["dry_run"]) is not bool or not all(nat(v) for k,v in params.items() if k!="dry_run")
+            or set(counts)!={"input","output","warnings"} or not all(nat(v) for v in counts.values())):
+            raise ValueError("safe parameters and counters")
+        lineage=doc.get("lineage",{})
+        if not isinstance(lineage,dict) or set(lineage)-{"produced","consumed"}:
+            raise ValueError("lineage")
+        for typ,item in lineage.items():
+            fields={"as_of_utc","version"} | ({"read_utc"} if typ=="consumed" else set())
+            if set(item)!=fields or not re.fullmatch(r"[a-f0-9]{64}",item["version"]):
+                raise ValueError("lineage version")
+            for k in fields-{"version"}:
+                utc(item[k])
+        deps=[]
+        if not isinstance(doc["dependencies"],list):
+            raise ValueError("dependencies")
+        for dep in doc["dependencies"]:
+            if (set(dep)!={"name","ms","state"} or dep["name"] not in allowed_dependencies or
+                dep["state"] not in ("ok","failed","timeout","unknown") or not nat(dep["ms"])):
+                raise ValueError("passive dependency")
+            deps.append({"name":dep["name"],"state":dep["state"],"ms":dep["ms"]})
+        return {"status":"verified","sha256":digest,"count":count,"actions":kinds,"results":results,
+                "applied_deletes":0 if params["dry_run"] else complete_deletes,
+                "parameters":params,"counts":counts,"dependencies":deps,"lineage":lineage}
+    except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
+        raise EvidenceGap("invalid") from None
+
+
+def assess(job, window, events, read_blob):
+    expected=slots(job,window)
+    groups, seal, valid={},None,True
+    for event in events:
+        key=event.get("RowKey")
+        if key=="seal":
+            if seal is not None:
+                valid=False
+            seal=event
+            continue
+        match=re.fullmatch(r"(start|final)\.("+RUN_ID+")",key or "")
+        if not match:
+            valid=False
+            continue
+        typ,run=match.groups()
+        group=groups.setdefault(run,{})
+        if typ in group:
+            valid=False
+            group[typ]=None
+        else:
+            group[typ]=event
+    sealed=bool(valid and seal and seal.get("Complete") is True and nat(seal.get("EventCount"))
+                and seal["EventCount"]==len(events)-1)
+    runs,occupied,manual,unknown_trigger={}, {}, 0, False
+    for run,group in sorted(groups.items()):
+        first,last=group.get("start"),group.get("final")
+        r={"id":run,"at":None,"end":None,"slot":None,"mode":"unknown","trigger":"unknown","outcome":"unknown",
+           "integrity":"verified","duration_ms":None,"start_lag_s":None,"timing":"unknown","parameter_state":"unknown",
+           "freshness":"unknown","lookback_gap_s":None,"baseline":None,"volume":"unknown","manifest":{"status":"missing_final"}}
+        runs[run]=r
+        try:
+            if first:
+                at=utc(first["AtUtc"])
+                mode,trigger=first["Mode"],first["Trigger"]
+                if mode not in ("apply","dry_run") or trigger not in ("timer","manual"):
+                    raise ValueError("start")
+                anchor=utc(first["SlotUtc"]) if trigger=="timer" else at
+                if not utc(window["start"])<=anchor<utc(window["end"]):
+                    raise ValueError("wrong partition")
+                r.update(at=first["AtUtc"],mode=mode,trigger=trigger)
+                if trigger=="manual":
+                    manual+=1
+                else:
+                    r["slot"]=stamp(anchor)
+                    occupied[r["slot"]]=occupied.get(r["slot"],0)+1
+                    lag=r["start_lag_s"]=round((at-anchor).total_seconds(),3)
+                    if "max_lag_s" in job:
+                        r["timing"]="late" if lag>job["max_lag_s"] else "early" if lag<0 else "on_time"
+            else:
+                r["integrity"]="missing_start"
+                unknown_trigger=True
+            if last:
+                end=utc(last["AtUtc"])
+                if last["Outcome"] not in OUTCOMES or (first and end<at):
+                    raise ValueError("final")
+                r.update(end=last["AtUtc"],outcome=last["Outcome"],
+                         duration_ms=round((end-at).total_seconds()*1000) if first else None)
+                try:
+                    m=manifest(read_blob(run),run,last.get("ManifestSha256"),last.get("ActionCount"),job.get("dependencies",[]))
+                    if first and (mode=="dry_run")!=m["parameters"]["dry_run"]:
+                        raise EvidenceGap("mode_mismatch")
+                    r["manifest"]=m
+                    low,high=job.get("input_range",[None,None])
+                    if low is not None:
+                        r["volume"]="within" if low<=m["counts"]["input"]<=high else "outside"
+                    if job.get("expected_parameters"):
+                        matches=[m["parameters"].get(k)==v if k in m["parameters"] else None
+                                 for k,v in job["expected_parameters"].items()]
+                        r["parameter_state"]="outside" if False in matches else "unknown" if None in matches else "within"
+                except EvidenceGap as ex:
+                    r["manifest"]={"status":str(ex)}
+            elif first:
+                r["integrity"]="missing_final"
+        except (KeyError,ValueError,TypeError):
+            r["integrity"]="invalid"
+            unknown_trigger=True
+    dates=set(expected or [])
+    safe_absence=sealed and not unknown_trigger and expected is not None
+    days=[stamp(utc(window["start"])+timedelta(days=i))[:10] for i in range(7)]
+    return {"key":job["key"],"status":"verified" if sealed else "unsealed","enabled":job.get("enabled"),
+            "cron":job.get("cron"),"zone":job.get("zone"),"fold":job.get("fold","unknown"),
+            "expected_days":[sum(slot.startswith(day) for slot in dates) for day in days] if expected is not None else [None]*7,
+            "deployment":job.get("deployment","deployed"),"lookback_days":job.get("lookback_days"),
+            "expected_dependencies":job.get("dependencies",[]),"expected":len(dates) if expected is not None else None,
+            "matched":len(dates & occupied.keys()) if expected is not None and (sealed or runs) else None,
+            "not_recorded":len(dates-occupied.keys()) if safe_absence else None,"missing":None,
+            "unmatched_slots":sorted(dates-occupied.keys()) if safe_absence else None,
+            "extra":len(occupied.keys()-dates) if expected is not None and (sealed or runs) else None,
+            "duplicates":sum(n-1 for n in occupied.values()) if sealed or runs else None,
+            "manual":manual if sealed or runs else None,"runs":list(runs.values())}
+
+
+def baseline(run,pool):
+    m=run["manifest"]
+    if run["duration_ms"] is None or m["status"]!="verified":
+        return None
+    durations=[p["duration_ms"] for p in pool if p["outcome"]=="success" and p["integrity"]=="verified"
+               and p["manifest"]["status"]=="verified" and p["duration_ms"] is not None
+               and (p["mode"],p["trigger"],p["manifest"]["parameters"]["limit"])==
+                   (run["mode"],run["trigger"],m["parameters"]["limit"])]
+    if len(durations)<3:
+        return None
+    median=statistics.median(durations)
+    return {"n":len(durations),"median_ms":median,"ratio":round(run["duration_ms"]/median,2) if median>0 else None}
+
+
+def ledger_config(cfg):
+    if not isinstance(cfg,dict) or set(cfg)!={"account","table","container","dataset","jobs"}:
+        raise ValueError("ledger keys")
+    for k,pat in (("account",r"[a-z0-9]{3,24}"),("table",r"[a-zA-Z][a-zA-Z0-9]{2,62}"),
+                  ("container",r"[a-z0-9](?:[a-z0-9]|-(?!-)){1,61}[a-z0-9]")):
+        if not isinstance(cfg[k],str) or not re.fullmatch(pat,cfg[k]):
+            raise ValueError("ledger "+k)
+    if cfg["dataset"]!="operational" or not isinstance(cfg["jobs"],list) or not 1<=len(cfg["jobs"])<=24:
+        raise ValueError("ledger dataset / jobs")
+    seen=set()
+    for job in cfg["jobs"]:
+        if not isinstance(job,dict) or set(job)-{"key","cron","zone","enabled","fold","dependencies","input_range",
+            "deployment","upstream","max_lag_s","lookback_days","expected_parameters"}:
+            raise ValueError("ledger job keys")
+        k=job.get("key")
+        if not isinstance(k,str) or not re.fullmatch(SAFE_KEY,k) or k in seen:
+            raise ValueError("unique safe job key")
+        seen.add(k)
+        if job.get("deployment","deployed") not in ("deployed","not_deployed","unknown"):
+            raise ValueError("deployment")
+        for field in ("max_lag_s","lookback_days"):
+            if field in job and not nat(job[field]):
+                raise ValueError("invalid threshold")
+        expected=job.get("expected_parameters",{})
+        if (not isinstance(expected,dict) or set(expected)-{"dry_run","limit","retention_days","max_delete","lookback_days"}
+            or any(type(v) is not bool if k=="dry_run" else not nat(v) for k,v in expected.items())):
+            raise ValueError("expected parameters")
+        if job.get("enabled") is not None and type(job["enabled"]) is not bool:
+            raise ValueError("enabled: true, false or null")
+        if job.get("fold","unknown") not in ("unknown","first","second","both"):
+            raise ValueError("fold")
+        for key,pat in (("zone",r"[a-zA-Z0-9_+/-]{1,64}"),("cron",r"[a-zA-Z0-9 */,?-]{1,100}")):
+            if job.get(key) is not None and (not isinstance(job[key],str) or not re.fullmatch(pat,job[key])):
+                raise ValueError("ledger "+key)
+        deps=job.get("dependencies",[])
+        if not isinstance(deps,list) or len(deps)>32 or not all(isinstance(s,str) and re.fullmatch(SAFE_KEY,s) for s in deps) or len(set(deps))!=len(deps):
+            raise ValueError("dependency aliases")
+        if "input_range" in job:
+            band=job["input_range"]
+            if not isinstance(band,list) or len(band)!=2 or not all(nat(x) for x in band) or band[0]>band[1]:
+                raise ValueError("input_range")
+    for j in cfg["jobs"]:
+        if "upstream" in j and (j["upstream"] not in seen or j["upstream"]==j["key"]):
+            raise ValueError("upstream must be a different configured job")
+    return cfg
+
+
+def collect_ledger(cfg,window,source):
+    if cfg is None:
+        return {"dataset":None,"status":"not_configured","jobs":[]}
+    jobs=[]; history_by_job={}
+    for job in cfg["jobs"]:
+        def period(w):
+            part=w["start"][:10].replace("-","")
+            events=source.events(cfg,job["key"],part)
+            return assess(job,w,events,lambda run:source.blob(cfg,job["key"],part,run))
+        try:
+            current=period(window)
+        except EvidenceGap as ex:
+            current=assess(job,window,[],lambda _:None)
+            current["status"]=str(ex)
+        pool=[]
+        history=0
+        fields=(job.get("cron") or "").split()
+        horizon=13 if len(fields)==6 and fields[3]!="*" else 4
+        want_history=(current["runs"] or job.get("lookback_days") or job.get("enabled") is True
+                      or any(j.get("upstream")==job["key"] for j in cfg["jobs"]))
+        if want_history and job.get("deployment","deployed")=="deployed" and current["status"] not in ("denied","identity","budget","unavailable"):
+            for n in range(1,horizon+1):
+                w={k:stamp(utc(v)-timedelta(days=7*n)) for k,v in window.items()}
+                try:
+                    previous=period(w)
+                except EvidenceGap:
+                    continue
+                if previous["status"]=="verified":
+                    history+=1
+                    pool.extend(previous["runs"])
+        history_by_job[job["key"]]=pool
+        previous_starts=sorted(utc(r["at"]) for r in pool if r["at"])
+        for r in sorted(current["runs"],key=lambda x:x["at"] or ""):
+            r["baseline"]=baseline(r,pool)
+            if r["at"]:
+                at=utc(r["at"])
+                if job.get("lookback_days") and previous_starts:
+                    prior=[x for x in previous_starts if x<at]
+                    if prior:
+                        r["lookback_gap_s"]=int((at-max(prior)).total_seconds())
+                previous_starts.append(at)
+        current["history_weeks"]=history
+        current["history_horizon"]=horizon
+        seen_starts=[utc(r["at"]) for r in pool+current["runs"] if r["at"]]
+        current["last_seen"]=stamp(max(seen_starts)) if seen_starts else None
+        current["next_slot"]=None
+        if current["expected"] is not None and job.get("enabled") is True:
+            for n in range(8):
+                start=utc(window["end"])+timedelta(days=n*7)
+                upcoming=slots(job,{"start":stamp(start),"end":stamp(start+timedelta(days=7))})
+                if upcoming is None or upcoming:
+                    current["next_slot"]=upcoming[0] if upcoming else None
+                    break
+        jobs.append(current)
+    all_runs={j["key"]:history_by_job[j["key"]]+j["runs"] for j in jobs}
+    for job,current in zip(cfg["jobs"],jobs):
+        if "upstream" not in job:
+            continue
+        for r in current["runs"]:
+            read=r["manifest"].get("lineage",{}).get("consumed")
+            if not read or not r["at"] or not r["end"] or not utc(r["at"])<=utc(read["read_utc"])<=utc(r["end"]):
+                continue
+            versions=[(utc(p["end"]),p["manifest"]["lineage"]["produced"]) for p in all_runs[job["upstream"]]
+                      if p["outcome"]=="success" and p["integrity"]=="verified" and p["end"]
+                      and p["mode"]=="apply" and p["manifest"].get("lineage",{}).get("produced")
+                      and utc(p["end"])<=utc(read["read_utc"])]
+            if versions:
+                newest=max(at for at,_ in versions)
+                unique={(v["version"],v["as_of_utc"]) for at,v in versions if at==newest}
+                if len(unique)==1:
+                    r["freshness"]="matches_observed" if (read["version"],read["as_of_utc"]) in unique else "different_observed"
+    complete=all(j["status"]=="verified" and all(r["integrity"]=="verified" and r["manifest"]["status"]=="verified"
+                 for r in j["runs"]) for j in jobs if j["deployment"]!="not_deployed")
+    return {"dataset":cfg["dataset"],"status":"verified" if complete and any(j["deployment"]!="not_deployed" for j in jobs) else "partial","jobs":jobs}

@@ -242,6 +242,26 @@
         "13-rbac-privileged-access-review"
       ]
     },
+    "16-functions-webapp-weekly-reliability": {
+      "family": "operations",
+      "name": "Weekly reliability of Functions and a Web App",
+      "latin": "app-reliability-reviewer",
+      "key": "Did a function time out, or did the web app just return an error?",
+      "symptom": "The web app returned errors last week. We need to know which jobs started, which were cancelled or timed out, and which runs left too little evidence to explain.",
+      "does": "It matches the timer schedule to execution receipts, measures the time from start to finish and checks the caller's dependency observations against a verified action list. It keeps web errors separate. When the application has no receipts, the platform metrics still work.",
+      "runs": "Weekly, on Mondays",
+      "reads": "Azure Monitor, an application-owned Azure Table and private Blob manifests; no Application Insights required",
+      "delivers": "An offline HTML report with a coverage CSV export, and a JSON snapshot",
+      "image": "site/img/plates/16.webp",
+      "thumb": "site/img/plates/16-thumb.webp",
+      "full": "16-functions-webapp-weekly-reliability/sample-run/weekly-review.html",
+      "alt": "Weekly findings for an invented catalog job, with expected timer slots and the outcomes recorded by the application.",
+      "caption": "Synthetic example. A recorded cancellation and timeout are distinct from a start with no final receipt.",
+      "compare": [
+        "10-operations-incidents-anomalies-digest",
+        "12-sqlmi-maintenance-resilience"
+      ]
+    },
     "04-aks-well-architected-review": {
       "family": "platform",
       "name": "AKS cluster review",

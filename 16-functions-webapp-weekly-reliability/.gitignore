@@ -1,0 +1,9 @@
+/private/
+/config*.json
+!/config.example.json
+/brand*.json
+/weekly-app-reliability.py
+/weekly-live-*/
+/weekly-synthetic-*/
+/preview-v2-*/
+/weekly-v2-*/

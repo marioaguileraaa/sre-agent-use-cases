@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "operation": {
+      "type": "string",
+      "enum": ["self_test", "preflight", "report", "preview"],
+      "default": "report",
+      "description": "Use report for the last closed UTC week, preview for a provisional manual read, preflight for source coverage without files, or self_test for a synthetic offline report."
+    }
+  },
+  "additionalProperties": false
+}

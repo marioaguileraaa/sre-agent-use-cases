@@ -1,0 +1,80 @@
+"""Build a standalone Azure SRE Agent Python tool, or render an offline fixture."""
+import argparse
+import base64
+import json
+import re
+from pathlib import Path
+
+import weekly
+
+ROOT = Path(__file__).resolve().parent
+
+
+def load_json(path):
+    return Path(path).read_text(encoding="utf-8-sig")
+
+
+def build(config=None, brand=None, default_lang=None):
+    settings = dict(weekly.BRAND)
+    if brand:
+        b = json.loads(load_json(brand))
+        if set(b) - {"name", "accent", "lang", "png"}:
+            raise ValueError("brand: name, accent, lang, optional png")
+        for key in ("name", "accent", "lang"):
+            if key in b:
+                settings[key] = b[key]
+        if b.get("png"):
+            path = Path(brand).parent / b["png"]
+            image = path.read_bytes()
+            if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image) > 160000:
+                raise ValueError("brand: approved PNG, maximum 160000 bytes")
+            settings["logo"] = "data:image/png;base64," + base64.b64encode(image).decode("ascii")
+    if default_lang:
+        settings["lang"] = default_lang
+    if (settings["lang"] not in ("ca", "es", "en") or not re.fullmatch(r"#[a-fA-F0-9]{6}", settings["accent"])
+        or not isinstance(settings["name"], str) or len(settings["name"]) > 80):
+        raise ValueError("brand: invalid values")
+    values = {"CONFIG = None": weekly.validate_config(config) if config is not None else None,
+              "TEMPLATE = None": (ROOT / "report.html").read_text(encoding="utf-8")}
+    code = (ROOT / "weekly.py").read_text(encoding="utf-8")
+    lines = code.splitlines()
+    brand_line, = [l for l in lines if l.startswith("BRAND = ")]
+    values[brand_line] = settings
+    for line, value in values.items():
+        if lines.count(line) != 1:
+            raise ValueError("unexpected template marker")
+        lines[lines.index(line)] = line.split(" = ")[0] + " = " + repr(value)
+    import_line, = [l for l in lines if l.startswith("from durable import ")]
+    lines[lines.index(import_line)] = (ROOT / "durable.py").read_text(encoding="utf-8")
+    code = "\n".join(lines) + "\n"
+    compile(code, "<weekly-tool>", "exec")
+    return code
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, help="Local allowlist; not needed for synthetic fixtures")
+    parser.add_argument("--brand", type=Path, help="Optional brand JSON; default is neutral")
+    parser.add_argument("--default-lang", choices=("ca", "es", "en"))
+    parser.add_argument("--output", type=Path, help="Standalone Python tool for the catalog")
+    parser.add_argument("--sample", type=Path, help="Write offline HTML with synthetic evidence")
+    parser.add_argument("--snapshot", type=Path, help="Write the corresponding synthetic JSON")
+    parser.add_argument("--metrics-only", action="store_true", help="Omit durable application receipts; keep the same platform metrics")
+    args = parser.parse_args()
+    if not any((args.output, args.sample, args.snapshot)):
+        parser.error("select --output, --sample or --snapshot")
+    code = build(json.loads(load_json(args.config)) if args.config else None, args.brand, args.default_lang)
+    if args.output:
+        args.output.write_text(code, encoding="utf-8")
+    if args.sample or args.snapshot:
+        module = {}
+        exec(compile(code, "<weekly-tool>", "exec"), module)
+        snap = module["demo_snapshot"](telemetry=not args.metrics_only)
+        if args.sample:
+            args.sample.write_text(module["render"](snap), encoding="utf-8")
+        if args.snapshot:
+            args.snapshot.write_text(json.dumps(snap, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

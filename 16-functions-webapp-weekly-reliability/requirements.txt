@@ -1,0 +1,2 @@
+azure-identity>=1.15,<2
+tzdata; sys_platform == "win32"
