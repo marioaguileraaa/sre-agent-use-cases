@@ -1,0 +1,157 @@
+{
+  "schema_version": 2,
+  "source": "synthetic",
+  "scope": "c8da56cd1adb",
+  "window": {
+    "start": "2025-02-03T00:00:00Z",
+    "end": "2025-02-10T00:00:00Z"
+  },
+  "apps": [],
+  "durable": {
+    "dataset": "synthetic",
+    "container": {
+      "status": "not_attempted",
+      "http": null
+    },
+    "reference": null,
+    "status": "verified",
+    "jobs": [
+      {
+        "key": "seed-shelf-audit",
+        "status": "verified",
+        "enabled": true,
+        "cron": null,
+        "zone": "UTC",
+        "fold": "unknown",
+        "expected_days": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "deployment": "deployed",
+        "schedule_kind": "manual_only",
+        "effective_from": null,
+        "effective_until": null,
+        "lookback_days": null,
+        "expected_dependencies": [],
+        "expected": 0,
+        "matched": 0,
+        "not_recorded": 0,
+        "missing": null,
+        "unmatched_slots": [],
+        "extra": 0,
+        "duplicates": 0,
+        "manual": 1,
+        "runs": [
+          {
+            "id": "00000000-0000-0000-0000-000078b35b97",
+            "at": "2025-02-05T07:15:00Z",
+            "end": "2025-02-05T07:18:12Z",
+            "slot": null,
+            "mode": "dry_run",
+            "trigger": "manual",
+            "outcome": "success",
+            "integrity": "verified",
+            "duration_ms": 192000,
+            "start_lag_s": null,
+            "timing": "unknown",
+            "parameter_state": "unknown",
+            "freshness": "unknown",
+            "lookback_gap_s": null,
+            "baseline": null,
+            "volume": "unknown",
+            "warning_state": "unknown",
+            "controls": {
+              "input": {
+                "value": 80123,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "output": {
+                "value": 0,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "warnings": {
+                "value": 0,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "delete_candidates": {
+                "value": 80123,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "applied_deletes": {
+                "value": 0,
+                "bounds": [
+                  0,
+                  0
+                ],
+                "status": "within"
+              },
+              "action_errors": {
+                "value": 0,
+                "bounds": null,
+                "status": "no_basis"
+              },
+              "process_errors": {
+                "value": 0,
+                "bounds": null,
+                "status": "no_basis"
+              }
+            },
+            "manifest": {
+              "status": "verified",
+              "format_version": 2,
+              "verified_chunks": 20,
+              "sha256": "76b413b244c9448ca2108d154694308c45536f528b100732cfc4e0d21fb74d69",
+              "count": 80123,
+              "actions": {
+                "read": 0,
+                "write": 0,
+                "delete": 80123,
+                "skip": 0
+              },
+              "results": {
+                "ok": 0,
+                "failed": 0,
+                "skipped": 80123
+              },
+              "applied_deletes": 0,
+              "parameters": {
+                "dry_run": true,
+                "limit": 80123
+              },
+              "counts": {
+                "errors": 0,
+                "input": 80123,
+                "output": 0,
+                "warnings": 0
+              },
+              "dependencies": [],
+              "lineage": {}
+            }
+          }
+        ],
+        "table_read": "ok",
+        "table_http": null,
+        "records_read": 3,
+        "blob_reads": {
+          "ok": 1
+        },
+        "history_weeks": 0,
+        "history_states": {
+          "unsealed": 4
+        },
+        "history_horizon": 4,
+        "last_seen": "2025-02-05T07:15:00Z",
+        "next_slot": null
+      }
+    ]
+  }
+}

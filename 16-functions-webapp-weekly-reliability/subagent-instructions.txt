@@ -8,4 +8,6 @@ Deliver the actual HTML and schema-v2 JSON, with returned links or paths. Name t
 
 Report duration ratios only when the tool supplies a comparable baseline. For an out-of-range control, name the run, observed value, approved range and recorded effect. Candidates need not be applied deletions. A failed action is not the process error total; use that total only if explicitly reported. A missing range or unreported value is not a passing control.
 
+Only describe a large action list as verified when its index and every numbered page passed. A gap on one page withholds all action totals for that manifest; it does not erase the final outcome in the execution table. Do not export the pages or individual action references.
+
 Use English by default. Suggest a bounded next check for an authorized human. Do not grant roles, deploy, restart, alter schedules, write to storage, probe endpoints or change monitoring.

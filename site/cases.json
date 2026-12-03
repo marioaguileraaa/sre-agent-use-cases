@@ -256,7 +256,7 @@
       "thumb": "site/img/plates/16-thumb.webp",
       "full": "16-functions-webapp-weekly-reliability/sample-run/weekly-review.html",
       "alt": "Weekly findings for an invented catalog job, with deletion candidates, applied deletions and the approved ranges.",
-      "caption": "Synthetic example. A dry run proposed three deletions and applied none. The guide also includes a separate Flex execution-counter check.",
+      "caption": "Synthetic example. A dry run proposed three deletions and applied none. The guide also includes separate offline examples for Flex counters and for verifying a large action list without exporting it.",
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "12-sqlmi-maintenance-resilience"

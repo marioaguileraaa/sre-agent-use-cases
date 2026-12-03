@@ -6,7 +6,7 @@
 
 ![Weekly findings for the invented catalog job, showing out-of-range deletion counts next to the number actually applied](images/weekly-findings.png)
 
-*All three reports and the screenshots were generated offline from invented data. They are not customer observations or evidence of an Azure deployment. Each report opens in English; Spanish and Catalan are available in the language selector.*
+*All four example reports and the screenshots were generated offline from invented data. They are not customer observations or evidence of an Azure deployment. Each report opens in English; Spanish and Catalan are available in the language selector.*
 
 ## Read the example
 
@@ -61,10 +61,26 @@ The ledger is **application-owned**, not a native Functions log. Existing Applic
 |---|---|
 | Start | Table `PartitionKey` is `<job>_<YYYYMMDD>`, using the **Monday of the UTC week**, not the individual run day. `RowKey` is `start.<run-uuid>`. Record `AtUtc`, `Trigger` (`timer` or `manual`), `Mode` (`apply` or `dry_run`) and the scheduled `SlotUtc` for a timer. Anchor timer runs to the scheduled occurrence and manual runs to their start. |
 | Final | `final.<same-run-uuid>` in the same partition records `AtUtc`, explicit `Outcome`, `ManifestSha256` and `ActionCount`. Supported outcomes are `success`, `partial`, `failure`, `timeout`, `interrupted`, `cancelled` and `unknown`. A client timeout or missing final is not a substitute. Duration is final minus start only when both form a valid pair. |
-| Manifest | Private Blob at `v1/<job>/<YYYYMMDD>/<run-uuid>.json`. Version 1 binds the run to a complete ordered list of actions (`seq`, kind, opaque 64-hex reference, result), safe parameters, counts and allowlisted passive dependency observations (`name`, `state`, `ms`). The reader checks the bytes, SHA-256, sequence, count and schema; it exports summaries, not the action list. Verification establishes agreement with the producer, **not** that the producer recorded every real-world action. |
+| Manifest | Private root Blob at `v1/<job>/<YYYYMMDD>/<run-uuid>.json`. A v1 root contains the complete ordered action list. A v2 root is an index of all action pages; the root stays at the same path. Both bind the run to safe parameters, counts and passive dependency observations. The reader verifies the bytes, SHA-256, count, schema and action sequence before exporting summaries, never individual action references. Agreement with the producer does **not** prove that it recorded every real-world action. |
 | Week seal | After close, the evidence owner writes one `seal` row with `Complete=true` and an independently reconciled `EventCount` (starts + finals, excluding the seal). Do not seal a partial partition just to turn gaps into zeros. An unsealed, denied or truncated read cannot establish that a slot had no receipt. |
 
 The optional [application-side writer](producer.py) illustrates append-only starts and finals and refuses conflicting retries; it is **not part of the SRE tool**. It does not create stores, deploy code or seal a week. Integrating a writer, granting its separate identity data-write access and establishing a closure process are decisions for the workload owner. Use opaque references, not business object names or personal data. See [manifest validation](durable.py) and the [executable contract tests](test_durable.py) for exact fields.
+
+### Verify a large action list without exporting it
+
+[Open the separate segmented-manifest example](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/segmented-manifest.html) · [Offline HTML](sample-run/segmented-manifest.html) · [Summary JSON](sample-run/segmented-manifest.json)
+
+In this **local, in-memory** fixture, `seed-shelf-audit` proposed **80,123** deletions and skipped every one. The writer produced **20** immutable pages. The reader verified every page and every sequence number before reporting **0 applied deletions**. Under **Per-run evidence**, open the run to see its index digest and verified page count. Neither the action references nor the pages are embedded in the HTML or JSON. The original weekly fixture still uses v1; this separate example does not claim that v2 was tested in Azure.
+
+![Synthetic shelf audit with 20 verified action pages, 80,123 verified actions and no applied deletions](images/segmented-manifest.png)
+
+| Stage | What the contract guarantees |
+|---|---|
+| Write | A valid v1 document of **8 MiB or less** keeps the original bytes and root path. For a larger list, the application writes pages first (at most **4,096 actions** and **1 MiB** per page), then the immutable v2 index, and the final Table receipt last. Its SHA-256 covers the entire root; `ActionCount` is the count across all pages. An identical retry can reuse existing objects; conflicting bytes are rejected, never overwritten. |
+| Read | The reader derives `v2/<job>/<YYYYMMDD>/<run-uuid>/actions-<six-digit-page>.json` under the same approved container. It does not list the container or follow a URI from the index. It checks the ordered descriptors, contiguous global sequence, sizes, counts and hashes. The index is limited to 4,096 pages, with a default **64 MiB total page-byte budget per manifest**, in addition to the time budget. A successful root read or container `HEAD` alone proves none of this. |
+| Incomplete evidence | A missing, denied, corrupt or over-budget page leaves the **entire manifest unverified**. No partial totals, controls or duration baseline are published for that run. An explicit final outcome and a valid start-to-finish duration remain separate Table evidence. Verification does not truncate, delete or rewrite the stored evidence. Retain the source journal under the owner's retention policy; do not manufacture a shorter list to pass a check. |
+
+The [offline regression tests](test_large_manifest.py) interrupt a write after its first page, resume it and repeat the completed write without duplicating a page or final receipt. They also withhold or change the last page and reject a broken global sequence even if the altered page and index hashes agree.
 
 ## Build, test and configure
 
@@ -75,6 +91,7 @@ The optional [application-side writer](producer.py) illustrates append-only star
    python build_tool.py --sample sample-run/weekly-review.html --snapshot sample-run/weekly-review.json
    python build_tool.py --metrics-only --sample sample-run/metrics-only.html --snapshot sample-run/metrics-only.json
    python build_tool.py --execution-metrics --sample sample-run/execution-metrics.html --snapshot sample-run/execution-metrics.json
+   python build_tool.py --segmented-manifest --sample sample-run/segmented-manifest.html --snapshot sample-run/segmented-manifest.json
    ```
 
 2. **Prepare the private scope.** Create a local `private` directory and copy [config.example.json](config.example.json) to `private/config.json`. Replace the placeholders with the UAMI **client ID**, approved site IDs and, if used, storage names. Use private aliases rather than customer or service names for `jobs[].key` and `dependencies`. Replace the illustrative six-field [Functions timer expression](https://learn.microsoft.com/azure/azure-functions/functions-bindings-timer), enablement and zone with the effective values. Supply `fold` only when the owner knows how repeated local times are handled. An unsupported or ambiguous calendar is **unknown**. Bounds: up to eight sites/slots and 24 jobs. Never commit the configured copy or generated private output.
@@ -110,7 +127,7 @@ The duration baseline uses at least three verified successful historical runs fr
 
 A manifest that claims an effective write or deletion during a dry run is rejected. Jobs marked `not_deployed` are excluded without reading their partitions or manifests. A run with no final still has a technical ID for private investigation. **Do not add HTTP responses, timer slots and final outcomes into an incident total.**
 
-For schedule changes an owner can set `effective_from` (inclusive) and `effective_until` (exclusive) as UTC timestamps, or `schedule_kind: "manual_only"` for a job without a timer. In a private ledger configuration an optional `reference` can pin **one** approved manifest using `job`, `week`, `run`, `sha256` and `count`. It applies only to its matching week and deployed job. A successful check of that blob does not repair missing or denied Table evidence. Never supply these private values in chat.
+For schedule changes an owner can set `effective_from` (inclusive) and `effective_until` (exclusive) as UTC timestamps, or `schedule_kind: "manual_only"` for a job without a timer. In a private ledger configuration an optional `reference` can pin **one** approved manifest using `job`, `week`, `run`, `sha256` and `count`. It applies only to its matching week and deployed job. A v2 reference also requires all the pages bound to that index. Successful manifest verification does not repair missing or denied Table evidence. Never supply these private values in chat.
 
 **Access, content and integrity are separate checks.** A live report records the Table read status and row count (including the seal), checks the configured container's properties with `HEAD` without listing it, and records manifest reads separately from successful verification. An HTTP 200 on an empty table or on container properties does not demonstrate a single run. HTTP 403, DNS resolution failure, TLS failure and source timeout are distinct from an empty result. In the offline fixture, 12 table rows and five manifest reads yield four verified manifests; no HTTP status or Azure network test is claimed.
 

@@ -93,6 +93,9 @@ fixtureTransport:["Exemple local: no s’han fet peticions HTTP a Azure.","Ejemp
 runId:["Identificador tècnic del run","Identificador técnico del run","Technical run ID"],warningState:["Avisos envers el límit aprovat","Avisos frente al límite aprobado","Warnings versus approved limit"],uncertainSlots:["Franges esperades sense rebut (no és prova d’omissió)","Horarios previstos sin recibo (no prueba una omisión)","Expected slots without receipts (not proof of a missed run)"],unexpectedDisabled:["Hi ha inicis amb la funció declarada deshabilitada. Comproveu l’origen manual o un canvi de configuració.","Hay inicios con la función declarada deshabilitada. Comprobad el origen manual o un cambio de configuración.","Starts were recorded for a function declared disabled. Check for manual activation or configuration changes."],
 longer:["Més llarga","Más larga","Longer"],shorter:["Més curta","Más corta","Shorter"],same:["Igual","Igual","Unchanged"],trend:["Durada envers la mediana","Duración frente a la mediana","Duration versus median"],history:["Setmanes de referència llegides i reconciliades","Semanas de referencia leídas y conciliadas","Read and reconciled reference weeks"],
 previewBounds:["Des de dilluns a les 00:00 UTC fins a la lectura. No es confirmen omissions.","Desde el lunes a las 00:00 UTC hasta la lectura. No se confirman omisiones.","From Monday at 00:00 UTC to read time. No missed runs are confirmed."],
+verifiedChunks:["Pàgines d’accions verificades","Páginas de acciones verificadas","Verified action pages"],indexDigest:["SHA-256 de l’índex immutable","SHA-256 del índice inmutable","Immutable index SHA-256"],segmentedLists:["Manifestos segmentats verificats","Manifiestos segmentados verificados","Verified segmented manifests"],
+pageProof:["S’ha verificat la llista completa en ordre. L’informe no inclou les pàgines ni les referències individuals.","Se ha verificado la lista completa en orden. El informe no incluye las páginas ni las referencias individuales.","The entire list was checked in sequence. The report does not include the pages or individual action references."],
+completeSegments:["Les execucions registrades han acabat correctament i els manifests estan verificats. Això no acredita feina no registrada.","Las ejecuciones registradas terminaron correctamente y sus manifiestos están verificados. Esto no acredita trabajo no registrado.","The recorded runs succeeded and their manifests verified. This does not account for unrecorded work."],notApplicable:["No aplicable","No aplicable","Not applicable"],
 delete_candidates:["Candidatures de supressió","Candidaturas de eliminación","Deletion candidates"],applied_deletes:["Supressions aplicades segons el manifest","Eliminaciones aplicadas según el manifiesto","Applied deletions per manifest"],action_errors:["Accions fallides","Acciones fallidas","Failed actions"],process_errors:["Errors declarats pel procés","Errores declarados por el proceso","Errors reported by the process"],
 above:["Per sobre de l’interval aprovat","Por encima del intervalo aprobado","Above approved range"],below:["Per sota de l’interval aprovat","Por debajo del intervalo aprobado","Below approved range"],withinControl:["Dins de l’interval aprovat","Dentro del intervalo aprobado","Within approved range"],no_basis:["Sense interval aprovat","Sin intervalo aprobado","No approved range"],not_reported:["No informat pel procés","No declarado por el proceso","Not reported by the process"],
 noComparable:["Sense referència comparable","Sin referencia comparable","No comparable baseline"],deviation:["Reviseu","Revisar","Review"],affectedRuns:["Execucions afectades","Ejecuciones afectadas","Affected runs"],exampleRun:["Exemple","Ejemplo","Example"],
@@ -146,11 +149,15 @@ function highlights(runs){
 }
 function facts(a){const j=a.j;
  if(j){const hits={};j.runs.forEach(r=>hits[r.outcome]=(hits[r.outcome]||0)+1);
-  return [[...highlights(j.runs),["expected","matched","notRecorded","duplicate","manual","extra"].map((k,i)=>t(k)+": "+number([j.expected,j.matched,j.not_recorded,j.runs.length||j.status==="verified"?j.duplicates:null,j.runs.length||j.status==="verified"?j.manual:null,j.runs.length||j.status==="verified"?j.extra:null][i])).join(" · "),
+  const segmented=j.runs.filter(r=>r.manifest.status==="verified"&&r.manifest.format_version===2);
+  const proof=segmented.length?[t("segmentedLists")+": "+num(segmented.length)]:[];
+  if(segmented.length===1){const m=segmented[0].manifest;proof.push(t("verifiedChunks")+": "+num(m.verified_chunks)+" · "+t("actionCount")+": "+num(m.count)+" · "+t("applied_deletes")+": "+num(m.applied_deletes))}
+  return [[...highlights(j.runs),...proof,["expected","matched","notRecorded","duplicate","manual","extra"].map((k,i)=>t(k)+": "+number([j.expected,j.matched,j.not_recorded,j.runs.length||j.status==="verified"?j.duplicates:null,j.runs.length||j.status==="verified"?j.manual:null,j.runs.length||j.status==="verified"?j.extra:null][i])).join(" · "),
       ...Object.entries(hits).map(([k,n])=>outcome(k)+": "+num(n))],
     [t("cron")+": "+(j.deployment==="not_deployed"?t("not_deployed"):j.enabled===false?t("disabled"):j.schedule_kind==="manual_only"?t("manualOnly"):j.schedule_kind==="unknown"?t("unknown"):(j.cron||t("unknown")))+" · "+(j.zone||t("unknown")),
      ...(j.effective_from||j.effective_until?[t("effective")+": "+when(j.effective_from)+" → "+when(j.effective_until)]:[]),
-     t("lastSeen")+": "+when(j.last_seen),t("nextSlot")+": "+when(j.next_slot),t("partition")+": "+t(j.status),t(j.status==="verified"?"needRun":"needSeal"),
+     t("lastSeen")+": "+when(j.last_seen),t("nextSlot")+": "+(j.schedule_kind==="manual_only"?t("notApplicable"):when(j.next_slot)),t("partition")+": "+t(j.status),
+     t(j.status!=="verified"?"needSeal":segmented.length&&j.runs.every(r=>r.outcome==="success"&&r.integrity==="verified"&&r.manifest.status==="verified")?"completeSegments":"needRun"),
      ...(j.enabled===false&&j.runs.length?[t("unexpectedDisabled")]:[])]]}
  if(S.execution_metrics_only){const f=Object.entries(a.lanes).map(([k,v])=>{const points=v.days.filter((x,i)=>withinWindow(i)&&x!==null);return t(k)+": "+stateText(v)+" · "+t("observedSum")+": "+(points.length?num(points.reduce((sum,x)=>sum+x,0)):"—")+" ("+num(points.length)+" "+t("observedDays")+")"});return [f,[t("flexRule")]]}
  const seen=a.lanes.http5xx.days.filter(x=>x!==null);
@@ -167,7 +174,8 @@ function runDetail(a,r,opened){
  if(r.baseline?.ratio!=null)add("trend",t(r.baseline.ratio>1?"longer":r.baseline.ratio<1?"shorter":"same"));
  if(r.end)add("evidenceRef","v1/"+a.alias+"/"+S.window.start.slice(0,10).replaceAll("-","")+"/"+r.id+".json");
  if(m.status==="verified"){
-  dl.append(el("dt","SHA-256"),el("dd",m.sha256));
+  dl.append(el("dt",m.format_version===2?t("indexDigest"):"SHA-256"),el("dd",m.sha256));
+  if(m.format_version===2){add("verifiedChunks",num(m.verified_chunks));d.append(el("p",t("pageProof")))}
   add("actionCount",num(m.count));for(const k of ["read","write"])add(k,num(m.actions[k]));
   add("skipAction",num(m.results.skipped));
   if(r.controls){for(const [k,c] of Object.entries(r.controls))add(k,controlText(c))}

@@ -9,6 +9,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 RUN_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 SAFE_KEY = r"[a-z][a-z0-9-]{0,30}"
+ROOT_BYTES = 8 * 1024 * 1024
+CHUNK_BYTES = 1024 * 1024
+CHUNK_ACTIONS = 4096
+MAX_CHUNKS = 4096
+READ_CHUNK_BUDGET = 64 * 1024 * 1024
 SAFE_PARAMETERS = {"dry_run", "limit", "retention_days", "max_delete", "lookback_days"}
 RANGE_FIELDS = ("input_range", "output_range", "delete_candidates_range", "applied_deletes_range",
                 "action_errors_range", "process_errors_range")
@@ -108,30 +113,85 @@ def slots(job, window):
     return sorted(out)
 
 
-def manifest(raw, run, digest, count, allowed_dependencies):
+def unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate key")
+    return obj
+
+
+def chunk_suffix(key, part, run, page):
+    if (not re.fullmatch(SAFE_KEY,key) or not re.fullmatch(r"\d{8}",part) or not re.fullmatch(RUN_ID,run)
+            or not nat(page) or not 1<=page<=MAX_CHUNKS):
+        raise ValueError("invalid derived chunk location")
+    return f"v2/{key}/{part}/{run}/actions-{page:06d}.json"
+
+
+def chunk_actions(index, run, count, read_chunk, budget):
+    if not nat(budget):
+        raise EvidenceGap("invalid")
+    chunks = index["chunks"]
+    if (not isinstance(chunks,list) or not 1<=len(chunks)<=MAX_CHUNKS
+            or not nat(index["action_count"]) or index["action_count"]!=count):
+        raise EvidenceGap("count_mismatch")
+    pos,total=1,0
+    for page,entry in enumerate(chunks,1):
+        if (not isinstance(entry,dict) or set(entry)!={"page","first","count","bytes","sha256"}
+                or not all(nat(entry[k]) for k in ("page","first","count","bytes"))
+                or entry["page"]!=page or entry["first"]!=pos or not 1<=entry["count"]<=CHUNK_ACTIONS
+                or not 1<=entry["bytes"]<=CHUNK_BYTES or not re.fullmatch(r"[a-f0-9]{64}",entry["sha256"])):
+            raise EvidenceGap("invalid")
+        pos+=entry["count"]
+        total+=entry["bytes"]
+    if pos!=count+1:
+        raise EvidenceGap("count_mismatch")
+    if total>budget:
+        raise EvidenceGap("too_large")
+    if read_chunk is None:
+        raise EvidenceGap("partial_result")
+    for page,entry in enumerate(chunks,1):
+        raw=read_chunk(page)
+        if not raw or not isinstance(raw,bytes):
+            raise EvidenceGap("not_found")
+        if len(raw)!=entry["bytes"] or hashlib.sha256(raw).hexdigest()!=entry["sha256"]:
+            raise EvidenceGap("digest_mismatch")
+        segment=json.loads(raw,object_pairs_hook=unique_fields)
+        if (not isinstance(segment,dict) or set(segment)!={"v","run","page","actions"}
+                or type(segment["v"]) is not int or segment["v"]!=2 or segment["run"]!=run
+                or not nat(segment["page"]) or segment["page"]!=page or not isinstance(segment["actions"],list)):
+            raise EvidenceGap("invalid")
+        if len(segment["actions"])!=entry["count"]:
+            raise EvidenceGap("count_mismatch")
+        yield from segment["actions"]
+
+
+def manifest(raw, run, digest, count, allowed_dependencies, *, read_chunk=None, chunk_budget=READ_CHUNK_BUDGET):
     if not raw or not isinstance(raw,bytes):
         raise EvidenceGap("not_found")
     if not isinstance(digest,str) or not re.fullmatch(r"[a-f0-9]{64}",digest) or not nat(count):
         raise EvidenceGap("invalid")
+    if len(raw)>ROOT_BYTES:
+        raise EvidenceGap("too_large")
     if hashlib.sha256(raw).hexdigest()!=digest:
         raise EvidenceGap("digest_mismatch")
-    def unique(pairs):
-        obj=dict(pairs)
-        if len(obj)!=len(pairs):
-            raise ValueError("duplicate key")
-        return obj
     try:
-        doc=json.loads(raw, object_pairs_hook=unique)
-        if (set(doc)-{"lineage"}!={"v","run","actions","dependencies","parameters","counts"} or
-                type(doc["v"]) is not int or doc["v"]!=1 or doc["run"]!=run or not isinstance(doc["actions"],list)):
+        doc=json.loads(raw,object_pairs_hook=unique_fields)
+        if (not isinstance(doc,dict) or type(doc["v"]) is not int or doc["v"] not in (1,2) or doc["run"]!=run):
             raise ValueError("schema")
-        if len(doc["actions"])!=count:
-            raise EvidenceGap("count_mismatch")
+        required={"v","run","dependencies","parameters","counts"} | ({"actions"} if doc["v"]==1 else {"chunks","action_count"})
+        if set(doc)-{"lineage"}!=required:
+            raise ValueError("schema")
+        if doc["v"]==1:
+            actions=doc["actions"]
+            if not isinstance(actions,list) or len(actions)!=count:
+                raise EvidenceGap("count_mismatch")
+        else:
+            actions=chunk_actions(doc,run,count,read_chunk,chunk_budget)
         kinds=dict.fromkeys(("read","write","delete","skip"),0)
         results=dict.fromkeys(("ok","failed","skipped"),0)
         complete_deletes=0
         complete_writes=0
-        for i,action in enumerate(doc["actions"],1):
+        for i,action in enumerate(actions,1):
             if (set(action)!={"seq","kind","ref","result"} or not nat(action["seq"]) or action["seq"]!=i or
                     not re.fullmatch(r"[0-9a-f]{64}",action["ref"]) or action["kind"] not in kinds or action["result"] not in results):
                 raise ValueError("action")
@@ -165,7 +225,8 @@ def manifest(raw, run, digest, count, allowed_dependencies):
                 dep["state"] not in ("ok","failed","timeout","unknown") or not nat(dep["ms"])):
                 raise ValueError("passive dependency")
             deps.append({"name":dep["name"],"state":dep["state"],"ms":dep["ms"]})
-        return {"status":"verified","sha256":digest,"count":count,"actions":kinds,"results":results,
+        return {"status":"verified",**({"format_version":2,"verified_chunks":len(doc["chunks"])} if doc["v"]==2 else {}),
+                "sha256":digest,"count":count,"actions":kinds,"results":results,
                 "applied_deletes":0 if params["dry_run"] else complete_deletes,
                 "parameters":params,"counts":counts,"dependencies":deps,"lineage":lineage}
     except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
@@ -188,7 +249,7 @@ def run_controls(job, m):
     return controls
 
 
-def assess(job, window, events, read_blob):
+def assess(job, window, events, read_blob, read_chunk=None):
     expected=slots(job,window)
     groups, seal, valid={},None,True
     for event in events:
@@ -247,7 +308,8 @@ def assess(job, window, events, read_blob):
                 r.update(end=last["AtUtc"],outcome=last["Outcome"],
                          duration_ms=round((end-at).total_seconds()*1000) if first else None)
                 try:
-                    m=manifest(read_blob(run),run,last.get("ManifestSha256"),last.get("ActionCount"),job.get("dependencies",[]))
+                    m=manifest(read_blob(run),run,last.get("ManifestSha256"),last.get("ActionCount"),job.get("dependencies",[]),
+                               read_chunk=(lambda page,run=run:read_chunk(run,page)) if read_chunk else None)
                     if first and (mode=="dry_run")!=m["parameters"]["dry_run"]:
                         raise EvidenceGap("mode_mismatch")
                     r["manifest"]=m
@@ -388,7 +450,8 @@ def collect_ledger(cfg,window,source):
                 raise
             reads["ok"]=reads.get("ok",0)+1
             return body
-        assessed=assess(job,w,events,blob)
+        chunk=getattr(source,"chunk",None)
+        assessed=assess(job,w,events,blob,(lambda run,page:chunk(cfg,job["key"],part,run,page)) if chunk else None)
         assessed.update(table_read="ok",table_http=200 if getattr(source,"transport",None)=="azure-rest" else None,
                         records_read=len(events),blob_reads=reads)
         return assessed
@@ -490,7 +553,16 @@ def collect_ledger(cfg,window,source):
             else:
                 body=source.blob(cfg,ref["job"],ref["week"],ref["run"])
                 blob_http=read_http
-                m=manifest(body,ref["run"],ref["sha256"],ref["count"],job["expected_dependencies"])
+                chunk=getattr(source,"chunk",None)
+                def reference_page(page):
+                    nonlocal blob_http
+                    try:
+                        return chunk(cfg,ref["job"],ref["week"],ref["run"],page)
+                    except EvidenceGap as ex:
+                        blob_http=ex.http
+                        raise
+                m=manifest(body,ref["run"],ref["sha256"],ref["count"],job["expected_dependencies"],
+                           read_chunk=reference_page if chunk else None)
             if m["sha256"]!=ref["sha256"] or m["count"]!=ref["count"]:
                 raise EvidenceGap("digest_mismatch",read_http)
             reference.update(manifest="verified",blob_http=blob_http)

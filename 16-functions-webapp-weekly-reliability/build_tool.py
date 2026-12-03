@@ -1,5 +1,6 @@
 """Build a standalone Azure SRE Agent Python tool, or render an offline fixture."""
 import argparse
+import ast
 import base64
 import json
 import re
@@ -52,8 +53,8 @@ def build(config=None, brand=None, default_lang=None):
         if lines.count(line) != 1:
             raise ValueError("unexpected template marker")
         lines[lines.index(line)] = line.split(" = ")[0] + " = " + repr(value)
-    import_line, = [l for l in lines if l.startswith("from durable import ")]
-    lines[lines.index(import_line)] = (ROOT / "durable.py").read_text(encoding="utf-8")
+    dependency, = [n for n in ast.parse(code).body if isinstance(n, ast.ImportFrom) and n.module == "durable"]
+    lines[dependency.lineno-1:dependency.end_lineno] = [(ROOT / "durable.py").read_text(encoding="utf-8")]
     code = "\n".join(lines) + "\n"
     compile(code, "<weekly-tool>", "exec")
     return code
@@ -70,6 +71,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--metrics-only", action="store_true", help="Omit durable application receipts; keep weekly platform metrics")
     mode.add_argument("--execution-metrics", action="store_true", help="Show only function execution counters in a synthetic open week")
+    mode.add_argument("--segmented-manifest", action="store_true", help="Verify a separate large synthetic action list in memory")
     args = parser.parse_args()
     if not any((args.output, args.sample, args.snapshot)):
         parser.error("select --output, --sample or --snapshot")
@@ -77,7 +79,11 @@ def main():
     if args.output:
         args.output.write_bytes(code.encode("utf-8"))
     if args.sample or args.snapshot:
-        snap = weekly.demo_snapshot(telemetry=not args.metrics_only, execution_only=args.execution_metrics)
+        if args.segmented_manifest:
+            from segmented_example import make_snapshot
+            snap = make_snapshot()
+        else:
+            snap = weekly.demo_snapshot(telemetry=not args.metrics_only, execution_only=args.execution_metrics)
         if args.sample:
             args.sample.write_bytes(weekly.render(snap, brand_settings(args.brand, args.default_lang)).encode("utf-8"))
         if args.snapshot:

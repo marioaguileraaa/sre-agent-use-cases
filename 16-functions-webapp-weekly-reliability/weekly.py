@@ -15,7 +15,9 @@ from email.utils import formatdate
 from pathlib import Path
 from uuid import UUID
 
-from durable import EvidenceGap, collect_ledger, ledger_config, stamp, utc
+from durable import (
+    CHUNK_BYTES, ROOT_BYTES, EvidenceGap, chunk_suffix, collect_ledger, ledger_config, stamp, utc,
+)
 
 CONFIG = None
 BRAND = {"name": "", "accent": "#245573", "lang": "en", "logo": ""}
@@ -160,7 +162,11 @@ class AzureSource:
 
     def blob(self,cfg,key,part,run):
         url=f"https://{cfg['account']}.blob.core.windows.net/{cfg['container']}/v1/{key}/{part}/{run}.json"
-        return self.read(url,True,8388608)[0]
+        return self.read(url,True,ROOT_BYTES)[0]
+
+    def chunk(self,cfg,key,part,run,page):
+        suffix=chunk_suffix(key,part,run,page)
+        return self.read(f"https://{cfg['account']}.blob.core.windows.net/{cfg['container']}/{suffix}",True,CHUNK_BYTES)[0]
 
 
 def metric_lane(data,name,window):
