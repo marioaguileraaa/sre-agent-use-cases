@@ -3,6 +3,8 @@ import errno
 import hashlib
 import json
 import re
+import socket
+import ssl
 import tempfile
 import time
 import urllib.error
@@ -13,7 +15,7 @@ from email.utils import formatdate
 from pathlib import Path
 from uuid import UUID
 
-from durable import EvidenceGap, collect_ledger, ledger_config, nat, stamp, utc
+from durable import EvidenceGap, collect_ledger, ledger_config, stamp, utc
 
 CONFIG = None
 BRAND = {"name": "", "accent": "#245573", "lang": "en", "logo": ""}
@@ -41,7 +43,7 @@ def validate_config(config):
             raise ValueError("config: site keys")
         rid=site["resource_id"]
         if (site["kind"] not in ("function","web") or not isinstance(rid,str) or not re.fullmatch(
-            RID+r"Microsoft\.Web/sites/[a-zA-Z0-9-]{2,60}(?:/slots/[a-zA-Z0-9-]{1,60})?",rid,re.I) or rid.lower() in seen):
+            RID+r"Microsoft\.Web/sites/[a-zA-Z0-9-]{2,60}(?:/slots/[a-zA-Z0-9-]{1,60})?",rid,re.IGNORECASE) or rid.lower() in seen):
             raise ValueError("config: unique Microsoft.Web/sites resource ID and kind")
         seen.add(rid.lower())
     return config
@@ -59,6 +61,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class AzureSource:
+    transport="azure-rest"
+
     def __init__(self,credential):
         self.credential=credential
         self.opener=urllib.request.build_opener(NoRedirect())
@@ -72,7 +76,7 @@ class AzureSource:
         except (ClientAuthenticationError,CredentialUnavailableError,ServiceRequestError):
             raise EvidenceGap("identity") from None
 
-    def read(self,url,storage=False,limit=262144):
+    def read(self,url,storage=False,limit=262144,head=False):
         if time.monotonic()>=self.deadline:
             raise EvidenceGap("budget")
         token=self.token("https://storage.azure.com" if storage else ARM)
@@ -81,23 +85,32 @@ class AzureSource:
             headers.update({"x-ms-version":"2020-12-06","x-ms-date":formatdate(usegmt=True),
                             "Accept":"application/json;odata=nometadata"})
         try:
-            with self.opener.open(urllib.request.Request(url,headers=headers),timeout=15) as response:
+            with self.opener.open(urllib.request.Request(url,headers=headers,method="HEAD" if head else "GET"),timeout=15) as response:
+                if response.status!=200:
+                    raise EvidenceGap("partial_result",response.status)
                 body=response.read(limit+1)
                 if len(body)>limit:
                     raise EvidenceGap("too_large")
                 return body,response.headers
         except urllib.error.HTTPError as ex:
             raise EvidenceGap({400:"query_rejected" if storage else "metric_rejected",401:"identity",403:"denied",
-                404:"not_found",429:"throttled"}.get(ex.code,"unavailable")) from None
-        except (urllib.error.URLError,OSError):
-            raise EvidenceGap("unavailable") from None
+                404:"not_found",429:"throttled"}.get(ex.code,"unavailable"),ex.code) from None
+        except (urllib.error.URLError,OSError) as ex:
+            reason=getattr(ex,"reason",ex)
+            status=("dns_error" if isinstance(reason,socket.gaierror) else "tls_error" if isinstance(reason,ssl.SSLError)
+                    else "source_timeout" if isinstance(reason,TimeoutError) else "unavailable")
+            raise EvidenceGap(status) from None
+
+    def container_metadata(self,cfg):
+        self.read(f"https://{cfg['account']}.blob.core.windows.net/{cfg['container']}?restype=container",True,0,head=True)
+        return 200
 
     @staticmethod
     def document(raw):
         try:
             obj=json.loads(raw)
             if not isinstance(obj,dict):
-                raise ValueError()
+                raise EvidenceGap("invalid")
             return obj
         except (ValueError,UnicodeError):
             raise EvidenceGap("invalid") from None
@@ -196,7 +209,7 @@ def demo_snapshot(window=None,telemetry=True):
     """Invented seed-catalog workload. Both modes use the normal collectors and no Azure clients."""
     window=window or {"start":"2025-02-03T00:00:00Z","end":"2025-02-10T00:00:00Z"}
     job={"key":"catalog-refresh","cron":"0 0 6 * * MON-FRI","zone":"UTC","enabled":True,
-         "dependencies":["seed-index"],"max_lag_s":45,"expected_parameters":{"dry_run":True,"limit":40}}
+         "dependencies":["seed-index"],"max_lag_s":45,"warnings_max":0,"expected_parameters":{"dry_run":True,"limit":40}}
     cfg={"account":"seedfixture","table":"SeedReceipts","container":"seed-lists","jobs":[job],"dataset":"synthetic"}
     series={
         "seed-intake":{"Requests":[82,88,85,91,94,58,62],"Http5xx":[0,0,0,0,2,0,0],
@@ -254,16 +267,18 @@ def report_key(snap):
     return ("preview" if snap.get("provisional") else "weekly")+"-v2-"+snap["source"]+"-"+snap["window"]["start"][:10]+"-"+snap["scope"]
 
 
-def render(snap):
+def render(snap,brand=None):
     template=TEMPLATE if TEMPLATE is not None else Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     def safe(obj):
         return json.dumps(obj,ensure_ascii=True,separators=(",",":"),allow_nan=False).replace("<","\\u003c")
-    return template.replace("__REPORT_DATA__",safe(snap)).replace("__REPORT_BRAND__",safe(BRAND))
+    return template.replace("__REPORT_DATA__",safe(snap)).replace("__REPORT_BRAND__",safe(BRAND if brand is None else brand))
 
 
 def coverage(snap):
     return {"window":snap["window"],"provisional":bool(snap.get("provisional")),"dataset":snap["durable"]["dataset"],"durable":snap["durable"]["status"],
-            "functions":{j["key"]:{"partition":j["status"],"runs":len(j["runs"]) if j["status"]=="verified" or j["runs"] else None,
+            "container_metadata":snap["durable"].get("container",{"status":"not_attempted","http":None}),
+            "functions":{j["key"]:{"partition":j["status"],"table_read":j["table_read"],"table_http":j["table_http"],
+                         "records_read":j["records_read"],"blob_reads":j["blob_reads"],"runs":len(j["runs"]) if j["status"]=="verified" or j["runs"] else None,
                          "manifests_verified":sum(r["manifest"]["status"]=="verified" for r in j["runs"])} for j in snap["durable"]["jobs"]},
             "platform":{a["alias"]:{k:v["status"] for k,v in a["lanes"].items()} for a in snap["apps"]}}
 
@@ -293,7 +308,7 @@ def write_report(snap,root):
             snap,reused=previous,True
     res={"key":name,"revision":revision,"source":snap["source"],"reused":reused,"coverage":coverage(snap),
          "report_path":str(dest/files[0]),"snapshot_path":str(dest/files[1])}
-    if re.fullmatch(r"/root/sreagent/terminalRoot/tmp/ThreadFiles/"+GUID,root.as_posix(),re.I):
+    if re.fullmatch(r"/root/sreagent/terminalRoot/tmp/ThreadFiles/"+GUID,root.as_posix(),re.IGNORECASE):
         for key,f in zip(("report_url","snapshot_url"),files):
             res[key]="/api/files/tmp/ThreadFiles/"+root.name+"/"+dest.name+"/"+f
     return res

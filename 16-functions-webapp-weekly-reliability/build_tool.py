@@ -14,7 +14,7 @@ def load_json(path):
     return Path(path).read_text(encoding="utf-8-sig")
 
 
-def build(config=None, brand=None, default_lang=None):
+def brand_settings(brand=None, default_lang=None):
     settings = dict(weekly.BRAND)
     if brand:
         b = json.loads(load_json(brand))
@@ -24,7 +24,10 @@ def build(config=None, brand=None, default_lang=None):
             if key in b:
                 settings[key] = b[key]
         if b.get("png"):
-            path = Path(brand).parent / b["png"]
+            base = Path(brand).resolve().parent
+            path = (base / b["png"]).resolve()
+            if not path.is_relative_to(base):
+                raise ValueError("brand: PNG must be inside the brand folder")
             image = path.read_bytes()
             if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image) > 160000:
                 raise ValueError("brand: approved PNG, maximum 160000 bytes")
@@ -34,6 +37,11 @@ def build(config=None, brand=None, default_lang=None):
     if (settings["lang"] not in ("ca", "es", "en") or not re.fullmatch(r"#[a-fA-F0-9]{6}", settings["accent"])
         or not isinstance(settings["name"], str) or len(settings["name"]) > 80):
         raise ValueError("brand: invalid values")
+    return settings
+
+
+def build(config=None, brand=None, default_lang=None):
+    settings = brand_settings(brand, default_lang)
     values = {"CONFIG = None": weekly.validate_config(config) if config is not None else None,
               "TEMPLATE = None": (ROOT / "report.html").read_text(encoding="utf-8")}
     code = (ROOT / "weekly.py").read_text(encoding="utf-8")
@@ -67,11 +75,9 @@ def main():
     if args.output:
         args.output.write_text(code, encoding="utf-8")
     if args.sample or args.snapshot:
-        module = {}
-        exec(compile(code, "<weekly-tool>", "exec"), module)
-        snap = module["demo_snapshot"](telemetry=not args.metrics_only)
+        snap = weekly.demo_snapshot(telemetry=not args.metrics_only)
         if args.sample:
-            args.sample.write_text(module["render"](snap), encoding="utf-8")
+            args.sample.write_text(weekly.render(snap, brand_settings(args.brand, args.default_lang)), encoding="utf-8")
         if args.snapshot:
             args.snapshot.write_text(json.dumps(snap, indent=2), encoding="utf-8")
 

@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import build_tool
@@ -50,6 +50,22 @@ class WeeklyTest(unittest.TestCase):
         for day in (30, 31):
             self.assertEqual(weekly.closed_week(datetime(2026, 3, day, tzinfo=timezone.utc)), WINDOW)
 
+    def test_container_access_is_a_metadata_head_and_transport_failures_keep_their_reason(self):
+        source=weekly.AzureSource(None)
+        source.opener=MagicMock()
+        response=source.opener.open.return_value.__enter__.return_value
+        response.status=200
+        response.read.return_value=b""
+        with patch.object(source,"token",return_value="fixture"):
+            self.assertEqual(source.container_metadata({"account":"seedfixture","container":"seed-lists"}),200)
+            request=source.opener.open.call_args.args[0]
+            self.assertEqual((request.get_method(),request.full_url.partition("?")[2]),("HEAD","restype=container"))
+            for exc,state in ((weekly.socket.gaierror(),"dns_error"),(weekly.ssl.SSLError(),"tls_error"),(TimeoutError(),"source_timeout")):
+                source.opener.open.side_effect=weekly.urllib.error.URLError(exc)
+                with self.subTest(state=state), self.assertRaisesRegex(weekly.EvidenceGap,state) as raised:
+                    source.container_metadata({"account":"seedfixture","container":"seed-lists"})
+                self.assertIsNone(raised.exception.http)
+
     def test_allowlist_rejects_paths_connections_and_duplicate_sites(self):
         for site in ({**SITE, "resource_id": SITE["resource_id"] + "/config"},
                      {**SITE, "resource_id": SITE["resource_id"] + "?x=1"},
@@ -88,6 +104,10 @@ class WeeklyTest(unittest.TestCase):
                          (60,[{"name":"seed-index","state":"timeout","ms":1600}]))
         self.assertEqual(runs[4]["integrity"],"missing_final")
         self.assertEqual(runs[5]["manifest"],{"status":"digest_mismatch"})
+        info=weekly.coverage(with_data)
+        self.assertEqual(info["container_metadata"],{"status":"not_attempted","http":None})
+        proof=info["functions"]["catalog-refresh"]
+        self.assertEqual((proof["records_read"],proof["table_http"],proof["blob_reads"],proof["manifests_verified"]),(12,None,{"ok":5},4))
         self.assertIsNone(job["missing"])
         limited=weekly.demo_snapshot(telemetry=False)
         self.assertEqual(limited["durable"]["status"],"not_configured")

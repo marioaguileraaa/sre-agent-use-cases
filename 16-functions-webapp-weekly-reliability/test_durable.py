@@ -2,6 +2,7 @@ import hashlib
 import json
 import unittest
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 import durable as d
@@ -81,13 +82,68 @@ class DurableTest(unittest.TestCase):
     def test_denial_is_not_no_activity_or_zero_and_no_blob_is_attempted(self):
         class Denied:
             def events(self,*args):
-                raise d.EvidenceGap("denied")
+                raise d.EvidenceGap("denied",403)
+            def container_metadata(self,cfg):
+                raise d.EvidenceGap("denied",403)
             def blob(self,*args):
                 raise AssertionError("no event authorised this read")
-        out=d.collect_ledger({"dataset":"operational","jobs":[JOB]},W,Denied())["jobs"][0]
+        result=d.collect_ledger({"dataset":"operational","jobs":[JOB]},W,Denied())
+        out=result["jobs"][0]
         self.assertEqual(out["status"],"denied")
+        self.assertEqual((out["table_http"],out["records_read"],out["blob_reads"]),(403,None,{}))
+        self.assertEqual(result["container"],{"status":"denied","http":403})
         for field in ("matched","duplicates","manual","not_recorded","missing"):
             self.assertIsNone(out[field])
+
+    def test_empty_table_and_readable_container_are_not_run_evidence(self):
+        class Empty:
+            transport="azure-rest"
+            def events(self,*args):
+                return []
+            def container_metadata(self,cfg):
+                return 200
+        result=d.collect_ledger({"dataset":"operational","jobs":[JOB]},W,Empty())
+        j=result["jobs"][0]
+        self.assertEqual((j["table_read"],j["table_http"],j["records_read"],j["status"]),("ok",200,0,"unsealed"))
+        self.assertEqual(result["container"],{"status":"ok","http":200})
+        self.assertIsNone(j["not_recorded"])
+        self.assertFalse(j["blob_reads"])
+
+    def test_preview_baseline_uses_full_prior_weeks(self):
+        events,blob=fixture()
+        class ThursdayHistory:
+            def events(self,cfg,key,part):
+                monday=datetime.strptime(part,"%Y%m%d").replace(hour=9,tzinfo=timezone.utc)
+                at=monday if part=="20260323" else monday+timedelta(days=3)
+                rows=deepcopy(events)
+                rows[0].update(AtUtc=d.stamp(at),SlotUtc=d.stamp(at))
+                rows[1].update(AtUtc=d.stamp(at+timedelta(seconds=30)),Outcome="success")
+                return rows
+            def blob(self,*args):
+                return blob
+        cfg={"dataset":"operational","jobs":[{**JOB,"cron":"0 0 9 * * MON-FRI"}]}
+        preview={"start":W["start"],"end":"2026-03-24T11:00:00Z"}
+        job=d.collect_ledger(cfg,preview,ThursdayHistory())["jobs"][0]
+        self.assertEqual(job["history_states"],{"verified":4})
+        self.assertEqual(job["runs"][0]["baseline"],{"n":4,"median_ms":30000,"ratio":1.0})
+
+    def test_not_deployed_never_reads_storage(self):
+        cfg={"dataset":"operational","jobs":[{**JOB,"deployment":"not_deployed"}]}
+        job=d.collect_ledger(cfg,W,object())["jobs"][0]
+        self.assertEqual((job["status"],job["runs"],job["history_states"]),("not_deployed",[],{}))
+        self.assertIsNone(job["expected"])
+
+    def test_dry_runs_reject_applied_mutations_and_warnings_compare_only_verified_lists(self):
+        _,body=fixture()
+        for kind in ("write","delete"):
+            doc=json.loads(body); doc["parameters"]["dry_run"]=True; doc["actions"][0]["kind"]=kind
+            raw=json.dumps(doc).encode()
+            with self.subTest(kind=kind), self.assertRaisesRegex(d.EvidenceGap,"mode_mismatch"):
+                d.manifest(raw,RID,hashlib.sha256(raw).hexdigest(),1,JOB["dependencies"])
+        rows,body=fixture()
+        self.assertEqual(d.assess({**JOB,"warnings_max":0},W,rows,lambda _:body)["runs"][0]["warning_state"],"outside")
+        self.assertEqual(d.assess({**JOB,"warnings_max":1},W,rows,lambda _:body)["runs"][0]["warning_state"],"within")
+        self.assertEqual(d.assess({**JOB,"warnings_max":0},W,rows,lambda _:b"invalid")["runs"][0]["warning_state"],"unknown")
 
     def test_freshness_compares_what_was_read_not_just_success(self):
         rows,blob=fixture()

@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "source": "synthetic",
-  "scope": "530653cfd84d",
+  "scope": "6a2597fcabff",
   "window": {
     "start": "2025-02-03T00:00:00Z",
     "end": "2025-02-10T00:00:00Z"
@@ -124,6 +124,10 @@
   ],
   "durable": {
     "dataset": "synthetic",
+    "container": {
+      "status": "not_attempted",
+      "http": null
+    },
     "status": "partial",
     "jobs": [
       {
@@ -179,6 +183,7 @@
               "ratio": 1.06
             },
             "volume": "unknown",
+            "warning_state": "within",
             "manifest": {
               "status": "verified",
               "sha256": "52cb9e2586d457fcdb07d81628d52f900f8469a8e78f83cba8381fa9890ac477",
@@ -235,6 +240,7 @@
               "ratio": 0.53
             },
             "volume": "unknown",
+            "warning_state": "outside",
             "manifest": {
               "status": "verified",
               "sha256": "c3da9b11b81e7f50d11123e86e9719c209567b8b4332881ddc7e47097b4b11de",
@@ -291,6 +297,7 @@
               "ratio": 0.41
             },
             "volume": "unknown",
+            "warning_state": "within",
             "manifest": {
               "status": "verified",
               "sha256": "1005e7ab5c7dfc2740c2d57a2641a15e600b426a4163d5941af94c047a776ba4",
@@ -347,6 +354,7 @@
               "ratio": 2.12
             },
             "volume": "unknown",
+            "warning_state": "outside",
             "manifest": {
               "status": "verified",
               "sha256": "7adf6dba2920fbd9ec12dbbfbd4f8b4354685d648dc977dc50c6dbbef0812791",
@@ -399,6 +407,7 @@
             "lookback_gap_s": null,
             "baseline": null,
             "volume": "unknown",
+            "warning_state": "unknown",
             "manifest": {
               "status": "missing_final"
             }
@@ -420,12 +429,22 @@
             "lookback_gap_s": null,
             "baseline": null,
             "volume": "unknown",
+            "warning_state": "unknown",
             "manifest": {
               "status": "digest_mismatch"
             }
           }
         ],
+        "table_read": "ok",
+        "table_http": null,
+        "records_read": 12,
+        "blob_reads": {
+          "ok": 5
+        },
         "history_weeks": 4,
+        "history_states": {
+          "verified": 4
+        },
         "history_horizon": 4,
         "last_seen": "2025-02-08T06:00:00Z",
         "next_slot": "2025-02-10T06:00:00Z"
