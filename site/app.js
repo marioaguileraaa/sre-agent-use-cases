@@ -133,8 +133,10 @@
         el("ul", { class: "key-list" }, items.map((c) =>
           el("li", {},
             el("a", { class: "entry", href: `#plate-${c.no}`, "data-entry": c.folder },
-              el("img", { src: c.thumb || c.image || "site/img/plates/blank.svg", alt: "", width: 60, height: 38, loading: "eager", decoding: "async" }),
-              el("span", { class: "entry-text" }, c.key),
+              c.briefs?.length ? el("span", { class: "entry-briefs", "aria-hidden": "true" }, "Briefs")
+                : el("img", { src: c.thumb || c.image || "site/img/plates/blank.svg", alt: "", width: 60, height: 38, loading: "eager", decoding: "async" }),
+              el("span", { class: "entry-text" }, c.key,
+                c.contributor ? el("small", { class: "entry-credit" }, `Contributed by ${c.contributor}`) : null),
               el("span", { class: "entry-no" }, el("span", { class: "vh" }, ", plate "), c.no)))))
       );
       keyEl.append(group);
@@ -186,7 +188,8 @@
   function plate(c, f, byFolder) {
     const guideUrl = `${repoUrl}/tree/main/${c.folder}`;
     const compareWith = (c.compare || []).map((k) => byFolder.get(k)).filter(Boolean);
-    const marks = [
+    const isBriefCollection = Boolean(c.briefs?.length);
+    const marks = isBriefCollection ? [] : [
       ["Runs", c.runs],
       ["Reads", c.reads],
       ["Changes", c.changes || "Nothing. Read-only"],
@@ -202,7 +205,7 @@
     const newTab = showcase || isReport;
     const newTabNote = newTab ? " (opens in a new tab)" : "";
 
-    const figure = el("figure", { class: `plate-fig${c.illustration ? " illustration" : ""}${showcase ? " showcase" : ""}` },
+    const detail = isBriefCollection ? briefDirectory(c) : el("figure", { class: `plate-fig${c.illustration ? " illustration" : ""}${showcase ? " showcase" : ""}` },
       el("a", { class: "plate-frame", href: fullHref || guideUrl, rel: "noopener", target: newTab ? "_blank" : null, "aria-label": `${fullLabel}: ${c.name}${newTabNote}` },
         c.image
           ? el("img", { src: c.image, alt: c.alt || (c.illustration ? "Cartoon of a smiling engineer in a blue hard hat and overalls, holding a glowing wrench and a floating cloud dashboard with a green check mark." : `Report produced by the ${c.name} use case.`), width: showcase ? 1400 : (c.illustration ? 1000 : 1200), height: showcase ? 1050 : (c.illustration ? 1001 : 750), loading: "lazy", decoding: "async" })
@@ -218,18 +221,29 @@
       el("div", { class: "plate-head" },
         el("p", { class: "plate-no", "aria-hidden": "true" }, c.no),
         el("h3", { id: `plate-${c.no}-title` }, el("span", { class: "vh" }, `Use case ${c.no}: `), c.name),
-        c.latin ? el("p", { class: "latin" }, el("span", { class: "vh" }, "Subagent: "), c.latin) : el("p", { class: "latin", "data-latin": "" })),
+        c.latin ? el("p", { class: "latin" }, el("span", { class: "vh" }, "Subagent: "), c.latin)
+          : isBriefCollection ? null : el("p", { class: "latin", "data-latin": "" }),
+        c.contributor ? el("p", { class: "plate-credit" }, `Contributed by ${c.contributor}`) : null),
       c.symptom ? el("p", { class: "symptom" }, c.symptom) : null,
-      el("p", { class: "does" }, el("b", {}, "What the agent does. "), c.does),
+      el("p", { class: "does" }, el("b", {}, isBriefCollection ? "How to use the briefs. " : "What the agent does. "), c.does),
       el("dl", { class: "marks", "data-marks": "" },
         marks.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))),
-        compareWith.length ? el("div", { class: "compare" }, el("dt", {}, "Compare with"),
+        compareWith.length ? el("div", { class: "compare" }, el("dt", {}, isBriefCollection ? "Build with" : "Compare with"),
           el("dd", {}, compareWith.map((o) => el("a", { href: `#plate-${o.no}` }, `No. ${o.no} ${o.name}`)))) : null),
-      el("a", { class: "guide", href: guideUrl, rel: "noopener" }, "Open the step-by-step guide", icon()),
+      el("a", { class: "guide", href: guideUrl, rel: "noopener" }, isBriefCollection ? "Open the collection on GitHub" : "Open the step-by-step guide", icon()),
       c.tutorial ? tutorialCard(c) : null,
       c.sample ? sampleCard(c) : null);
 
-    return el("article", { class: "plate", id: `plate-${c.no}`, "aria-labelledby": `plate-${c.no}-title`, "data-folder": c.folder, style: famStyle(f) }, text, figure);
+    return el("article", { class: "plate", id: `plate-${c.no}`, "aria-labelledby": `plate-${c.no}-title`, "data-folder": c.folder, style: famStyle(f) }, text, detail);
+  }
+
+  function briefDirectory(c) {
+    const titleId = `briefs-${c.no}-title`;
+    return el("section", { class: "plate-fig brief-directory", "aria-labelledby": titleId },
+      el("h4", { id: titleId }, "Choose a scenario brief"),
+      el("ol", {}, c.briefs.map((b) => el("li", {},
+        el("a", { href: `${repoUrl}/blob/main/${c.folder}/${encodeURIComponent(b.folder)}/README.md`, rel: "noopener" }, b.title, icon()),
+        el("p", {}, b.question)))));
   }
 
   function tutorialCard(c) {

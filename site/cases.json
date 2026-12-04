@@ -333,6 +333,22 @@
         "04-aks-well-architected-review"
       ]
     },
+    "17-enterprise-operations-briefs": {
+      "family": "build",
+      "name": "Enterprise operations scenario briefs",
+      "contributor": "David Wahby",
+      "key": "We need a starting point for an operations workflow",
+      "symptom": "We know the operational question. What should the agent read, and what decision should its answer help us make?",
+      "does": "Choose a brief, then generate the implementation artifacts with the SRE use-case builder (case 0 v3) in your own environment. Each brief gives you inputs, a prompt, an expected output and a read-only starting point. No tools or sample reports are included.",
+      "briefs": [
+        {"folder": "incident-root-cause-analysis", "title": "Incident root cause analysis", "question": "Which explanation fits the incident timeline?"},
+        {"folder": "service-health-triage", "title": "Service Health triage", "question": "Is the workload affected, or only potentially exposed?"},
+        {"folder": "proactive-resource-health", "title": "Proactive resource health", "question": "Should the VM owner monitor recovery or plan an intervention?"},
+        {"folder": "finops-cost-optimization", "title": "FinOps cost optimization", "question": "Which savings opportunities are new or have changed?"},
+        {"folder": "workload-resilience", "title": "Workload resilience and reliability", "question": "Which dependency puts the recovery objective at risk?"}
+      ],
+      "compare": ["case_0_v3"]
+    },
     "case_0_v3": {
       "family": "build",
       "name": "The use-case builder",
