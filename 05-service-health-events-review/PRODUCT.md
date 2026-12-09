@@ -67,7 +67,7 @@ pictures are SIMULATED renders of the current design from sanitized sample
 data. Raw private configuration,
 exports, credentials, receipts and unmasked captures remain outside Git.
 The generic tool source is frozen. The generic package and masked lab captures
-are published in the private repository; customer deployment/acceptance and
+are published in this repository; customer deployment/acceptance and
 future timer-fired completion remain separate gates.
 
 ## Product Principles

@@ -26,10 +26,10 @@ checks, an old LAB authorization or a positive forecast is not permission to
 spend, grant IAM, create resources, deploy a workload or start/stop anything.
 All such actions need current exact-scope customer approval.
 
-1. Confirm private repository read access or an approved offline copy of the
+1. Open this repository or an approved offline copy of the
    **entire operator folder** before the meeting. Individual file links below
-   support **Raw / Download raw file**; verify real source/JSON, not an HTML
-   sign-in page. Preserve adjacent asset names.
+   support **Raw / Download raw file**; verify real source/JSON, not a saved
+   GitHub HTML page. Preserve adjacent asset names.
 2. Use an approved private directory **outside Git**, PowerShell **7+**
    (`ConvertFrom-Json -AsHashtable` is used), Azure CLI and an approved Bicep
    toolchain. CLI authentication is the **human operator's** approved tenant

@@ -105,11 +105,11 @@ Steps 3 to 9 (configure the tool, Agent Canvas, first run, schedule, report) are
 | You need | Where to find it |
 |---|---|
 | An **Azure SRE Agent** and, for the operator, **SRE Agent Author + SRE Agent Standard User** (or **SRE Agent Administrator**) | Azure portal > your SRE Agent > Access control (IAM) |
-| The SRE Agent **user-assigned managed identity (UAMI)**: its **Client ID** and its **Object (principal) ID** | Azure portal > **Managed Identities** > the UAMI attached to the agent > **Overview** |
+| The SRE Agent **user-assigned managed identity (UAMI)**: its **Client ID** and its **Object (principal) ID** | Azure portal > the agent's resource group > the managed identity named `id-…` or `<agent-name>-<suffix>` > **Overview** ([step A1](#step-a1---get-the-uami-object-principal-id)) |
 | At least one **Fabric F-SKU capacity** and the **subscription** that contains it | Azure portal > **Microsoft Fabric capacities** |
 | A person who is **Fabric Administrator**, can create **security groups** in Entra ID and is **Owner** or **User Access Administrator** on the capacity subscription(s) | Fabric tenant |
 | **Azure CLI 2.60+** in PowerShell 5.1 / 7 or **Azure Cloud Shell** | `az version` |
-| Option B only: permission to **register applications** in tenant A (Application Developer or higher) | SRE Agent tenant |
+| Option B only: permission to **register applications** in tenant A (Application Developer or higher), and **Owner** of the resource group that will hold the Key Vault (or Contributor plus User Access Administrator) | SRE Agent tenant |
 
 > **Client ID vs Object ID.** Grants use the UAMI **Object (principal) ID**. The tool constant uses the UAMI **Client ID**. Mixing them is the most common setup error.
 
@@ -135,15 +135,17 @@ Use this when the SRE Agent and Microsoft Fabric are in the same Entra ID tenant
 
 ### Step A1 - Get the UAMI Object (principal) ID
 
-Azure portal > **Managed Identities** > the UAMI attached to your SRE Agent > **Overview** > copy **Object (principal) ID** (for the grants) and **Client ID** (for the tool, step 3). Or:
+Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
 
 ```powershell
-az identity show --name <UAMI_NAME> --resource-group <UAMI_RG> --query "{clientId:clientId, principalId:principalId}" -o table
+az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
 ```
+
+In this case the grant scripts (steps A2, B1 and 2b) take the **Object (principal) ID** (`principalId`) and the tool (step 3) takes the **Client ID** (`clientId`).
 
 ### Step A2 - Run the grant script (Fabric admin)
 
-Run as the Fabric admin described in the prerequisites. Pass every subscription that contains a Fabric capacity.
+Run as the Fabric admin described in the prerequisites. Pass every subscription that contains a Fabric capacity (comma separated: `-SubscriptionId <SUB_1>,<SUB_2>`). The script signs in with `az login --tenant`; add `-SkipLogin` if you are already signed in to that tenant.
 
 ```powershell
 ./grant-fabric-finops-access.ps1 `
@@ -212,7 +214,7 @@ Use this when your SRE Agent lives in a different tenant from Fabric (for exampl
 
 ### Step B1 - Tenant A: create the multi-tenant app and its certificate in Key Vault
 
-You need the **SRE tenant ID**, the **UAMI Object (principal) ID** ([step A1](#step-a1---get-the-uami-object-principal-id)), and a resource group and subscription of tenant A for the Key Vault.
+You need the **SRE tenant ID**, the **UAMI Object (principal) ID** ([step A1](#step-a1---get-the-uami-object-principal-id)), and a resource group and subscription of tenant A for the Key Vault. Run it as a user who can register applications in tenant A (Application Developer or higher) and is **Owner** of that resource group, or **Contributor** plus **User Access Administrator** (the script creates the vault and assigns two roles on it).
 
 ```powershell
 ./setup-cross-tenant-app.ps1 -SreTenantId <SRE_TENANT_ID> -UamiPrincipalId <UAMI_OBJECT_PRINCIPAL_ID> `
@@ -233,7 +235,7 @@ It is idempotent and does exactly this:
    | Audience | `api://AzureADTokenExchange` |
 
 3. Creates (or reuses) the Key Vault with RBAC authorization, gives **you** *Key Vault Certificates Officer* and the **UAMI** *Key Vault Secrets User* on that vault only.
-4. Creates a self-signed certificate `sre-agent-fabric-cross-tenant` in the vault (12 months by default, `-CertificateValidityMonths`; the private key never leaves Key Vault) and adds **only its public key** to the app.
+4. Creates a self-signed certificate `sre-agent-fabric-cross-tenant` in the vault (12 months by default, `-CertificateValidityMonths`; the private key stays in Key Vault and only the tool reads it, to sign in) and adds **only its public key** to the app.
 5. Prints the three values for step 3: `FEDERATED_APP_CLIENT_ID`, `CROSS_TENANT_CERT_KEYVAULT_URL` and `CROSS_TENANT_CERT_NAME`.
 
 Every `az` call is checked: if your sign-in has expired or a role is missing, the script stops with the failing command instead of continuing. It is idempotent, so re-run it after fixing the cause. **Renew the certificate before it expires** (Key Vault can e-mail its contacts 30 days before): create a new version in the vault and re-run the script to add its public key to the app.
@@ -253,7 +255,7 @@ Send the Fabric admin of tenant B the `FEDERATED_APP_CLIENT_ID` and the grant sc
     -AppClientId    <FEDERATED_APP_CLIENT_ID>
 ```
 
-With `-AppClientId` the script first creates the app's **service principal in tenant B** (`az ad sp create --id <appId>`, equivalent to admin consent with no permissions), then performs the same 4 steps as Option A (group, tenant settings, workspace Viewer, Reader + Cost Management Reader) for that service principal.
+With `-AppClientId` the script first creates the app's **service principal in tenant B** (`az ad sp create --id <appId>`, equivalent to admin consent with no permissions), then performs the same 4 steps as Option A (group, tenant settings, workspace Viewer, Reader + Cost Management Reader) for that service principal. Creating that service principal needs **Cloud Application Administrator** or **Application Administrator** in tenant B ([Learn](https://learn.microsoft.com/entra/identity/enterprise-apps/create-service-principal-cross-tenant)), in addition to the roles of Option A.
 
 Alternative to create the service principal: a Global Administrator of tenant B opens `https://login.microsoftonline.com/<TARGET_FABRIC_TENANT_ID>/adminconsent?client_id=<FEDERATED_APP_CLIENT_ID>` and accepts.
 
@@ -263,7 +265,7 @@ Alternative to create the service principal: a Global Administrator of tenant B 
 
 - **Tenant B > Entra ID > Enterprise applications** > `sre-agent-fabric-cross-tenant-bridge` exists; **Groups** > `sg-sre-agent-fabric` > Members contains it.
 - **Tenant B > subscription > Access control (IAM) > Role assignments**: the app has *Reader* and *Cost Management Reader*.
-- After step 3 and 4, the **Test playground** of the tool (step 4, screenshot `newui-playground.png`) with `operation=summary` returns `"auth_mode": "cross_tenant"`, a `cross_tenant_auth` source with status OK (*Bridge app certificate read from Key Vault*) and the other sources with status OK.
+- After step 3 and 4, the **Test playground** of the tool (step 4, screenshot `newui-playground.png`) with `operation=summary` returns `"auth_mode": "cross_tenant"`, a `cross_tenant_auth` source with status OK (*Multi-tenant app certificate read from Key Vault*) and the other sources with status OK.
 
 ---
 
@@ -353,7 +355,7 @@ The 3 parameters are detected from the `main()` signature; there is no parameter
 | `period` | `last_30d` | `last_30d`, `last_14d`, `last_7d` | Analysis window |
 | `identities` | `masked` | `masked`, `visible` | `visible` only when the user explicitly asks and the recipient is authorized |
 
-In **Test playground** the three boxes start empty: type `operation=summary`, `period=last_30d`, `identities=masked` and click **Test**. A JSON with `auth_mode` and the source statuses confirms permissions before you go further. Then **Create tool**: it stays grey until a test has run.
+In **Test playground** the three boxes start empty: type `summary` in **operation**, `last_30d` in **period** and `masked` in **identities**, and click **Test**. A JSON with `auth_mode` and the source statuses confirms permissions before you go further. Then **Create tool**: it stays grey until a test has run.
 
 ![Test playground: the 3 parameters typed and Test](images/newui-playground.png)
 
@@ -379,13 +381,17 @@ Then open **Choose tools** to check the selection: search `generate-fabric-charg
 
 ## Step 6 - Create the restricted subagent
 
-**Build + configure → Agent Canvas →** the **Create** button (it opens **Create a custom agent**; **Create ▾ → Custom agent** opens the same form). **Custom agent name** `fabric-chargeback-live`; paste the block from [Copy-ready subagent instructions](subagent-instructions-and-prompts.md#copy-ready-subagent-instructions) into **Instructions**.
+**Build + configure → Agent Canvas →** the **Create** button (it opens **Create a custom agent**; **Create ▾ → Custom agent** opens the same form):
 
-![Create a custom agent: name and instructions](images/newui-agent.png)
+- **Custom agent name:** `fabric-chargeback-live`.
+- **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`.
+- **Instructions:** paste the block from [Copy-ready subagent instructions](subagent-instructions-and-prompts.md#copy-ready-subagent-instructions).
 
-*(1) **Custom agent name**; (2) paste the instructions block; (3) **Choose skills**; (4) **Choose tools**.*
+![Create a custom agent: name, optional description and instructions](images/newui-agent.png)
 
-**Choose skills** > only `fabric-chargeback-live`; **Choose tools** > only `generate-fabric-chargeback-report` (search, expand **PythonFunctionTool**, tick the tool, **Close panel**). Selecting them overrides the global defaults, so the subagent cannot use anything else. **Create**.
+*(1) **Custom agent name**; (2) **Description**, optional, left empty; (3) paste the instructions block; (4) **Choose skills**. **Choose tools** is further down the form.*
+
+**Choose skills** > only `fabric-chargeback-live`; **Choose tools** (scroll down) > only `generate-fabric-chargeback-report` (search, expand **PythonFunctionTool**, tick the tool, **Close panel**). Selecting them overrides the global defaults, so the subagent cannot use anything else. **Create**.
 
 ![Create a custom agent: only this skill, only this tool, Create](images/newui-agent-chips.png)
 
@@ -393,7 +399,7 @@ Then open **Choose tools** to check the selection: search `generate-fabric-charg
 
 ## Step 7 - First run in chat
 
-**New chat** > type `/agent fabric` > pick **fabric-chargeback-live**: the composer shows the chip **Agent: fabric-chargeback-live** (typing `@` no longer opens a picker).
+**New chat** > type `/agent fabric` > pick **fabric-chargeback-live**: the composer shows the chip **Agent: fabric-chargeback-live** (shortened on screen; typing `@` no longer opens a picker). Skills are listed as slash commands too, so typing `/fabric-chargeback-live` straight away offers the skill of the same name, not the specialist: type `/agent` first.
 
 ![Chat: pick the subagent with /agent](images/newui-chat-pick.png)
 
@@ -451,7 +457,7 @@ Day 2 gives Cost Management the 24-48 h it needs to publish the last days of the
 
 > The report, the CSVs and the snapshot are in **English**. All screenshots come from the **anonymized** sample run: capacities, workspaces, items, groups, users and IDs are pseudonyms. The sample was generated with `identities=visible` because every identity in it is fictitious (`userNN@contoso.com`); by default the report masks people.
 
-**View it yourself:** GitHub shows HTML as source. Open [`sample-run/fabric-finops-20261106T095840Z.html`](sample-run/fabric-finops-20261106T095840Z.html), click **Download raw file**, and double-click it. One file, no dependencies.
+**View it yourself:** [open the sample report](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-run/fabric-finops-20261106T095840Z.html) in your browser (GitHub Pages). GitHub itself shows HTML as source: to keep a copy, open [`sample-run/fabric-finops-20261106T095840Z.html`](sample-run/fabric-finops-20261106T095840Z.html), click **Download raw file**, and double-click it. One file, no dependencies.
 
 <details>
 <summary><b>Full report (whole-page screenshot)</b></summary>
@@ -559,8 +565,8 @@ Ready-made questions for the agent, and the [sources](#step-7---first-run-in-cha
 | No hours on | Missing **Reader** on the subscription, or the capacity has had no state change for 90+ days | Re-run the grant script |
 | Spark or OneLake **partial** | Identity missing on some workspaces; OneLake needs Contributor (or Viewer + OneLake *ReadAll*) | `-WorkspaceRole Contributor` only if you need OneLake size; the report lists which workspaces are missing |
 | Activity **partial** | The activity API keeps about 30 days; the tool reads 27 | Expected with 30-day windows |
-| Capacity Metrics *"no consultable"* | The app's RLS/SSO model does not allow service principals | Expected. Usage is computed from Cost Management CU-h, the same billing data at hourly grain |
-| Option B: all four `token_*` sources in error with `AADSTS5002723` | The certificate constants are empty, so the tool tried the federated credential, which the SRE Agent sandbox cannot use | Run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
+| Capacity Metrics *"not queryable"* | The app's RLS/SSO model does not allow service principals | Expected. Usage is computed from Cost Management CU-h, the same billing data at hourly grain |
+| Option B: every `token_*` source in error with `AADSTS5002723` | The certificate constants are empty, so the tool tried the federated credential, which the SRE Agent sandbox cannot use | Run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
 | Option B: `cross_tenant_auth` error *Key Vault did not return the certificate* (403 / `ForbiddenByConnection`) | The UAMI lacks *Key Vault Secrets User*, or the vault's public network access is disabled (often by Azure Policy) | Re-run the setup script; enable public access or use an exempted resource group |
 | Option B: `AADSTS700027` / `AADSTS7000222` | Certificate public key missing on the app, or certificate expired | Re-run `setup-cross-tenant-app.ps1 -KeyVaultName ...` (it adds the current certificate to the app) |
 | Option B: `AADSTS7000229` / app not found in tenant B | Service principal not created in tenant B | Re-run the grant script with `-AppClientId`, or use the admin consent URL |
@@ -600,7 +606,7 @@ Select `/agent fabric-chargeback-live` in **New chat**. The agent decides: a ful
 | Sizing | ¿Puedo bajar de SKU sin afectar a la carga? | Can I move to a smaller SKU without hurting the workload? |
 | Chargeback | ¿Qué workspaces consumen más y cuánto les toca en el reparto? | Which workspaces consume most and what is their share? |
 | Spark | ¿Qué notebooks Spark cuestan más y cuáles fallan? | Which Spark notebooks cost most and which fail? |
-| AI | ¿Cuánto cuesta Copilot y los Data Agents, y en qué workspaces? | How much do Copilot and Data Agents cost, and in which workspaces? |
+| AI | ¿Cuánto cuestan Copilot y los Data Agents, y en qué workspaces? | How much do Copilot and Data Agents cost, and in which workspaces? |
 | Refreshes | ¿Qué refrescos fallan o llevan más de 60 días sin ejecutarse? | Which refreshes fail or have not run for 60+ days? |
 | Risk | ¿Hay capacidades pausadas o vacías que supongan un riesgo de coste? | Are there paused or empty capacities that are a cost risk? |
 | Trend | ¿Cómo ha evolucionado la factura de Fabric mes a mes? | How has the Fabric bill evolved month by month? |

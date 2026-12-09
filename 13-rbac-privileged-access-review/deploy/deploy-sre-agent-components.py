@@ -6,7 +6,8 @@ monthly scheduled task, using the same files published in this folder. It is exa
 the manual portal steps of the guide (Option A).
 
 Requirements: Python 3.9+ (standard library only), Azure CLI signed in with `az login`, and the
-SRE Agent Administrator role on the SRE Agent resource. Azure Owner/Contributor do NOT replace it.
+SRE Agent Administrator role (or SRE Agent Author + SRE Agent Standard User) on the SRE Agent resource.
+Azure Owner/Contributor do NOT replace them.
 
 Examples:
   python deploy/deploy-sre-agent-components.py --endpoint https://<your-agent>.azuresre.ai \
@@ -114,7 +115,7 @@ class Api:
                 return json.loads(raw) if raw.strip() else {}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:600]
-            hint = " Check that your user has the SRE Agent Administrator role on the agent." if exc.code in (401, 403) else ""
+            hint = " Check that your user has SRE Agent Administrator (or SRE Agent Author + SRE Agent Standard User) on the agent." if exc.code in (401, 403) else ""
             fail(f"{method} {path} -> HTTP {exc.code}. {detail}{hint}")
 
 

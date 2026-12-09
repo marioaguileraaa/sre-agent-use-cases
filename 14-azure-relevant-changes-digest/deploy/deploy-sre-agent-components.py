@@ -6,7 +6,8 @@ and (optionally) the daily scheduled task, using the files published in this fol
 manual portal steps of the guide (Option A).
 
 Requirements: Python 3.9+ (standard library only), Azure CLI signed in with `az login`, and the SRE Agent
-Administrator role on the SRE Agent resource. Azure Owner/Contributor do NOT replace it.
+Administrator role (or SRE Agent Author + SRE Agent Standard User) on the SRE Agent resource.
+Azure Owner/Contributor do NOT replace them.
 
 Examples:
   python deploy/deploy-sre-agent-components.py --endpoint https://<your-agent>.azuresre.ai \
@@ -113,7 +114,7 @@ class Api:
                 return json.loads(raw) if raw.strip() else {}
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[:600]
-            hint = " Check that your user has the SRE Agent Administrator role on the agent." if exc.code in (401, 403) else ""
+            hint = " Check that your user has SRE Agent Administrator (or SRE Agent Author + SRE Agent Standard User) on the agent." if exc.code in (401, 403) else ""
             fail(f"{method} {path} -> HTTP {exc.code}. {detail}{hint}")
 
 
@@ -195,7 +196,7 @@ def main():
     api = Api(args.endpoint, args.dry_run)
     agent = deploy(api, args)
     print("\nDone." + (" (dry-run: the API was not called)" if args.dry_run else ""))
-    print(f"  Try it in the SRE Agent chat:  /agent {agent}  and send a prompt from scheduled-task.md.")
+    print(f"  Try it in the SRE Agent chat:  /agent {agent}  and send a prompt from subagent-instructions-and-prompts.md.")
 
 
 if __name__ == "__main__":

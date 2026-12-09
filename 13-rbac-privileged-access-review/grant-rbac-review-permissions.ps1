@@ -59,7 +59,7 @@ if ($PSCmdlet.ParameterSetName -eq "Agent") {
     $IdentityClientId = $ids[0]
     Write-Host "Agent endpoint: $($agent.properties.agentEndpoint)"
     if ($agent.properties.experimentalSettings.EnablePythonTools -ne $true) {
-        Write-Warning "Python tools do not appear to be enabled on the SRE Agent (EnablePythonTools). Review Step 1 of the guide before creating the tool."
+        Write-Warning "Python tools do not appear to be enabled on the SRE Agent (EnablePythonTools). Check that Agent Canvas > Create > Tool offers Python tool before you create the tool (Step 5 of the guide)."
     }
     $egress = $agent.properties.sandboxConfiguration.egress
     if ($egress -and $egress.mode -and $egress.mode -ne "Unrestricted") {

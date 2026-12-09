@@ -288,7 +288,10 @@ if ($SkipDatabricksGrants) {
 Write-Step "Summary"
 if ($summary.Count -gt 0) {
     $summary | Format-Table Workspace, Subscription, Identity, Jobs, Pipelines, Warehouses, Catalogs, Status -AutoSize -Wrap
-    $summary | Export-Csv -Path "databricks-access-summary.csv" -NoTypeInformation -Encoding UTF8
+    # -NoTypeInformation only exists to drop the #TYPE line of Windows PowerShell 5.1; PowerShell 7 warns that it is obsolete.
+    $csvArgs = @{ Path = "databricks-access-summary.csv"; Encoding = "UTF8" }
+    if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs.NoTypeInformation = $true }
+    $summary | Export-Csv @csvArgs
     $ok = @($summary | Where-Object { $_.Status -eq "OK" }).Count
     Write-Host "  $ok of $($summary.Count) workspaces with full access. Details: databricks-access-summary.csv"
 }

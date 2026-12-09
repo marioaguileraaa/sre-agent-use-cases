@@ -4,7 +4,7 @@
     Creates a multi-tenant app that represents the SRE Agent in the Fabric tenant (tenant B), and the credential
     the tool uses to sign in as that app:
       - with -KeyVaultName (recommended): a certificate kept in a Key Vault of tenant A, readable only by the
-        SRE Agent managed identity. The private key never leaves Key Vault.
+        SRE Agent managed identity. The private key stays in Key Vault; only the tool reads it, to sign in.
       - always: a Federated Identity Credential (FIC) that trusts the SRE Agent user-assigned managed identity.
 
 .DESCRIPTION
@@ -22,7 +22,8 @@
 
 .NOTES
     Permission to register applications in tenant A (Application Developer or higher). With -KeyVaultName also
-    Owner or User Access Administrator on the resource group (to create the vault and assign roles). Azure CLI 2.60+.
+    Owner on the resource group, or Contributor plus User Access Administrator (to create the vault and assign
+    roles). Azure CLI 2.60+.
 
 .EXAMPLE
     ./setup-cross-tenant-app.ps1 -SreTenantId <SRE_TENANT_ID> -UamiPrincipalId <UAMI_PRINCIPAL_ID> `

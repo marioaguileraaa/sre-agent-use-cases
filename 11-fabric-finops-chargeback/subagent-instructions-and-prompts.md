@@ -18,7 +18,7 @@ handler.
 |---|---|
 | Name | `generate-fabric-chargeback-report` |
 | Description | `Microsoft Fabric FinOps and chargeback report from REAL tenant data (same-tenant or cross-tenant, read-only): billed cost per meter, monthly trend, idle capacity, savings (pause schedule, reservation, right-size), chargeback by workspace, who consumes what, access and consumption by group and by person, and governance. Writes HTML + JSON + 2 CSV (English).` |
-| Code | [`generate-fabric-chargeback-report.py`](generate-fabric-chargeback-report.py) with the 3 constants of the `CONFIGURE` block set (see README, step 4) |
+| Code | [`generate-fabric-chargeback-report.py`](generate-fabric-chargeback-report.py) with the constants of the `CONFIGURE` block set (see [README, step 3](README.md#step-3---configure-the-tool-the-constants)) |
 | Timeout | `150` |
 | Identity tab | Leave the switch **Off**. The tool authenticates with the agent managed identity itself (`MANAGED_IDENTITY_CLIENT_ID`) |
 
@@ -37,7 +37,7 @@ The same contract as JSON Schema: [`tool-parameters.schema.json`](tool-parameter
 | Field | Value |
 |---|---|
 | Name | `fabric-chargeback-live` |
-| Description | `Microsoft Fabric FinOps and chargeback on real tenant data only: billed cost by meter, idle capacity, savings, who consumes what, access and consumption by group, and governance (same-tenant or cross-tenant, read-only).` |
+| Description | `Microsoft Fabric FinOps and chargeback on REAL tenant data only - billed cost by meter, idle capacity, who consumes what, savings (pause schedule, reservation, right-size), access and consumption by group and by person, and governance. Read-only, zero secrets, same-tenant or cross-tenant.` (filled in from the `SKILL.md` front matter when you paste it) |
 | Content | Paste [`skills/fabric-chargeback-live/SKILL.md`](skills/fabric-chargeback-live/SKILL.md) |
 | Tools | Choose tools -> `generate-fabric-chargeback-report` |
 
@@ -69,7 +69,7 @@ Day 2 instead of day 1 because Azure Cost Management publishes cost with a 24-48
 | Field | Value |
 |---|---|
 | Task name | `Monthly Fabric FinOps and chargeback report` |
-| Description | `Monthly read-only Fabric FinOps report: real cost by meter, idle capacity, savings and chargeback by workspace.` |
+| Description (not a field of the scheduled task form; for your records) | `Monthly read-only Fabric FinOps report: real cost by meter, idle capacity, savings and chargeback by workspace.` |
 | Response subagent | `fabric-chargeback-live` |
 | Frequency | Monthly, day of month `2`, time of day = 07:00 UTC in your local zone (08:00 in GMT+1) |
 | Cron (UTC) | `0 7 2 * *` |

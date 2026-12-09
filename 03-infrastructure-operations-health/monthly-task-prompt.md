@@ -55,8 +55,9 @@ start/stop/resize, remediation, instrumentation, permissions or other workflows.
 
 ## Run once immediately
 
-Creating the task is not validation. In **Automation**, select its row checkbox
-and the enabled toolbar **Run now**. Open the actual execution thread and inspect
+Creating the task is not validation. In **Automation**, search for the task
+name, select only its row checkbox and the enabled toolbar **Run now**. Open
+the actual execution thread and inspect
 the tool result, all four real downloads, the report interactions and one
 source-grounded question. An automation status of **Success** alone is not proof
 that the tool or file sharing finished. **No thread found** also requires a

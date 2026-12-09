@@ -80,7 +80,7 @@ source, units, sample counts and missing periods can conceal these differences.
 | Make an owner decision | Evidence-linked review queue using actual owner tags, with unassigned ownership explicit. No automatic restart, resize or instrumentation. |
 | Explain an incident | Real native alert conditions and observed chronological annotations, separate from local statistical flags and separate from proof that SRE Agent ran. |
 | Review capacity responsibly | Qualified low-demand review candidates that retain peaks, physical-memory evidence and coverage constraints; no invented savings or resizing recommendation. |
-| Repeat the review | Monthly UTC calendar report, immediate run-now verification, reusable Spanish questions and complete offline exports. |
+| Repeat the review | Monthly UTC calendar report, immediate run-now verification, reusable English and Spanish questions and complete offline exports. |
 | Review Arc administration | Exact machine/extension IDs, agent and OS metadata, connection-change time, provisioning and distinct upgrade settings; dated administrator targets identify review differences without pretending to certify support. |
 
 Measure owner-reviewed findings, monitoring gaps closed, investigation handoffs,
@@ -153,8 +153,8 @@ does not prove source visibility, complete evidence or working downloads.
 
 ## Before the workshop
 
-1. Arrange **private repository read access** or an approved offline copy of
-   this complete case before the meeting. Open the direct links in
+1. Open this repository, or arrange an approved offline copy of this
+   complete case, before the meeting. Open the direct links in
    [Package contents](#package-contents), then **Raw / Download raw file**.
    Verify source/JSON content, not an HTML sign-in page, and preserve folders.
 2. Have an **existing SRE Agent** and an approved monitored subscription.
@@ -391,7 +391,7 @@ workload topology or dependency edges are invented.
 ## Package contents
 
 Open a file link and select **Download raw file** in GitHub's file view to save
-a local copy for configuration/pasting. Private repository access is required.
+a local copy for configuration/pasting.
 
 | File | Purpose |
 |---|---|
@@ -399,7 +399,7 @@ a local copy for configuration/pasting. Private repository access is required.
 | [`tool-parameters.schema.json`](tool-parameters.schema.json) | Exact typed parameters, enums, defaults and bounds. |
 | [`requirements.txt`](requirements.txt) | `requests`, `azure-identity` and Pillow for optional company-logo validation; other imports are standard library. |
 | [`skills/infra-ops-live/SKILL.md`](skills/infra-ops-live/SKILL.md) | Source semantics, focused queries, incident procedure and safety. |
-| [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Restricted instructions, Spanish questions and JSON calls. |
+| [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Restricted instructions, English and Spanish questions and JSON calls. |
 | [`monthly-task-prompt.md`](monthly-task-prompt.md) | Task name, responder, UTC cron, prompt and immediate acceptance gate. |
 | [`controlled-cpu-load.py`](controlled-cpu-load.py) | **Operator-only** Linux host-confirmed CPU exercise: baseline/headroom checks, target <=82%, duty <=85%, sampled 85% stop ceiling, maximum 480 seconds/eight workers; never an agent tool. |
 | [`tests/`](tests/) | Offline synthetic contract tests and optional ignored real-source shape replays. |
@@ -407,7 +407,7 @@ a local copy for configuration/pasting. Private repository access is required.
 | [`tests/test_package_contract.py`](tests/test_package_contract.py) | Offline package contract checks: zero-side-effect `__main__` tool hydration, 16-parameter schema parity, relative link/anchor/image resolution and bilingual EN/ES prompt coverage. |
 | [`PRODUCT.md`](PRODUCT.md) | Scenario-local, confirmed product boundaries; no changes to earlier cases. |
 | [`DESIGN.md`](DESIGN.md) | Report visual contract (Azure SRE Agent report family in this scenario's petrol palette), tokens, responsive and print behavior. |
-| [`images/`](images/) | Captures with red callouts. Report screenshots re-render dated lab snapshots with pseudonymized names and identifiers; portal captures are actual and reviewed; identifiers are masked and visible lab names use the same pseudonyms. Historical UI examples are dated in their captions; `newui-automation-list.png` is today's portal (16 November 2026, read-only, **Run now** not clicked). |
+| [`images/`](images/) | Captures with red callouts. Report screenshots re-render dated lab snapshots with pseudonymized names and identifiers; portal captures are actual and reviewed; identifiers are masked and visible lab names use the same pseudonyms. Historical UI examples are dated in their captions; the `newui-*.png` captures show today's portal (9 December 2026), taken read-only with this guide's values typed in: nothing was created, tested, sent or run. |
 
 Raw API handoffs are ignored, private validation inputs. They are not a
 committed dataset, deployed fixture or sample report.
@@ -416,17 +416,19 @@ committed dataset, deployed fixture or sample report.
 
 ### 0.1 Find the identity and prepare the private constants
 
-In the [Azure portal](https://portal.azure.com), open the agent's resource
-group and the **Managed Identity** resource whose name starts with `id-` (the
-**user-assigned** identity attached to this agent), then copy **Client ID** from
-its **Overview** for the code (Azure CLI: `az identity show --name
-<IDENTITY_NAME> --resource-group <RESOURCE_GROUP> --query clientId -o tsv`).
-Record **Object (principal) ID** separately for the access administrator.
-Today's SRE Agent portal has no **Settings** entry in the agent menu (checked on
-16 November 2026); older versions of this guide used **Settings > Azure
-settings > Managed Identity > Go to Identity** or **Settings > Basics**, which
-are not a reason to choose another identity. Do not use the internal
-system-assigned identity or your own user.
+Find the user-assigned managed identity attached to the agent. In the
+[Azure portal](https://portal.azure.com) it is in the agent's resource group,
+named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record
+**Overview > Client ID** (and **Object (principal) ID** where a role
+assignment needs it). Azure CLI returns both from the agent itself:
+
+```powershell
+az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+```
+
+The Client ID goes into the code below; give the Object (principal) ID to the
+access administrator. Do not use the internal system-assigned identity or your
+own user.
 
 Configure the constants at the top of
 [`generate-infrastructure-operations-report.py`](generate-infrastructure-operations-report.py)
@@ -558,7 +560,7 @@ promise that SRE runs or log queries are free.
 
 | Step | Portal surface & field | Value to enter / select | Readback checkpoint |
 |---|---|---|---|
-| `0.1` | **Azure portal > the agent's resource group > Managed Identity `id-…` > Overview** (no **Settings** in today's SRE Agent menu) | Copy **Client ID** for code; record **Object (principal) ID** separately for IAM | Client ID is a GUID distinct from Object (principal) ID and is the attached user-assigned identity, never the user's browser login |
+| `0.1` | **Azure portal > the agent's resource group > the user-assigned managed identity (`id-…` or `<agent-name>-<suffix>`) > Overview** | Copy **Client ID** for code; record **Object (principal) ID** separately for IAM | Client ID is a GUID distinct from Object (principal) ID and is the attached user-assigned identity, never the user's browser login |
 | `0.2` | Private copy of `generate-infrastructure-operations-report.py` top constants | Set `SUBSCRIPTION_ID`, `TENANT_ID`, `MANAGED_IDENTITY_CLIENT_ID`, `LOG_WORKSPACE_IDS` (`0..5` distinct GUIDs), and `ARC_ADMIN_BASELINES` (`[]` unless owner-approved) | All 5 constants are configured in the private deployment copy outside Git; subscription is `Enabled`, tenant matches, and total supported inventory across all 15 resource types is `<= 500` before local filters |
 | `0.3` | **SRE Agent resource > Access control (IAM)** and monitored **Subscription / Log Analytics workspaces > IAM** | Human: **SRE Agent Author + SRE Agent Standard User** (or **Administrator**); UAMI principal: subscription **Reader** + approved workspace/table query read | Active (non-eligible PIM) assignments verified on the exact scopes; no Owner, Contributor, or write connector granted |
 
@@ -695,10 +697,10 @@ inventory or unidentifiable returned metadata prevents even that conclusion.
    `https://management.azure.com/.default` and
    `https://api.loganalytics.io/.default` through its fixed
    `ManagedIdentityCredential`. It does not consume a pasted/injected token.
-   In today's portal (checked on 16 November 2026) turning the switch on
-   inserts four `# Azure Identity Authentication` lines (`DefaultAzureCredential`
+   On 16 November 2026, turning the switch on inserted four
+   `# Azure Identity Authentication` lines (`DefaultAzureCredential`
    and an ARM token) at the top of the code, which this tool doesn't use and
-   which stay after you switch it off again: delete them if that happens.
+   which stayed after switching it off again: delete them if that happens.
    Do not copy Case01's earlier Graph preset or another case's saved
    `authEnabled` metadata. A verified saved Case03 Identity-tab setting is
    **not recorded** in this guide; read back the actual target runtime's
@@ -719,6 +721,33 @@ inventory or unidentifiable returned metadata prevents even that conclusion.
    read back complete code, **all 16 inputs**, types/defaults, timeout and
    actual Identity configuration. A syntax check alone
    does not verify access or file publication.
+
+![Build + configure > Agent Canvas > Create ▾ > Tool › > Python tool](images/newui-menu.png)
+
+*Item 1, today's portal (9 December 2026): **1** Build + configure · **2** Agent
+Canvas · **3** the ▾ arrow next to **Create** (not the button) · **4** Tool › ·
+**5** **Python tool**. [Open full resolution](images/newui-menu.png).*
+
+![Create a Python tool, Code tab with this case's tool](images/newui-code.png)
+
+*Items 2-4: **1** *Tool Name* `infrastructure-operations-report` (the narrow
+field doesn't show the whole name) · **2** *Timeout (seconds)* `900`
+(default 120) · **3** *Description* · **4** editor: `Ctrl+A` and paste the
+whole `.py` (top of the file shown; this read-only capture leaves the
+placeholders unset) · **5** *Create tool*, grey until **Test**.
+[Open full resolution](images/newui-code.png).*
+
+![Test playground with the focused query test, top of the 16 boxes](images/newui-playground.png)
+
+![Test playground, bottom of the 16 boxes](images/newui-playground-b.png)
+
+*Item 6, the focused `query` test typed in and **Test** not clicked: **1**
+*Test playground* tab · **2** **Test** · **3** `operation` = `query` · **4**
+`view` = `metrics` · **5** `hosting` = `arc` · **6** `resource_name` =
+`<ARC_RESOURCE_NAME>` · **7** *Create tool*, grey until **Test**. Second image:
+**2** `period` = `last_2h` (`limit` and `offset` say *Enter int value*); the
+other boxes stay empty, so their defaults apply.
+[Top](images/newui-playground.png) / [bottom](images/newui-playground-b.png) at full resolution.*
 
 | Step | Portal surface & field | Value to enter / select | Readback checkpoint |
 |---|---|---|---|
@@ -1024,6 +1053,18 @@ to verify the header and actual downloads.
    the *Tools & skills* card, **Skills** > search > click the name) and verify
    its actual complete file and one attached tool.
 
+![Create skill: name, description and the SKILL.md below the front matter](images/newui-skill.png)
+
+*Items 2-3, today's portal (9 December 2026): **1** *Name* · **2** *Description*
+(**Edit**, type, **Save**) · **3** the full `SKILL.md` pasted below the front
+matter · **4** *Choose tools*, next. [Open full resolution](images/newui-skill.png).*
+
+![Create skill ready: tool chip and tools: line](images/newui-skill-chip.png)
+
+*Items 4-5, before **Create** (not created in this read-only capture): **1**
+chip of `infrastructure-operations-report` · **2** `tools:` line in the front
+matter · **3** **Create**. [Open full resolution](images/newui-skill-chip.png).*
+
 The operator load script is not a skill asset or a tool. Preserve the skill's
 distinctions between native alerts, local flags, current health, windowed
 measurements and incomplete monitoring.
@@ -1042,6 +1083,9 @@ A saved document alone is not evidence that the specialist selected it.
 1. In **Agent Canvas**, select **Create** (the button opens **Create a custom
    agent**; **Create ▾ > Custom agent** is the same dialog) and set **Custom
    agent name** to **`infra-ops-live`**.
+   - **Description:** optional. It tells the main agent when to hand work to
+     this specialist; you can leave it empty, because this guide calls the
+     specialist with `/agent`.
 2. For **Instructions**, paste the complete **`infra-ops-live`: copy-ready
    instructions** block from
    [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md),
@@ -1050,12 +1094,26 @@ A saved document alone is not evidence that the specialist selected it.
    **Close panel**. In **Choose tools**, search, expand **PythonFunctionTool
    (n)** and tick **only `infrastructure-operations-report`**, then **Close panel**.
 4. Review the two chips, select **Create**, then reopen the saved specialist
-   (**Table view** > in the *Agents* card, **Custom agents** > search > click
-   the name; the panel shows *Tools · 1*, the tool and the skill) and verify
-   instructions plus both explicit selections.
+   (**Agent Canvas > Table view** > in the *Agents* card, **Custom agents** >
+   search > click the name; the panel shows *Tools · 1*, the tool and the skill)
+   and verify instructions plus both explicit selections.
 
-Do not leave **Choose tools** empty: some portal versions then inherit all
-global tools. Do not attach a shell, run-command, stress, write-capable connector
+![Create a custom agent: name, optional description and instructions](images/newui-agent.png)
+
+*Items 1-2, today's portal (9 December 2026): **1** *Custom agent name* · **2**
+*Description*, optional, left empty · **3** pasted *Instructions* · **4**
+*Choose skills*; *Choose tools* is further down the form.
+[Open full resolution](images/newui-agent.png).*
+
+![Create a custom agent ready: one skill chip and one tool chip](images/newui-agent-chips.png)
+
+*Items 3-4, before **Create** (not created in this read-only capture): **1**
+skill chip `infra-ops-live` · **2** tool chip `infrastructure-operations-report`
+· **3** **Create**. [Open full resolution](images/newui-agent-chips.png).*
+
+Do not leave **Choose tools** empty: the form says that the agent then
+inherits the global tools (*By default, this agent inherits N global tools*).
+Do not attach a shell, run-command, stress, write-capable connector
 or default remediation toolbox. Read-only code and narrow tool selection are
 both boundaries; a prompt alone is not a permission control.
 
@@ -1078,7 +1136,9 @@ Copy-ready prompts and scoped JSON examples are in
 
 Open **New chat**, type `/agent`, pick **`infra-ops-live`** and check the chip
 **Agent: infra-ops-live** next to **+** (typing `@` no longer opens a picker),
-then paste:
+then paste the prompt below. Skills are listed as slash commands too, so typing
+`/infra-ops-live` straight away offers the skill of the same name, not the
+specialist: type `/agent` first.
 
 ```text
 Generate the real read-only infrastructure report for the last 24 hours,
@@ -1094,6 +1154,17 @@ Expected call:
 ```json
 {"operation":"report","period":"last_24h","hosting":"all"}
 ```
+
+![New chat: /agent and the specialist name](images/newui-chat-pick.png)
+
+*Today's portal (9 December 2026): **1** `/agent` and the specialist name in the
+message box · **2** pick `infra-ops-live`. [Open full resolution](images/newui-chat-pick.png).*
+
+![New chat: Agent chip and the report prompt](images/newui-chat-ready.png)
+
+*Before sending (not sent in this capture): **1** chip *Agent: infra-ops-live* ·
+**2** the report prompt above · **3** send.
+[Open full resolution](images/newui-chat-ready.png).*
 
 For a separate grounded question, ask:
 
@@ -1295,6 +1366,15 @@ Trigger › > Scheduled tasks**, enter:
 | Agent autonomy level | Autonomous only for an approved unattended restricted read-only task; Review can pause |
 | Message grouping for updates | **New chat thread for each run** (the default is *Use same chat thread*); not a continuation that adds hidden queries |
 
+![Create scheduled task: completed form](images/newui-task.png)
+
+*Today's portal (9 December 2026), filled in without selecting **Create task**:
+**1** *Task name* · **2** *Response subagent* · **3** *Task details* (the block
+below) · **4** *Frequency* = *Custom cron* · **5** *Cron expression (UTC)*
+`0 9 1 * *` · **6** *New chat thread for each run* · **7** **Create task**.
+*Start on*, *Repeat until*, *Model tier*, *Set a run limit* and *Agent autonomy
+level* keep the values you approve. [Open full resolution](images/newui-task.png).*
+
 Copy the **whole Task details** block from the linked file. Its complete
 one-call/file/error contract is reproduced here:
 
@@ -1366,7 +1446,7 @@ Current platform state and missing portions of that month remain qualified.
 
 ![Automation in today's portal: search, tick only this task, Run now](images/newui-automation-list.png)
 
-Today's portal (16 November 2026), captured without clicking **Run now**:
+Today's portal (9 December 2026), captured without clicking **Run now**:
 search by the task name (1), tick only this task (2), then **Run now** (3).
 Other automations are hidden by the search. The lab task shown keeps the
 guide's name; its local-time *Details* and run counts are lab state, not values
@@ -1620,8 +1700,8 @@ after this response.
   present, expose *maximum bin mean* separately, not a raw peak or raw p95.
 - **CPU peaks:** source maximum >=95% is informational evidence, not by itself
   sustained pressure, a root cause or a native alert.
-- **Pressure:** at least three consecutive complete bins: CPU/IOPS/bandwidth
-  >=85%; physical available memory <=10%; used/commit/limit memory >=90%; guest
+- **Pressure:** at least three consecutive complete bins: CPU/IOPS/bandwidth >=85%;
+  physical available memory <=10%; used/commit/limit memory >=90%; guest
   volume free <=15%; service availability <99%; VM availability <1.
 - **Package images:** VM Insights mounts matching only the canonical
   `/snap/<package>/<numeric-revision>` pattern remain fully collected/exported

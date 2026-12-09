@@ -51,7 +51,7 @@ Summarize, in the user's language (English by default), the window evaluated, na
 
 ## Copy-ready chat prompts (Spanish & English)
 
-Open **New chat**, type `/agent`, select `operations-digest-live` (chip **Agent: operations-digest-live**), then paste a prompt without its leading `@operations-digest-live` mention: typing `@` no longer opens a picker.
+Open **New chat**, type `/agent`, select `operations-digest-live` (chip **Agent: operations-digest-live**), then paste a prompt without its leading `@operations-digest-live` mention: typing `@` no longer opens a picker. Skills are listed as slash commands too, so typing `/operations-digest-live` straight away offers the skill of the same name, not the specialist: type `/agent` first.
 
 ### 1. Monthly Executive & Technical Operations Digest (`period="previous_month"`)
 
@@ -112,7 +112,7 @@ English:
 ```
 
 ```json
-{"operation":"query","period":"last_30d","view":"anomalies","category":"extension_failure","limit":25}
+{"operation":"query","period":"last_30d","view":"anomalies","limit":25}
 ```
 
 Spanish:

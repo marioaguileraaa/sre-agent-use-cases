@@ -19,7 +19,7 @@ It asks no questions unless it cannot know where the data lives.
 
 [![Tutorial video: the SRE use-case builder from one sentence to a scheduled use case](docs/video/sre-usecase-builder-tutorial-poster.jpg)](docs/video/sre-usecase-builder-tutorial.mp4)
 
-*Click the image to play the video (MP4, 2:05, no voice-over: it opens on the finished report, every step is captioned on screen, and the camera zooms into each highlighted area so it reads well on a projector). It is also on the [use-case field guide](https://marioaguileraaa.github.io/sre-agent-use-cases/#tutorial).*
+*Click the image to play the video (MP4, 2:06, no voice-over: it opens on the finished report, every step is captioned on screen, and the camera zooms into each highlighted area so it reads well on a projector). It is also on the [use-case field guide](https://marioaguileraaa.github.io/sre-agent-use-cases/#tutorial).*
 
 A real run on a lab Azure SRE Agent (names and identifiers replaced), sped up while the agent works. Steps 5 and 6 were
 recorded again with kit 3.1, after updating the generated tool, to show the new report design and its PDF:
@@ -133,8 +133,13 @@ To change a use case later, edit only `CONFIG` (queries, thresholds, rules, KPIs
 | Option A only | Python 3.9+, `pip install requests`, Azure CLI signed in (`az login`) |
 | Agent managed identity | Nothing extra for the builder itself. For live checks, the generated use cases need read roles on their sources (see [Permissions](#permissions-for-the-generated-use-cases)) |
 
-Find the agent identity in the Azure portal: the agent's resource group → managed identity `id-…` (the SRE Agent
-portal no longer has *Settings*). Its **Overview** page shows the **Client ID** and the **Object (principal) ID**.
+Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource
+group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID**
+(and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
+
+```powershell
+az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+```
 
 ---
 
@@ -153,13 +158,13 @@ The agent URL is the address in your browser when the SRE Agent portal is open, 
 The script:
 
 1. Creates or updates the Python tool `sre-usecase-builder-kit` (timeout 300 s), the skill `sre-usecase-builder`, and the subagent `sre-usecase-builder` with the skill and tool linked.
-2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.1.1` and the 6 recipes.
+2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.1.2` and the 6 recipes.
 
 ```text
 OK  tools/sre-usecase-builder-kit  (202)
 OK  skills/sre-usecase-builder  (202)
 OK  agents/sre-usecase-builder  (202)
-Sandbox smoke test: {'status': 'OK', 'kit_version': '3.1.1', 'recipes': ['vm-heartbeat-gaps', ...]}
+Sandbox smoke test: {'status': 'OK', 'kit_version': '3.1.2', 'recipes': ['vm-heartbeat-gaps', ...]}
 Done. In the agent chat run:  /agent sre-usecase-builder  and describe your use case.
 ```
 
@@ -187,9 +192,13 @@ The dialog has three tabs: **Code**, **Test playground** and **Identity**. On th
 | Field | Value |
 |---|---|
 | Tool Name | `sre-usecase-builder-kit` (36 characters at most) |
-| Description | Copy `TOOL_DESCRIPTION` from [`deploy-to-sre-agent.py`](deploy-to-sre-agent.py) (lines 28–35) |
+| Description | The text below: `TOOL_DESCRIPTION` of [`deploy-to-sre-agent.py`](deploy-to-sre-agent.py) (lines 28–35) without the Python quotes |
 | Timeout (seconds) | `300` (the default is 120) |
 | Code | Paste the whole [`sre-usecase-builder-kit.py`](sre-usecase-builder-kit.py). No edits needed |
+
+```text
+Builds working Azure SRE Agent use cases. operation=catalog returns a compact index of recipes, source types and spec fields (spec_json=<recipe or topic> returns its details); environment discovers what the agent identity can read (subscriptions, Log Analytics workspaces, storage, roles); brand reads a customer website and proposes the report identity (official logo, colours, font) with a sample branded report; probe reads a few live rows for a spec; scaffold generates, lints, self-tests and live-checks the Python tool, whose report is a branded interactive HTML plus a PDF of the same design; get returns the generated Builder blocks, code and guides page by page; lint checks tool code. Every result fits the tool-result size limit.
+```
 
 There is no *Requirements* field and no parameter editor: the parameters come from `def main(...)`.
 
@@ -211,7 +220,7 @@ On the **Identity** tab, leave **Enable Azure Identity OFF**. The kit uses the a
 **1** Test playground tab · **2** **Test** · **3** `operation` = `catalog` (the boxes start empty) ·
 **4** *Create tool*, still grey.
 
-Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.1.1` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
+Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.1.2` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
 
 ![Function test succeeded](docs/images/04b-python-tool-test-result.png)
 
@@ -265,11 +274,13 @@ Check the tool chip and the `tools:` line in the editor, then click **Create**:
 | Field | Value |
 |---|---|
 | Custom agent name | `sre-usecase-builder` |
+| Description | Optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent` (option A fills it with `AGENT_HANDOFF` from the deploy script) |
 | Instructions | The whole [`skills/subagent-instructions.md`](skills/subagent-instructions.md) |
 
-![Agent name and instructions](docs/images/newui-agent.png)
+![Agent name, description and instructions](docs/images/newui-agent.png)
 
-**1** *Custom agent name* · **2** *Instructions* · **3** *Choose skills* · **4** *Choose tools*.
+**1** *Custom agent name* · **2** *Description* (optional, left empty) · **3** *Instructions* · **4** *Choose skills*
+(*Choose tools* is just below it).
 
 **Choose skills** → `sre-usecase-builder`:
 
@@ -300,7 +311,9 @@ After saving, the three objects are listed in **Agent Canvas > Table view**: the
 
 ## Use it: create a new use case from chat
 
-Open a **New chat**, type `/` and pick the **/agent** command, then type and pick **sre-usecase-builder** (typing `@` no longer opens a picker):
+Open a **New chat**, type `/` and pick the **/agent** command, then type and pick **sre-usecase-builder** (typing `@` no longer opens a picker).
+Skills are listed as slash commands too, so typing `/sre-usecase-builder` straight away offers the skill of the same
+name, not the specialist: type `/agent` first.
 
 ![Type / and pick /agent](docs/images/newui-chat-slash.png)
 
@@ -381,7 +394,8 @@ The generated `SETUP.md` and `BUILDER-BLOCKS.md` use these same paths, and send 
 
 A complete example of every generated file is in [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/).
 
-**Run the generated subagent.** In a new chat, type `/agent`, pick the generated subagent (`orphaned-managed-disks` in this example) and ask for the report:
+**Run the generated subagent.** In a new chat, type `/agent`, pick the generated subagent (`orphaned-managed-disks` in this example) and ask for the report.
+The generated skill has the same name, so here too type `/agent` first: `/orphaned-managed-disks` on its own offers the skill, not the specialist.
 
 ![Pick the generated subagent](docs/images/newui-chat-pick-orphaned-managed-disks.png)
 
@@ -427,12 +441,12 @@ writes report code**. Every generated tool embeds the same tested design engine,
 looks exactly like the demo did. The LLM only chooses *what* to show (charts, column titles, brand), in the spec.
 
 **Default design** (no company named), on synthetic `self_test` data:
-[open the HTML](examples/orphaned-managed-disks/selftest-report.html) · [open the PDF](examples/orphaned-managed-disks/selftest-report.pdf)
+[open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/case_0_v3/examples/orphaned-managed-disks/selftest-report.html) · [open the PDF](examples/orphaned-managed-disks/selftest-report.pdf)
 
 ![Generated HTML report, default design (self-test data)](docs/images/27-generated-report-selftest.png)
 
 **Branded design**, the same use case for a fictional company, Contoso (logo, colours and font preset):
-[open the HTML](examples/orphaned-managed-disks/selftest-report-branded.html) · [open the PDF](examples/orphaned-managed-disks/selftest-report-branded.pdf)
+[open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/case_0_v3/examples/orphaned-managed-disks/selftest-report-branded.html) · [open the PDF](examples/orphaned-managed-disks/selftest-report-branded.pdf)
 
 ![Generated HTML report with a customer brand](docs/images/28-generated-report-branded.png)
 
@@ -542,7 +556,7 @@ tools that delete, restart, change configuration or grant permissions.
 
 ## Live evidence
 
-Verified on a lab Azure SRE Agent (identifiers removed):
+Verified on a lab Azure SRE Agent (identifiers removed). These runs used kit 3.1.1; 3.1.2 (9 December 2026) only rewords the generated setup guides: where to find the agent identity, and the optional Description field of the custom agent.
 
 | Step | Result |
 |---|---|

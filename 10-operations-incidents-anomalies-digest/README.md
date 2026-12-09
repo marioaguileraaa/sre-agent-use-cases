@@ -18,7 +18,7 @@ A sample run with simulated data is in [`sample-run/`](sample-run/):
 The tool wrote these four files offline from a synthetic dataset, with no Azure call: the customer is `Contoso` and every resource name and GUID is fictitious (`contoso-arc-srv-01`, `00000000-0000-0000-0000-000000000001`). The report labels this data `SIMULATED`. The report is in English; the agent answers in the user's language (English by default).
 
 > [!NOTE]
-> **Update 16 November 2026 — today's portal.** The portal screenshots of Steps 2 to 7 were recaptured in today's portal: **Build + configure → Agent Canvas**, **Create ▾**, a Python tool dialog with **Code / Test playground / Identity** tabs and no parameter editor, **Custom agents**, `/agent` in chat and **Automation → Create ▾ → Scheduled task**. The Step 5 evidence card comes from an earlier run.
+> **Update 16 November 2026 — today's portal.** The portal screenshots of Steps 2 to 7 were recaptured in today's portal: **Build + configure → Agent Canvas**, **Create ▾**, a Python tool dialog with **Code / Test playground / Identity** tabs and no parameter editor, **Custom agents**, `/agent` in chat and **Automation → Create ▾ → Scheduled task**. The Step 5 evidence card comes from an earlier run. On 9 December 2026 the portal screenshots of Steps 2 to 5 and 7 were captured again: the custom agent form and its details panel now have a **Description** field; the scheduled task form has not changed.
 
 ## How the pieces fit together
 
@@ -48,13 +48,17 @@ flowchart LR
 | `arg_alerts_incidents` | Azure Resource Graph (`alertsmanagementresources`) | Native Azure Monitor alerts (`Sev0`..`Sev4`), `alertState` (`New`, `Acknowledged`, `Closed`), `monitorCondition` (`Fired`, `Resolved`), `signalType`, and target resource. |
 | `arm_service_health` | ARM `Microsoft.ResourceHealth/events?api-version=2022-10-01` | Official Azure Service Health `ServiceIssue` and `PlannedMaintenance` communications overlapping the evaluation window. |
 | `arg_posture_anomalies` & `arg_guest_extensions` | Azure Resource Graph (`resources`) | Cross-estate operational posture across Azure VMs, Azure Arc machines (`Expired`/`Disconnected` agents), failed VM/Arc guest extensions (`provisioningState == "Failed"`, e.g. `MDE.Windows`, `AADLoginForWindows`), stopped/degraded AKS clusters, Container Apps, App Services, Storage accounts, and Key Vaults. |
-| `logs_telemetry_anomalies` | Log Analytics REST (`https://api.loganalytics.io/v1/workspaces/{id}/query`) | KQL aggregation over `InsightsMetrics`, `Perf`, and `Heartbeat` detecting sustained CPU load, statistical spikes above median/MAD, low available memory, low disk free space (excluding `/snap/` loop mounts), and heartbeat silence gaps. |
+| `logs_telemetry_anomalies` | Log Analytics REST (`https://api.loganalytics.io/v1/workspaces/{id}/query`) | KQL aggregation over `InsightsMetrics`, `Perf`, and `Heartbeat` detecting sustained CPU load, statistical spikes above the median, low available memory, low disk free space (excluding `/snap/` loop mounts), and heartbeat silence gaps. |
 | `arm_advisor_recommendations` | ARM `Microsoft.Advisor/recommendations?api-version=2023-01-01` | Cached Azure Advisor recommendations correlated with live incidents and anomalies to synthesize the prioritized **Recommended Actions** matrix across `Immediate <24h`, `Short term 1-7 days`, and `Monthly cycle`. |
 
 ## Prerequisites & Files to Download
 
 1. **Azure SRE Agent** with **SRE Agent Author + SRE Agent Standard User** (or **SRE Agent Administrator**) for the operator.
-2. **User-Assigned Managed Identity (`MANAGED_IDENTITY_CLIENT_ID`)** attached to the SRE Agent with Azure RBAC **Reader** (and **Log Analytics Reader** on the approved workspaces). The agent menu has no **Settings** page today: take the **Client ID** from the Azure portal (the agent's managed identity `id-…` → **Overview**) or with `az identity show --name <IDENTITY_NAME> --resource-group <IDENTITY_RG> --query clientId -o tsv`.
+2. **User-Assigned Managed Identity (`MANAGED_IDENTITY_CLIENT_ID`)** attached to the SRE Agent with Azure RBAC **Reader** (and **Log Analytics Reader** on the approved workspaces). Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
+
+   ```powershell
+   az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+   ```
 3. Download these files using **Raw / Download raw file**:
    - Standalone Python tool: [`generate-operations-digest-report.py`](generate-operations-digest-report.py)
    - Parameter schema: [`tool-parameters.schema.json`](tool-parameters.schema.json)
@@ -126,6 +130,8 @@ In your private deployment copy outside Git, set `SUBSCRIPTION_ID`, `MANAGED_IDE
 
 2. **Specialist:** **Build + configure → Agent Canvas →** **Create** button (it opens **Create a custom agent**; **Create ▾ → Custom agent** opens the same form). Set **Custom agent name** `operations-digest-live`, paste the *Copy-ready instructions* block of [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) into **Instructions**, then **Choose skills** → only `operations-digest-live` and **Choose tools** → only `generate-operations-digest-report` (same panel as the skill: search, expand **PythonFunctionTool**, tick the tool). Never leave **Choose tools** empty, or the specialist inherits the global tools. Do not use *Refine with AI* or *View AI suggestions*. Then **Create**.
 
+   - **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`.
+
    ![Create a custom agent with one skill chip and one tool chip](images/newui-agent-chips.png)
 
    *Create a custom agent (`newui-agent-chips.png`): **(1)** skill chip `operations-digest-live`; **(2)** tool chip `generate-operations-digest-report`; **(3)** **Create**. The form notes that an agent inherits the global skills and tools by default; the selected chips override that.*
@@ -134,11 +140,11 @@ In your private deployment copy outside Git, set `SUBSCRIPTION_ID`, `MANAGED_IDE
 
    ![Saved specialist with its explicit skill and tool allowlists](images/newui-edit-agent-open.png)
 
-   *Saved specialist (`newui-edit-agent-open.png`): **(1)** **Custom agents**, in the **Agents** card; **(2)** search box; **(3)** click the name to open the details panel with the read-only instructions, one tool and one skill; **(4)** the pencil reopens the form to edit it.*
+   *Saved specialist (`newui-edit-agent-open.png`): **(1)** **Custom agents**, in the **Agents** card; **(2)** search box; **(3)** click the name to open the details panel: the **Description** (the lab agent has one; yours can be empty), the read-only instructions, one tool and one skill; **(4)** the pencil reopens the form to edit it.*
 
 ## Step 5 - Run one report in chat and verify four-file delivery
 
-Open **New chat**, type `/agent` followed by the specialist name and pick **operations-digest-live** in the list: the composer shows the chip **Agent: operations-digest-live** (typing `@` no longer opens a picker). Paste the report prompt from [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) without its leading `@operations-digest-live` mention and send it. Verify that all four native files (`HTML`, `snapshot.json`, `incidents.csv`, `actions.csv`) are delivered in the thread and download with HTTP 200.
+Open **New chat**, type `/agent` followed by the specialist name and pick **operations-digest-live** in the list: the composer shows the chip **Agent: operations-digest-live** (typing `@` no longer opens a picker). Skills are listed as slash commands too, so typing `/operations-digest-live` straight away offers the skill of the same name, not the specialist: type `/agent` first. Paste the report prompt from [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) without its leading `@operations-digest-live` mention and send it. Verify that all four native files (`HTML`, `snapshot.json`, `incidents.csv`, `actions.csv`) are delivered in the thread and download with HTTP 200.
 
 ![/agent picker with operations-digest-live](images/newui-chat-pick.png)
 
@@ -146,7 +152,7 @@ Open **New chat**, type `/agent` followed by the specialist name and pick **oper
 
 ![Agent chip and the report prompt in the composer](images/newui-chat-ready.png)
 
-*Composer (`newui-chat-ready.png`): **(1)** chip **Agent: operations-digest-live**; **(2)** the report prompt (the Spanish monthly prompt of the prompts file); **(3)** send (not clicked in the capture).*
+*Composer (`newui-chat-ready.png`): **(1)** chip **Agent: operations-digest-live**; **(2)** the report prompt (the English monthly prompt of the prompts file); **(3)** send (not clicked in the capture).*
 
 ![Live chat delivering all four operations digest files](images/03-live-chat-four-downloads.png)
 
@@ -206,24 +212,24 @@ Select `/agent operations-digest-live` in **New chat** and use any of these prom
   @operations-digest-live Generate the complete 30-day monthly operations digest report (operation="report", period="last_30d") consolidating incidents (Azure Monitor Alerts and Service Health), statistical and posture anomalies, and the prioritized recommended actions matrix. Deliver all 4 downloadable files (HTML, full JSON, incidents/anomalies CSV, and recommended actions CSV).
   ```
 
-### 2. Fired Alerts & Service Health Incidents Breakdown / Desglose de Incidencias y Alertas Disparadas (Sev0–Sev3)
+### 2. Fired Alerts & Service Health Incidents Breakdown / Desglose de Incidencias y Alertas Disparadas (Sev0–Sev4)
 - **Castellano:**
   ```text
-  @operations-digest-live Consulta todas las incidencias registradas en los ultimos 30 dias (operation="query", view="incidents", period="last_30d") y agrupa las alertas de Azure Monitor por severidad (Sev0 a Sev3), estado (New/Acknowledged/Closed) y recurso afectado, diferenciandolas de los eventos de Azure Service Health.
+  @operations-digest-live Consulta todas las incidencias registradas en los ultimos 30 dias (operation="query", view="incidents", period="last_30d") y agrupa las alertas de Azure Monitor por severidad (Sev0 a Sev4), estado (New/Acknowledged/Closed) y recurso afectado, diferenciandolas de los eventos de Azure Service Health.
   ```
 - **English:**
   ```text
-  @operations-digest-live Query all incidents recorded over the last 30 days (operation="query", view="incidents", period="last_30d") and group the Azure Monitor alerts by severity (Sev0 to Sev3), monitor condition/state, and affected resource, distinguishing them from Azure Service Health communications.
+  @operations-digest-live Query all incidents recorded over the last 30 days (operation="query", view="incidents", period="last_30d") and group the Azure Monitor alerts by severity (Sev0 to Sev4), monitor condition/state, and affected resource, distinguishing them from Azure Service Health communications.
   ```
 
 ### 3. Statistical Telemetry Anomalies (CPU, Memory, Disk & Heartbeat Gaps) / Anomalias Estadisticas de Telemetria en Log Analytics
 - **Castellano:**
   ```text
-  @operations-digest-live Consulta las anomalias detectadas (operation="query", view="anomalies", period="last_30d") y explicame que anomalias provienen de telemetria KQL en Log Analytics (picos z-score de CPU, presion de memoria <10% libre, disco <15% libre o caidas de Heartbeat) frente a anomalias de postura en agentes/extensiones.
+  @operations-digest-live Consulta las anomalias detectadas (operation="query", view="anomalies", period="last_30d") y explicame que anomalias provienen de telemetria KQL en Log Analytics (picos de CPU sobre la mediana, memoria disponible <=512 MB, disco con <=15% libre o silencios de Heartbeat) frente a anomalias de postura en agentes/extensiones.
   ```
 - **English:**
   ```text
-  @operations-digest-live Query the detected anomalies (operation="query", view="anomalies", period="last_30d") and explain which anomalies come from KQL telemetry in Log Analytics (CPU z-score spikes, memory <10% available, disk <15% free, or Heartbeat gaps) versus agent/extension posture anomalies.
+  @operations-digest-live Query the detected anomalies (operation="query", view="anomalies", period="last_30d") and explain which anomalies come from KQL telemetry in Log Analytics (CPU spikes above the median, available memory <=512 MB, disk <=15% free, or Heartbeat silence gaps) versus agent/extension posture anomalies.
   ```
 
 ### 4. Prioritized Recommended Actions Matrix (`<24h` vs `1–7d` vs `Monthly Cycle`) / Matriz Priorizada de Acciones Recomendadas

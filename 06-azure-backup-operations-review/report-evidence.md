@@ -13,10 +13,9 @@ before comparing with these saved-detail references. The **14 October PNGs**
 (`step*.png`) are historical lab evidence; their counts, dates, private values
 and object names do not prove acceptance in another environment. The five
 `newui-*` setup pictures embedded below are read-only captures of **today's
-portal (16 November 2026)** showing the same saved lab objects; each section
+portal (9 December 2026)** showing the same saved lab objects; each section
 links the October capture it replaces and keeps its original description. The generic package and
-masked captures are already published in the private repository; approved
-access or an approved offline guide copy is needed to read them.
+masked captures are published in this repository.
 
 The normal report's requested job-start interval was
 **2026-09-30T19:55:26Z to 2026-10-14T19:55:26Z**, start-inclusive and
@@ -90,7 +89,7 @@ in [README step 1](README.md#1-confirm-scope-identity-and-operator-boundaries).
 
 ![Saved Python tool readback in today's portal: code and the one period string parameter](images/newui-tool-readback.png)
 
-**Today's portal (16 November 2026)**, same saved lab tool, nothing edited:
+**Today's portal (9 December 2026)**, same saved lab tool, nothing edited:
 **1** *Python tools* in the *Tools & skills* card of **Agent Canvas > Table
 view** · **2** search by the exact name · **3** click the name · **4** the saved
 **Python Code** · **5** **Query parameters**: one `period` row, type **string**.
@@ -129,7 +128,8 @@ profile. **3** showed the single bound report tool and **4** the default
 
 **Today's portal**, same saved responder: **1** *Custom agents* in the *Agents*
 card · **2** filter · **3** click the name · **4** **Tools · 1** · **5** its only
-tool · **6** the selected runtime skill. In the
+tool · **6** the selected runtime skill (the panel also shows the agent's
+**Description**, a field that is new in the portal since November 2026). In the
 [October capture](images/step4-02-restricted-agent-profile.png),
 **1** filtered the Sub Agents list (today **Custom agents**) to the owned responder. **2** is the saved
 detail's **Tools · 1** count, **3** is its only listed tool and **4** is the
@@ -297,7 +297,7 @@ tasks may change the total shown in the platform's global counters.
 
 ![Automation in today's portal: exact-name search, only this task ticked, Run now not clicked](images/newui-automation-list.png)
 
-**Today's portal (16 November 2026):** **1** the exact-name search · **2** only
+**Today's portal (9 December 2026):** **1** the exact-name search · **2** only
 this task ticked · **3** **Run now** (not clicked). The list shows one matching
 automation with its On status, last run and completed runs as of today; these
 are lab values, not a receipt for a customer task or for a downloaded report.
@@ -409,10 +409,12 @@ load-time side effect; the accepted normal run used the corrected source, empty
 runtime-test stdout and one result/file generation. The screenshots above
 belong only to that accepted run.
 
-The generic runtime is frozen at commit
-`e71abb50e0a24bf5247e0c3744006d7e4a7f934e`, canonical LF source SHA-256
-`278df518562b2201eccf95f1c9419a51401599524b71a375ffaa19b4f53481c4`.
-This documentation/capture work changed no runtime code or UI.
+The accepted October runs used the runtime first published in this repository
+in commit `74d2a77` (canonical LF source SHA-256
+`278df518562b2201eccf95f1c9419a51401599524b71a375ffaa19b4f53481c4`).
+The file has changed since then (sidecar token support, the report redesign
+and English placeholders, November 2026), so today's copy has a different
+hash. The documentation/capture work itself changed no runtime code or UI.
 
 The actual saved tool/skill/responder, normal execution/delivery, active
 monthly configuration and one manual task execution/delivery are now
@@ -422,7 +424,7 @@ outside Git. Read-only capture permitted no cloud write method, role change,
 report test or reexecution. The runtime source and report UI stayed frozen.
 
 **Published lab baseline, separate customer gates:** the generic package and
-these masked captures were published in the private repository. A new customer
+these masked captures were published in this repository. A new customer
 still needs approved scope/access, saved-object readback and actual normal/
 task file-delivery acceptance; this guide performs none of those actions.
 The next recorded calendar occurrence was in the future at acceptance; it is

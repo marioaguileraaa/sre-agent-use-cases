@@ -145,7 +145,7 @@ parameter for a different horizon or tenant. Missing/unparseable expiry is
 
 ## Prerequisites
 
-- An **Azure SRE Agent** already deployed, with its **user-assigned managed identity** (created with the agent, name starts with `id-`).
+- An **Azure SRE Agent** already deployed, with its **user-assigned managed identity** (created with the agent, named `id-…` or after the agent, `<agent-name>-<suffix>`).
 - Your **user account** has **SRE Agent Author + SRE Agent Standard User** on the **SRE Agent resource > Access control (IAM)** for customization, chat, knowledge and scheduled tasks. **SRE Agent Administrator** is the full-management alternative. See [User roles and permissions](https://learn.microsoft.com/azure/sre-agent/user-roles).
 - An account with the **Privileged Role Administrator** **Microsoft Entra** role, only once, for the [Microsoft Graph app-role grant](https://learn.microsoft.com/graph/api/serviceprincipal-post-approleassignments) in Step 1. This is separate from the SRE Agent user roles.
 - PowerShell 7+ (or Windows PowerShell 5.1) able to install the `Microsoft.Graph` module.
@@ -153,10 +153,10 @@ parameter for a different horizon or tenant. Missing/unparseable expiry is
 
 ### Before the workshop: files, scope and three permission layers
 
-Confirm private repository **read access** before the meeting, or obtain an
-approved offline copy of the complete case. Use the direct file links below
-and **Raw / Download raw file**; verify the saved `.py`/`.ps1` is source, not a
-GitHub sign-in page. Keep the configured deployment copies and generated
+Download the files before the meeting, or obtain an approved offline copy of
+the complete case. Use the direct file links below and **Raw / Download raw
+file**; verify the saved `.py`/`.ps1` is the source file, not a saved HTML
+page. Keep the configured deployment copies and generated
 reports outside Git. The synthetic sample is a visual reference, not customer
 evidence.
 
@@ -184,11 +184,11 @@ tenant containing the intended UAMI service principal.
 
 **Build + configure** (labelled **Builder** in earlier portal versions) is a
 portal navigation menu, not a named role. The menu paths and the portal
-screenshots of the setup steps (`images/newui-*.png`) were checked and captured
-against the portal on 16 November 2026, without saving anything. Screenshots of
-real run results (Test result, chat answer, task run history) and the
-**Settings** image in Step 0 come from earlier runs; their labels can differ
-from today's portal. Author alone cannot chat or create scheduled tasks; Standard User alone
+screenshots of the setup steps (`images/newui-*.png`, captured on 16 November or
+9 December 2026) were checked against the portal on 9 December 2026, without
+saving anything. Screenshots of real run results (Test result, chat answer, task
+run history) and the historical **Settings** image in Step 0 come from earlier
+runs; their labels can differ from today's portal. Author alone cannot chat or create scheduled tasks; Standard User alone
 cannot create custom agents. Azure Owner/Contributor are not substitutes for
 these SRE Agent data-action roles, even when the portal shows an enabled button.
 
@@ -198,7 +198,7 @@ these SRE Agent data-action roles, even when the portal shows an enabled button.
 
 Keep the file names: the guide refers to them. Open a file link below and use
 **Download raw file** in GitHub's file view to save a local copy for editing or
-pasting. Access to this private repository is still required.
+pasting.
 
 | File | What it is | Used in |
 |---|---|---|
@@ -219,36 +219,18 @@ pasting. Access to this private repository is still required.
 
 The Python tool and the permission script use the **user-assigned managed identity (UAMI)** of the Azure SRE Agent. Every agent has its own, so the Client ID is different in every environment. A Client ID is **not** a secret.
 
-Use **Option B** (recommended) or **Option C**. The agent menu in today's SRE Agent portal no longer has **Settings** (checked on 16 November 2026), so Option A only applies to earlier portal versions.
+Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
 
-### Option A – From the SRE Agent portal (earlier portal versions)
+```powershell
+az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+```
 
-Historical note, kept for portal versions whose agent menu still shows **Settings**:
-
-1. In the [SRE Agent portal](https://sre.azure.com), open the approved agent and select **Settings > Azure settings**.
-2. Under **Managed Identity**, select **Go to Identity** to open the user-assigned identity in the Azure portal. Older layouts use **Settings** (1) > **Basics** (2) > **Managed identity** (3), as in the screenshot below (earlier portal version).
-
-   ![Settings > Basics > Managed identity (earlier portal version)](images/step0-01-agent-settings-managed-identity.png)
-
-3. On the identity **Overview** page, copy the **Client ID**, as in step 3 of Option B.
-
-### Option B – From the Azure portal (recommended)
-
-1. Open the resource group of the agent.
-2. Open the **Managed Identity** resource whose name starts with `id-`.
-3. On **Overview**, copy the **Client ID**.
-
-   ![Managed identity overview – Client ID](images/step0-02-portal-identity-client-id.png)
+![Managed identity overview – Client ID](images/step0-02-portal-identity-client-id.png)
 
 > [!TIP]
-> [Full-resolution Client ID image](images/step0-02-portal-identity-client-id.png) · [Historical discovery image](images/step0-01-agent-settings-managed-identity.png).
+> [Full-resolution Client ID image](images/step0-02-portal-identity-client-id.png).
+> If your agent menu shows **Settings**, Learn documents the same identity under **Settings > General > Azure settings** (**Managed identity**, **Go to Identity**); earlier portal versions used **Settings > Basics > Managed identity** ([historical image](images/step0-01-agent-settings-managed-identity.png)).
 > If you find more than one identity, confirm the **user-assigned** identity actually attached to this SRE Agent; do not substitute its internal system-assigned identity.
-
-### Option C – With Azure CLI
-
-```bash
-az identity show --name <IDENTITY_NAME> --resource-group <RESOURCE_GROUP> --query clientId -o tsv
-```
 
 > [!WARNING]
 > **Client ID, not Object ID.** Copy the **Client ID**, *not* the **Object (principal) ID**. Both are GUIDs. With the Object ID, the script can't find the identity and the tool can't get the Microsoft Graph token.
@@ -329,7 +311,7 @@ Once sign-in succeeds, disconnect is attempted even if a later step fails.
 ### 1.2 Validate
 
 - The script prints **`Application.Read.All granted to the managed identity.`** or **`Application.Read.All is already assigned.`**
-- Optional check in the Azure portal: **Microsoft Entra ID > Enterprise applications** > set the *Application type* filter to **Managed Identities** > open your `id-…` identity > **Security > Permissions** (1). You should see **Microsoft Graph – Application.Read.All – Application – Admin consent** (2).
+- Optional check in the Azure portal: **Microsoft Entra ID > Enterprise applications** > set the *Application type* filter to **Managed Identities** > open the agent's identity (`id-…` or `<agent-name>-<suffix>`) > **Security > Permissions** (1). You should see **Microsoft Graph – Application.Read.All – Application – Admin consent** (2).
 
   ![Enterprise application > Permissions – Application.Read.All](images/step1-01-graph-permission-validation.png)
 
@@ -344,7 +326,7 @@ Once sign-in succeeds, disconnect is attempted even if a later step fails.
 
 ### 2.1 Open the Python tool dialog
 
-In the SRE Agent portal select **Build + configure** (1) > **Agent Canvas** (2, its first option) > the **Create ▾** drop-down arrow (3) > **Tool ›** (4) > **Python tool** (5). Use the arrow: the **Create** button itself opens the custom agent dialog.
+In the [SRE Agent portal](https://sre.azure.com) select **Build + configure** (1) > **Agent Canvas** (2, its first option) > the **Create ▾** drop-down arrow (3) > **Tool ›** (4) > **Python tool** (5). Use the arrow: the **Create** button itself opens the custom agent dialog.
 
 ![Build + configure > Agent Canvas > Create ▾ > Tool > Python tool](images/newui-menu.png)
 
@@ -527,7 +509,8 @@ Create the subagent **after** the tool has been tested successfully.
 ### 4.2 Name and instructions
 
 1. **Custom agent name:** `credential-monitor-full`
-2. **Instructions:** paste the text of the *Subagent instructions* section of [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md):
+2. **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`.
+3. **Instructions:** paste the text of the *Subagent instructions* section of [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md):
 
    ```text
    You are the specialized executor of monthly Microsoft Entra credential
@@ -538,13 +521,13 @@ Create the subagent **after** the tool has been tested successfully.
    or run any remediation.
    ```
 
-![Create a custom agent – name and instructions](images/newui-agent.png)
+![Create a custom agent – name, description and instructions](images/newui-agent.png)
 
-**1** *Custom agent name* · **2** *Instructions* (pasted) · **3** *Choose skills* · **4** *Choose tools*. Don't use *Refine with AI* or *View AI suggestions*.
+**1** *Custom agent name* · **2** *Description* (optional, left empty) · **3** *Instructions* (pasted) · **4** *Choose skills*. *Choose tools* is further down the form. Don't use *Refine with AI* or *View AI suggestions*.
 
 ### 4.3 Skills
 
-Select **Choose skills** (3 in the previous image), filter by `entra-full-credential-inventory` (1), tick only **entra-full-credential-inventory** (2) and select **Close panel** (3).
+Select **Choose skills** (4 in the previous image), filter by `entra-full-credential-inventory` (1), tick only **entra-full-credential-inventory** (2) and select **Close panel** (3).
 
 ![Create a custom agent – Choose skills](images/newui-agent-skills.png)
 
@@ -552,7 +535,7 @@ Select **Choose skills** (3 in the previous image), filter by `entra-full-creden
 
 ### 4.4 Tools
 
-Select **Choose tools** (4 in the 4.2 image), search for `generate-entra-credential-expiration` (1), expand **PythonFunctionTool (n)** (2), tick only **generate-entra-credential-expiration** (3) and select **Close panel** (4).
+Scroll down to **Tools** and select **Choose tools**, search for `generate-entra-credential-expiration` (1), expand **PythonFunctionTool (n)** (2), tick only **generate-entra-credential-expiration** (3) and select **Close panel** (4).
 
 ![Create a custom agent – Choose tools](images/newui-agent-tools.png)
 
@@ -699,7 +682,7 @@ Below the summary, **Risk posture and next steps** lists each status, most urgen
 
 The report ends with coverage and method notes (scope, exclusions, thresholds, what is not collected). **Print / PDF** prints the same report on A4, without the filters.
 
-> The screenshots above use **synthetic** data (Contoso/Fabrikam names). Download [`sample-report/entra-credential-expiration-audit-SAMPLE.html`](sample-report/entra-credential-expiration-audit-SAMPLE.html) and open it in your browser to try the filters and the CSV export.
+> The screenshots above use **synthetic** data (Contoso/Fabrikam names). Download [`sample-report/entra-credential-expiration-audit-SAMPLE.html`](sample-report/entra-credential-expiration-audit-SAMPLE.html) and open it in your browser, or [open it on GitHub Pages](https://marioaguileraaa.github.io/sre-agent-use-cases/01-entra-credential-expiration-audit/sample-report/entra-credential-expiration-audit-SAMPLE.html), to try the filters and the CSV export.
 
 [Full-resolution overview](images/report-01-overview.png) ·
 [Inventory / CSV controls](images/report-02-inventory-filters.png).
@@ -769,7 +752,7 @@ Select **Automation** (1) > **Create ▾** (2) > **Scheduled task** (3).
 
 ![Automation > Create ▾ > Scheduled task](images/newui-task-menu.png)
 
-**1** *Automation* (left menu) · **2** **Create ▾** · **3** *Scheduled task* (the other option is *HTTP trigger*).
+**1** *Automation* (left menu) · **2** **Create ▾** · **3** *Scheduled task* (the other options are *HTTP trigger* and *Connector trigger*).
 
 ### 6.2 Fill in the task
 
@@ -920,6 +903,8 @@ Review the current documentation for your tenant before making privilege changes
 ## Copy-Ready Bilingual Q&A Prompt Pack (Castellano & English)
 
 Select `/agent credential-monitor-full` in **New chat** (typing `@` no longer opens a picker) and use any of these prompts in **Spanish (Castellano)** or **English**:
+
+Run prompt 1 first. Prompts 2, 3, 4 and 6 ask about individual credentials. The tool takes no parameters and returns only coverage and counts by status, so ask them **in the same chat**: the agent answers from the HTML report of that run. If an answer is incomplete, use the status filters and CSV export of the downloaded report (see *Grounded follow-up questions in chat* above).
 
 ### 1. Full Report & Executive Summary / Informe Completo y Resumen Ejecutivo
 - **Castellano:**

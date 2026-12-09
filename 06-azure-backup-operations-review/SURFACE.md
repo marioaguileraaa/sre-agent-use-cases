@@ -33,7 +33,7 @@ Synthetic preview captures remain offline checks only. Report views re-rendered
 from the actual normal run's pseudonymized JSON, plus privacy-masked saved SRE
 setup, normal delivery and manual monthly-task captures, document separate dated
 executions. Unknown history is still explicit.
-The generic package and masked captures are published privately, not deployed
+The generic package and masked captures are published in this repository, not deployed
 or accepted in a new customer's environment. Recorded private preflight replay stays
 historical source-shaped checking, never a fresh live run. The final UI capture
 phase was expressly read-only and did not change this report or rerun a tool.

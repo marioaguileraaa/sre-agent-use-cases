@@ -161,7 +161,7 @@ flowchart LR
 | [`deploy/deploy-sre-agent-components.py`](deploy/deploy-sre-agent-components.py) | Option B: creates the tool, skill, subagent and daily task with one command |
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
-| [`tests/`](tests/) | 70 offline unit tests: `python -m unittest discover -s tests` |
+| [`tests/`](tests/) | 71 offline unit tests: `python -m unittest discover -s tests` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run |
 | [`images/`](images/) | Screenshots used in this guide |
 
@@ -169,7 +169,7 @@ flowchart LR
 
 | Task | Role needed | Where |
 |---|---|---|
-| Create the tool, skill, subagent and task | **SRE Agent Administrator** | On the SRE Agent resource. Azure Owner/Contributor do **not** replace it |
+| Create the tool, skill, subagent and task | **SRE Agent Administrator**, or **SRE Agent Author** + **SRE Agent Standard User** ([user roles](https://learn.microsoft.com/azure/sre-agent/user-roles)) | On the SRE Agent resource. Azure Owner/Contributor do **not** replace them |
 | Assign **Reader** to the agent identity | Owner, User Access Administrator or Role Based Access Control Administrator | On each subscription to watch, or on a Management Group |
 
 | Permission the agent identity receives | Why |
@@ -190,11 +190,15 @@ The report is in English. The agent answers in the user's language (English by d
 
 ## Step 1 - Get the SRE Agent identity
 
-You need the **Client ID** (for the tool) and the **Object (principal) ID** (for the role assignment) of the managed identity the SRE Agent uses. In the Azure portal: SRE Agent resource → **Identity** → the user-assigned identity → **Overview**. Or with Azure CLI:
+You need two values of the managed identity the SRE Agent uses: the **Client ID** (for the tool code, step 3) and the **Object (principal) ID** (for the role assignment, step 2).
 
-```bash
-az identity show -g <identity-resource-group> -n <identity-name> --query "{clientId:clientId, principalId:principalId}" -o table
+Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
+
+```powershell
+az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
 ```
+
+The output lists the identity with its `clientId` and `principalId`.
 
 ## Step 2 - Grant Reader
 
@@ -253,7 +257,7 @@ There are two equivalent options. Use **Option A** the first time, to understand
 
 ### Option A - From the portal (recommended the first time)
 
-The screenshots show today's portal (16 November 2026) with the files of this folder; nothing was saved, tested or sent while taking them. Red numbered boxes show where to click.
+The screenshots show the portal on 9 December 2026 with the files of this folder (the CONFIGURE-lines view of ③ was captured on 16 November 2026; that dialog has not changed); nothing was saved, tested or sent while taking them. Red numbered boxes show where to click.
 
 #### 4.1 Python tool
 
@@ -344,15 +348,17 @@ Read-only daily digest of relevant Azure control-plane changes (Change Analysis 
 
 **1** **Create** button (opens the form directly) · **2** the ▾ arrow · **3** *Custom agent* (same form).
 
-**⑫** Set **Custom agent name** to `change-digest-reviewer` and paste [`subagent-instructions.txt`](subagent-instructions.txt) in **Instructions**. Do not use *Refine with AI* or *View AI suggestions*. Today's form has no *Handoff description* field; the deploy script of Option B still sets this one through the API:
+**⑫** Set **Custom agent name** to `change-digest-reviewer` and paste [`subagent-instructions.txt`](subagent-instructions.txt) in **Instructions**. Do not use *Refine with AI* or *View AI suggestions*.
+
+- **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`. If you fill it in, use the handoff description that the deploy script of Option B sets through the API:
 
 ```text
 Read-only reviewer of relevant Azure changes (Change Analysis in Azure Resource Graph): daily digest, deletes, exposure and security changes, new role assignments, locks and diagnostic settings, who changed what and unusual activity.
 ```
 
-![Create a custom agent: name and instructions](images/newui-agent.png)
+![Create a custom agent: name, description and instructions](images/newui-agent.png)
 
-**1** *Custom agent name* · **2** *Instructions* · **3** *Choose skills* · **4** *Choose tools*.
+**1** *Custom agent name* · **2** *Description*, optional, left empty · **3** *Instructions* · **4** *Choose skills* (*Choose tools* is just below it).
 
 **⑬** In **Choose skills**, filter `azure-change-digest`, tick only that skill (it appears under the *User* group) and select **Close panel**.
 
@@ -376,7 +382,7 @@ After saving, the three objects are listed in **Agent Canvas → Table view**: t
 
 ### Option B - By script (2 minutes)
 
-This option needs `az login` with a user that has **SRE Agent Administrator** on the agent. The script reads the files of this folder and writes your Client ID and subscriptions into the code, so step 3 is not needed. It creates or updates the components idempotently.
+This option needs `az login` with a user that has **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. The script reads the files of this folder and writes your Client ID and subscriptions into the code, so step 3 is not needed. It creates or updates the components idempotently.
 
 ```bash
 # 1) Dry run: validates the configuration without touching anything
@@ -404,7 +410,7 @@ The output shows `1/4 Python tool`, `2/4 Skill`, `3/4 Subagent` and `4/4 Schedul
 
 ## Step 5 - First run in the chat
 
-**⑯** Open **New chat**, type `/agent` and pick **change-digest-reviewer** (typing `@` no longer opens a picker). The chip **Agent: change-digest-reviewer** appears next to **+**. Then send:
+**⑯** Open **New chat**, type `/agent` and pick **change-digest-reviewer** (typing `@` no longer opens a picker). The chip **Agent: change-digest-reviewer** appears next to **+** (long names are cut short, as in the screenshot). Then send:
 
 ```text
 Run the daily relevant Azure changes digest for the last 24 hours and give me the report.
@@ -508,7 +514,7 @@ CSV cells are protected against formula injection.
 
 ## Step 7 - Schedule the daily digest
 
-**⑱** Open **Automation** (left menu) → **Create ▾** → **Scheduled task** (the other option is *HTTP trigger*).
+**⑱** Open **Automation** (left menu) → **Create ▾** → **Scheduled task** (the other options are *HTTP trigger* and *Connector trigger*).
 
 ![Automation → Create ▾ → Scheduled task](images/newui-task-menu.png)
 
@@ -591,7 +597,7 @@ Azure records Azure Arc agent inventory updates under the user who onboarded the
 | Actor shows only an app ID | Application names need Microsoft Graph | Optional: set `ENABLE_GRAPH_NAMES = True` and grant `Application.Read.All` |
 | A change you made is missing | Azure Policy (*modify* or *deny*) rewrote or blocked the request, so the property never changed; or the change is data-plane | Expected: Change Analysis only records real control-plane changes |
 | Activity Log events missing | `ENABLE_ACTIVITY_LOG_GAPS = False`, or the identity has no Reader on that subscription | Enable it; Reader is enough |
-| HTTP 401/403 in the deploy script | Your user lacks **SRE Agent Administrator** | Assign that role on the agent; Azure Owner does not replace it |
+| HTTP 401/403 in the deploy script | Your user lacks the SRE Agent roles | Assign **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent; Azure Owner does not replace them |
 | The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill and that tool |
 
 ## Security and limits
@@ -610,7 +616,7 @@ Azure records Azure Arc agent inventory updates under the user who onboarded the
   - anything outside the configured scope.
 - **Latency.** Changes appear in Azure Resource Graph a few minutes after they happen.
 - **Data handling.** The files contain user principal names, resource names and IDs. Treat them as internal confidential data.
-- **Screenshots** in this guide come from a Microsoft lab tenant; users, subscriptions and identifiers are pseudonymized or redacted. The portal screenshots of steps 4, 5 and 7 were refreshed on 16 November 2026 without saving anything; the chat answers come from an earlier run.
+- **Screenshots** in this guide come from a Microsoft lab tenant; users, subscriptions and identifiers are pseudonymized or redacted. The portal screenshots of steps 4, 5 and 7 show the portal on 9 December 2026 (the CONFIGURE-lines view on 16 November 2026) and were taken without saving anything; the chat answers come from an earlier run.
 
 ## Copy-ready prompts
 

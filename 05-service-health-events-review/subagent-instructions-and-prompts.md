@@ -35,6 +35,9 @@ generic Python, HTTP tooling, write connectors, deployment or another agent.
    tabs *Form / YAML*; **Create ▾ > Custom agent** is the same dialog; older
    label **+ Create subagent**), set **Custom agent name** `service-health-live`.
    Paste the **complete instructions block below**, without its Markdown fence.
+   - **Description:** optional. It tells the main agent when to hand work to
+     this specialist; you can leave it empty, because this guide calls the
+     specialist with `/agent`.
 4. Explicitly select only the named tool in **Choose tools** and only the named
    skill in **Choose skills** (filter, tick, **Close panel**).
    Empty tools inherit global tools; empty allowed skills can allow all skills.
@@ -93,8 +96,11 @@ Do not claim a health score, SLA, root cause, savings, newness or support case.
 
 ## Report and grounded question prompts
 
-Select **`service-health-live`** with the chat's agent picker or `/agent`
-selection **before** pasting a prompt. No CLI, token or identity belongs in
+Select **`service-health-live`** with `/agent` **before** pasting a prompt:
+type `/agent`, then the name, and pick it (the chip **Agent:
+service-health-live** appears). Skills are listed as slash commands too, so
+typing `/service-health-live` straight away offers the skill of the same name,
+not the specialist: type `/agent` first. No CLI, token or identity belongs in
 chat. The JSON blocks below show expected tool arguments to inspect in the
 thread; they are not commands that execute by themselves.
 

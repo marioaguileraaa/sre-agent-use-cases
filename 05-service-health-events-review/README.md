@@ -3,7 +3,7 @@
 **Implementation state: LIVE_VALIDATED in the approved lab on 2026-10-14 UTC.**
 The normal default-window run and one manual execution of the monthly task
 each produced four verified native downloads. The generic package and masked
-lab captures are published in this **private repository**. Those dated receipts
+lab captures are published in this **repository**. Those dated receipts
 are reference evidence, not a deployment into your subscription or proof of
 complete historical coverage. Follow the customer setup below in your own
 approved SRE Agent.
@@ -19,7 +19,7 @@ is claimed.
 
 | Bring or confirm privately | Ready when |
 |---|---|
-| Access to this guide and its files | Attendees have approved read access to the private repository, or an approved offline copy/screen-shared guide. Do not change repository visibility or share another person's GitHub credentials. |
+| Access to this guide and its files | Attendees open this repository, or use an approved offline copy or a screen-shared guide. |
 | Existing SRE Agent and human setup access | You can open the intended agent; the setup user has the SRE roles in step 1. No new agent, paid resource or GitHub connector is required to paste the standalone tool. |
 | Approved source scope | Record the **monitored** tenant/subscription, existing SRE UAMI Client ID and separate Object/Principal ID privately. The monitored subscription is not automatically the subscription hosting the SRE Agent. |
 | Source-read access and an access administrator | Existing assignments cover the two ARM reads below, or the customer's authorized administrator has approved the required scoped access. No Graph/Global Administrator step from another case applies. |
@@ -34,7 +34,9 @@ is claimed.
 [6. Monthly task](#6-configure-and-verify-the-monthly-task) |
 [Troubleshooting](#troubleshooting-and-boundaries).
 
-The setup pictures are captures of **today's portal (16 November 2026)**,
+The setup pictures are captures of **the portal on 16 November and
+9 December 2026** (the Python tool menu, the custom agent form, the scheduled
+task form and the readbacks were taken again on 9 December),
 taken read-only on the lab agent: the creation forms show this guide's names,
 values and files typed or pasted but nothing saved, tested, sent or run, and
 the readback panels show the **actual saved lab objects** under this guide's
@@ -216,16 +218,19 @@ separate and are not required by this case.
 
 Collect the values without putting them in chat or generic Git:
 
-1. In the [Azure portal](https://portal.azure.com), open the customer agent's
-   resource group and its **Managed Identity** resource whose name starts with
-   `id-` (the user-assigned identity attached to the agent). Today's SRE Agent
-   portal has no **Settings** entry in the agent menu (checked on 16 November
-   2026); older versions of this guide used **Settings > Azure settings >
-   Managed Identity > Go to Identity**. With Azure CLI:
-   `az identity show --name <IDENTITY_NAME> --resource-group <RESOURCE_GROUP> --query clientId -o tsv`.
-   On the user-assigned identity's **Overview**, copy **Client ID** for
-   `MANAGED_IDENTITY_CLIENT_ID` and **Object (principal) ID** for the
-   administrator's IAM checks. These two GUIDs are not interchangeable.
+1. Find the user-assigned managed identity attached to the agent. In the
+   [Azure portal](https://portal.azure.com) it is in the agent's resource
+   group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it
+   and record **Overview > Client ID** (and **Object (principal) ID** where a
+   role assignment needs it). Azure CLI returns both from the agent itself:
+
+   ```powershell
+   az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+   ```
+
+   Use the **Client ID** for `MANAGED_IDENTITY_CLIENT_ID` and the **Object
+   (principal) ID** for the administrator's IAM checks. These two GUIDs are
+   not interchangeable.
 2. Confirm this is the UAMI associated with and available to the intended
    SRE runtime, not an arbitrary identity that merely exists in the directory.
    Do not substitute the agent's internal system-assigned identity. If the
@@ -435,7 +440,8 @@ overwrite an unrelated name collision or create duplicate case objects.
    ![Create a Python tool, Identity tab](images/newui-identity.png)
 
    **1** *Identity* tab · **2** *Enable Azure Identity*, left **Off**: the code
-   acquires its own ARM token. In today's portal turning it on inserts four
+   acquires its own ARM token. In the portal (checked on 16 November 2026)
+   turning it on inserts four
    `# Azure Identity Authentication` lines (`DefaultAzureCredential`) at the top
    of the code that stay after switching it off; delete them if that happens.
 
@@ -443,7 +449,7 @@ overwrite an unrelated name collision or create duplicate case objects.
 |---|---|
 | Timeout (`timeoutSeconds`) | **900 seconds**, matching the saved lab setting, within the documented 5-900 second range. The code retains its own 180-second collection guard; the platform default 120 seconds is not the accepted setting. |
 | Runtime packages | [requirements.txt](requirements.txt): `azure-identity>=1.19,<2` and `Pillow>=12.2,<13`. `azure-identity` supplies explicit UAMI auth; Pillow validates a nonempty logo. No extra runtime template/library is needed. |
-| Dependencies/packages field, if exposed | Today's dialog has no *Requirements*/dependencies field (checked on 16 November 2026). The accepted lab had `dependencies=[]`: the packages were already installed. Verify availability in the customer's runtime. Only if missing, have the runtime administrator use the supported dependency configuration and the manifest's compatible versions. Do not add `pip install` to the tool or give this specialist a shell. |
+| Dependencies/packages field, if exposed | The dialog has no *Requirements*/dependencies field (checked again on 9 December 2026). The accepted lab had `dependencies=[]`: the packages were already installed. Verify availability in the customer's runtime. Only if missing, have the runtime administrator use the supported dependency configuration and the manifest's compatible versions. Do not add `pip install` to the tool or give this specialist a shell. |
 | Identity / platform authentication | Saved lab values: `authEnabled=false`, `authScopes=null`, `toolMode=Auto`: **Enable Azure Identity** is **Off**. Authentication is **disabled** at this platform layer because the code acquires its own ARM token through the fixed UAMI Client ID. Do not enable generic preset scopes or replace this flow with the product tutorial's separate Identity-tab example. |
 
 These are saved configuration fields, **not additional `main()` parameters**.
@@ -499,7 +505,7 @@ After step 3 you can also find it by filtering to `service-health-live`.
 
 ![Saved Python tool readback: limit and offset typed int](images/newui-tool-readback-b.png)
 
-Today's readback of the saved lab tool (16 November 2026, nothing edited):
+Readback of the saved lab tool (9 December 2026, nothing edited):
 **1** *Python tools* in the *Tools & skills* card · **2** search · **3** click
 the name · **4** the saved **Python Code** (top of the standalone file) ·
 **5** **Query parameters**, read from `main()`; the second image scrolls to the
@@ -584,16 +590,20 @@ Create the **runtime skill first**, then its separate restricted specialist:
    **`service-health-live`** and paste the complete **Copy-ready instructions**
    block from [subagent-instructions-and-prompts.md](subagent-instructions-and-prompts.md).
    Do not ask AI to rewrite the restrictions.
+   - **Description:** optional. It tells the main agent when to hand work to
+     this specialist; you can leave it empty, because this guide calls the
+     specialist with `/agent`.
 5. In **Choose skills**, filter and tick **only** `service-health-live`, then
    **Close panel**. In **Choose tools**, search, expand **PythonFunctionTool
    (n)** and tick **only** `generate-service-health-report`, then **Close
    panel**. Leave handoff agents, extra/system skills and unrelated execution
    tools unselected. **Create**, reopen and read back the saved detail/allowlists.
 
-   ![Create a custom agent: name and instructions](images/newui-agent.png)
+   ![Create a custom agent: name, optional description and instructions](images/newui-agent.png)
 
-   **1** *Custom agent name* · **2** pasted *Instructions* · **3** *Choose
-   skills* · **4** *Choose tools*.
+   **1** *Custom agent name* · **2** *Description*, optional and left empty ·
+   **3** pasted *Instructions* · **4** *Choose skills*. *Choose tools* is
+   further down the form.
 
    ![Create a custom agent: ready to create](images/newui-agent-chips.png)
 
@@ -619,7 +629,7 @@ administrator's job.
 | **Python tool** | **Query parameters** (read from `main()`; no parameter editor) | All **11 parameters** matching `tool-parameters.schema.json`; verify `limit` (`10`) and `offset` (`0`) use runtime type **`int`** (not `integer` or `string`) |
 | **Python tool** | **Identity** tab | **Enable Azure Identity** **Off** (`authEnabled=false`, `authScopes=null`, `toolMode=Auto`) |
 | **Skill** (`Build + configure > Agent Canvas > Create ▾ > Skill`) | **SKILL.md** (pasted first) / **Name** / **Choose tools** | Name `service-health-live` (from the front matter); complete `skills/service-health-live/SKILL.md` body; verify the exact selected tool **name** `generate-service-health-report` |
-| **Custom agent** (`Agent Canvas > Create` → **Create a custom agent** > Form) | **Custom agent name** / **Instructions** / **Choose skills** / **Choose tools** | Name `service-health-live`; complete copy-ready instructions from `subagent-instructions-and-prompts.md`; verify the exact selected tool and skill **names** in the saved form and effective supported policy (`tools: ["generate-service-health-report"]`, `allowedSkills: ["service-health-live"]`, `addSystemSkills=false`, `disableDocumentRetrieval=true`); never leave allowlists empty or rely on the list summary badge |
+| **Custom agent** (`Agent Canvas > Create` → **Create a custom agent** > Form) | **Custom agent name** / **Description** / **Instructions** / **Choose skills** / **Choose tools** | Name `service-health-live`; Description optional (can stay empty); complete copy-ready instructions from `subagent-instructions-and-prompts.md`; verify the exact selected tool and skill **names** in the saved form and effective supported policy (`tools: ["generate-service-health-report"]`, `allowedSkills: ["service-health-live"]`, `addSystemSkills=false`, `disableDocumentRetrieval=true`); never leave allowlists empty or rely on the list summary badge |
 
 > [!NOTE]
 > **Dated SRE UI badge caveat:** In the live SRE Agent UI, Agent Canvas list/card summary badges can display inherited global rollups (for example, `131 tools` / `52 skills`) even when both native APIs, selected chips and the saved form policy enforce one explicit tool and skill (`tools`, `allowedSkills`, `addSystemSkills=false`, `disableDocumentRetrieval=true`). Verify the exact selected tool and skill **names** in the saved form and effective supported policy; the list summary badge is not authoritative restriction proof, and you must not modify globals to change it.
@@ -627,8 +637,8 @@ administrator's job.
 **Checkpoint:** the saved skill contains the correct complete `SKILL.md` and
 one bound tool; the saved specialist has the exact name/instructions, **one
 explicit selected tool and one selected skill**, with no inherited execution
-tools. The pictures below are readbacks of the saved lab objects in today's
-portal (16 November 2026), not new-object forms.
+tools. The pictures below are readbacks of the saved lab objects in the
+portal on 9 December 2026, not new-object forms.
 
 ![Saved runtime skill and its single reporting tool](images/newui-skill-readback.png)
 
@@ -651,7 +661,9 @@ The October readback is [kept for reference](images/setup-02-restricted-agent.pn
 After customer approval for a source read, select **New chat** in the
 customer's agent. Type `/agent`, type `service-health-live` and pick the
 **`service-health-live`** specialist; the chip **Agent: service-health-live**
-appears next to **+** (typing `@` no longer opens a picker). Verify the selected
+appears next to **+** (typing `@` no longer opens a picker). Skills are listed
+as slash commands too, so typing `/service-health-live` straight away offers
+the skill of the same name, not the specialist: type `/agent` first. Verify the selected
 responder, not just a typed name in the message. Paste this **natural-language prompt**:
 
 ```text
@@ -676,7 +688,7 @@ requested-update view.
 
 ![New chat: Agent chip and the report prompt](images/newui-chat-ready.png)
 
-Today's portal, nothing sent: **1** `/agent` and the specialist name ·
+Portal of 16 November 2026, nothing sent: **1** `/agent` and the specialist name ·
 **2** pick `service-health-live`; then (second image) **1** chip *Agent:
 service-health-live* · **2** the prompt above · **3** send.
 
@@ -931,7 +943,8 @@ approved agent. This is a reporting schedule, not an incident/alert workflow.
 4. Set the schedule to **day 1, 10:00 UTC**, equivalent to **`0 10 1 * *`**:
    choose **Frequency > Custom cron** (the list starts at **Daily**) and enter
    `0 10 1 * *` in **Cron expression (UTC)**. The **Monthly > Day of month >
-   Time of day** picker shows the **browser's zone**: today's portal labels it
+   Time of day** picker shows the **browser's zone**: the portal (checked on
+   9 December 2026) labels it
    **Time of day (GMT+1)** in a UTC+1 browser and displays the saved 10:00 UTC
    as 11:00 (the October lab picture said **Time of day (UTC)**). Do not enter
    10:00 local and assume UTC. Stored UTC is fixed; local display time can
@@ -946,7 +959,7 @@ approved agent. This is a reporting schedule, not an incident/alert workflow.
 
    ![Create scheduled task: completed form](images/newui-task.png)
 
-   Today's form, filled in without selecting **Create task**: **1** *Task name* ·
+   The form on 9 December 2026, filled in without selecting **Create task**: **1** *Task name* ·
    **2** *Response subagent* · **3** *Task details* (the monthly prompt) ·
    **4** *Frequency* = *Custom cron* · **5** *Cron expression (UTC)*
    `0 10 1 * *` · **6** *New chat thread for each run* · **7** **Create task**.
@@ -977,14 +990,14 @@ execution needs its own later receipt; manual acceptance does not prove it.
 
 ### Historical lab schedule and manual acceptance
 
-In the saved UI this equivalent schedule is displayed as **Monthly**, **day 1**,
+In the October saved UI this equivalent schedule was displayed as **Monthly**, **day 1**,
 **10:00**, with the time control explicitly labeled **UTC**. It replaces the
 earlier proposed 09:00 example; the actual task is Active and its recorded next
 execution is **2026-11-01T10:00:00Z**.
 
-![Saved monthly task read back in today's portal: Monthly, day 1, 11:00 in a GMT+1 browser (10:00 UTC)](images/newui-task-readback.png)
+![Saved monthly task read back in the portal on 9 December 2026: Monthly, day 1, 11:00 in a GMT+1 browser (10:00 UTC)](images/newui-task-readback.png)
 
-**Readback in today's portal (16 November 2026)** of the same saved lab task,
+**Readback in the portal on 9 December 2026** of the same saved lab task,
 opened with **Edit** and closed with **Cancel** (nothing saved): **1** *Task
 name* · **2** *Response subagent* · **3** the one-report task prompt ·
 **4** *Frequency* **Monthly**, day **1**, *Time of day (GMT+1)* **11:00**, the
@@ -1064,9 +1077,11 @@ filters/print/exports. A physical symlink-creation test can skip on Windows
 without symlink privilege; mocked symlink/junction guards still run.
 
 The recorded authoring run completed **52 tests: 51 passed, one physical Windows
-symlink-creation check skipped for missing host privilege** (the current test
-suite includes **53 tests** with the documentation link/anchor and logo-generator
-one-liner check added). Desktop/mobile
+symlink-creation check skipped for missing host privilege**. The current test
+suite has **57 tests**; on 9 December 2026 the offline run passed 51 with 6
+skipped (the 4 browser tests, the symlink check and the private replay), and
+with `CASE05_BROWSER_TESTS=1` 54 passed with 3 skipped (the symlink check and
+the two private opt-in replays). Desktop/mobile
 checks include a late-register-row selection returning focus and visible
 context to its dossier. The generated standalone build and schema/signature
 parity were checked. Synthetic fixture renders remain SIMULATED; the opt-in
@@ -1114,10 +1129,10 @@ and calls no source. Keep all inputs/outputs private and outside Git.
 | DRAFT | Unknown access/source/runtime gates disclosed; no working-live claim |
 | OFFLINE_VALIDATED | Actual mocked execution, asserted artifacts, meaningful UI/byte checks |
 | LIVE_VALIDATED | Fresh approved UAMI collection with disclosed retention/coverage and actual four native downloads; no invented events |
-| PUBLISHED | Privacy review, authorized private target and remote publication receipt; local commit is not publication |
+| PUBLISHED | Privacy review, authorized publication target and remote publication receipt; local commit is not publication |
 
 The normal and manual-monthly lab gates below were accepted, and their generic
-package/masked captures were published to the private repository. A customer
+package/masked captures were published to this repository. A customer
 must establish their own approved scope, saved objects and actual downloads.
 The source remains customer-neutral and frozen; this guide does not perform
 deployment, role assignment, a collection or a task execution.
@@ -1127,7 +1142,7 @@ deployment, role assignment, a collection or a task execution.
 | Evidence | Accepted observation |
 |---|---|
 | Generic source | Render-corrected definitions-only tool from commit `aa4d4a66e169c03b2bfe747339634e276525c7ef`; deployed private branding/configuration was separately read back |
-| Canonical generic Python | LF SHA-256 `d65678b0c03f09088b2e3fc704e0d269d2d95088618219fde4f60afac3d6c7a7`; private configuration changes have a different hash |
+| Canonical generic Python | LF SHA-256 `d65678b0c03f09088b2e3fc704e0d269d2d95088618219fde4f60afac3d6c7a7` at acceptance; private configuration changes have a different hash. The current file adds sidecar-token support (2026-11-06), the redesigned report (2026-11-12) and the default name `Customer` (2026-11-17): LF SHA-256 `e981febde31831aa4060a4d39a6ab14ecd6a1caac889ceb0730faa51002acda8`, 137,249 bytes |
 | Normal execution | One collection, **2026-10-14T22:14:58Z**; `report/auto`, all other defaults; no stdout from source hydration |
 | Manual monthly execution | One collection, **2026-10-14T22:21:09Z**; previous-month request, execution count **1** |
 | Requested last-update interval | Both runs: **2026-09-01T00:00:00Z <= lastUpdateTime < 2026-10-01T00:00:00Z** |
@@ -1150,8 +1165,9 @@ The six report pictures in this guide were regenerated on 2026-11-12 as
 they are not lab evidence and do not relabel a replay, diagnostic render or
 test-logo image as live evidence.
 
-There are **six simulated report renders and seven actual saved-setup/chat/task
-captures**. Only the final PNGs and English captions are committed. The setup
+There are **six simulated report renders, seven actual October
+saved-setup/chat/task captures** (`setup-*`) and the `newui-*` portal captures
+of 16 November and 9 December 2026. Only the final PNGs and English captions are committed. The setup
 captures mask opaque identifiers, profiles and private configuration or keep
 them outside the crop. Facts, source text, dates, counts and uncertainty
 remain intact. Sparse
@@ -1176,7 +1192,7 @@ No synthetic or recreated setup screen is presented as actual evidence.
 | 404 / malformed list / timeout / unfinished continuation | Exact source receipt, source API version, retained prior pages and bounds | Disclose unavailable/partial evidence; preserve accepted pages, never replace them with empty success |
 | Only excluded categories / zero eligible events | Received/in-scope/excluded counts and completed pagination | Deliver honest empty files/receipts; successful source access does not establish resilience |
 | Active with old mitigation / Unknown dates | Original source state and date context in the dossier | Keep both observations; do not infer ongoing impact, first publication or newness |
-| Empty tool/skill allowlist or wrong responder | Saved detail, **Tools - 1**, selected `service-health-live` skill and chat picker | Correct only the owned specialist's explicit selections; empty inherits broader access, not zero tools |
+| Empty tool/skill allowlist or wrong responder | Saved detail, **Tools · 1**, selected `service-health-live` skill and chat picker | Correct only the owned specialist's explicit selections; empty inherits broader access, not zero tools |
 | `artifact_size_exceeded`, `collected_evidence_too_large` or `response_size_exceeded` | Exact complete-file/result guard and sanitized error | Stop and escalate a complete implementation fix to its maintainer; never shorten history, drop fields/records, split scope or substitute Storage/ZIP |
 | `local_files_only` / missing native aliases | Actual returned cwd/paths, not a hardcoded thread route | Show actual paths and disclose native delivery is unaccepted; customer runtime administrator checks the supported ThreadFiles root |
 | Four links missing / failed download / Task Success / No thread found | Actual final tool result, selected responder, execution thread and each file | Render existing returned links unchanged, check each download separately and retain failures; no invented URL/thread, hidden rerun or badge-only acceptance |
@@ -1208,54 +1224,54 @@ is part of this case.
 
 ## Copy-Ready Bilingual Q&A Prompt Pack (Castellano & English)
 
-Select `/agent service-health-live` in **New chat** and use any of these prompts in **Spanish (Castellano)** or **English**. Typing `@` no longer opens a picker: with the **Agent: service-health-live** chip selected, the leading `@service-health-live` below is plain text and can be left out.
+Select `/agent service-health-live` in **New chat** (the chip **Agent: service-health-live** appears) and use any of these prompts in **Spanish (Castellano)** or **English**. Each prompt asks for one fresh tool call with the arguments shown in brackets.
 
-### 1. Full Service Health Report (Previous UTC Month + Active Now + Planned Maintenance) / Informe Completo de Service Health (4 Archivos)
+### 1. Full Service Health Report (Previous UTC Month + Active Now + Future Maintenance) / Informe Completo de Service Health (4 Archivos)
 - **Castellano:**
   ```text
-  @service-health-live Genera el informe completo de eventos de Azure Service Health (operation="report", period="previous_calendar_month", event_type="all", status="all") y entregame los 4 archivos descargables (HTML, JSON, CSV de eventos y CSV de recursos impactados).
+  Genera el informe completo de eventos de Azure Service Health (operation="report", period="previous_month" y el resto de parámetros por defecto) y entrégame los 4 archivos descargables (HTML, JSON, CSV de eventos y CSV de recursos impactados).
   ```
 - **English:**
   ```text
-  @service-health-live Generate the complete Azure Service Health events report (operation="report", period="previous_calendar_month", event_type="all", status="all") and deliver all 4 downloadable files (HTML, JSON, events CSV, and impacted resources CSV).
+  Generate the complete Azure Service Health events report (operation="report", period="previous_month", every other parameter at its default) and deliver all 4 downloadable files (HTML, JSON, events CSV and impacted-resources CSV).
   ```
 
-### 2. Active Service Issues & Advisories Right Now / Incidentes y Avisos Activos Ahora Mismo
+### 2. Events in Active Status Right Now / Eventos en Estado Active Ahora Mismo
 - **Castellano:**
   ```text
-  @service-health-live Consulta en modo query los eventos con estado Active ahora mismo (operation="query", view="events", status="Active") e indicame su tracking ID, tipo de evento (ServiceIssue, PlannedMaintenance, HealthAdvisory, SecurityAdvisory), regiones y servicios afectados.
+  Consulta los eventos con estado Active en el momento de la lectura (operation="query", view="events", state="Active") e indícame su tracking ID, tipo de evento (ServiceIssue o PlannedMaintenance), título y última actualización. Active es el estado publicado por la fuente, no una caída medida de mis cargas de trabajo.
   ```
 - **English:**
   ```text
-  @service-health-live Query the events currently in Active status (operation="query", view="events", status="Active") and list their tracking ID, eventType (ServiceIssue, PlannedMaintenance, HealthAdvisory, SecurityAdvisory), impacted regions, and services.
+  Query the events in Active status when the source is read (operation="query", view="events", state="Active") and list their tracking ID, event type (ServiceIssue or PlannedMaintenance), title and last update. Active is the published source status, not a measured outage of my workloads.
   ```
 
-### 3. Upcoming & Recent Planned Maintenance Windows / Ventanas de Mantenimiento Planificado
+### 3. Planned Maintenance Communications / Comunicaciones de Mantenimiento Planificado
 - **Castellano:**
   ```text
-  @service-health-live Filtra únicamente los eventos de mantenimiento planificado (operation="query", view="events", event_type="PlannedMaintenance", period="last_90d") y resume las fechas de inicio/fin comunicadas por Microsoft y los servicios implicados.
+  Filtra solo el mantenimiento planificado (operation="query", view="events", event_type="PlannedMaintenance") y resume, para cada comunicación, el inicio de impacto publicado, la última actualización y si está en la vista de mantenimiento futuro.
   ```
 - **English:**
   ```text
-  @service-health-live Filter only Planned Maintenance communications (operation="query", view="events", event_type="PlannedMaintenance", period="last_90d") and summarize the communicated start/end windows and affected Azure services.
+  Filter only planned maintenance (operation="query", view="events", event_type="PlannedMaintenance") and summarize, for each communication, the published impact start, the last update and whether it is in the future-maintenance view.
   ```
 
-### 4. Impacted Subscription Resources Drill-Down / Recursos de la Suscripcion Afectados por Evento
+### 4. Subscription Resources Associated with Each Event / Recursos de la Suscripción Asociados a Cada Evento
 - **Castellano:**
   ```text
-  @service-health-live Consulta la vista de recursos impactados (operation="query", view="impacted_resources", period="last_90d") y explicame para que eventos Microsoft expone recursos concretos de la suscripcion frente a comunicados generales de servicio/region.
+  Consulta la vista de recursos impactados (operation="query", view="resources") y explícame para qué eventos Microsoft publica recursos concretos de la suscripción. Son asociaciones potenciales publicadas, no caídas medidas.
   ```
 - **English:**
   ```text
-  @service-health-live Query the impacted resources view (operation="query", view="impacted_resources", period="last_90d") and explain which events list specific subscription resource IDs versus regional/service-level communications.
+  Query the impacted-resources view (operation="query", view="resources") and explain for which events Microsoft lists specific resources of the subscription. These are published potential associations, not measured outages.
   ```
 
-### 5. Security & Health Advisories Review / Revision de Avisos de Seguridad y Retiradas (Health & Security Advisories)
+### 5. Source Coverage and Excluded Advisory Categories / Cobertura de Fuentes y Categorías de Aviso Excluidas
 - **Castellano:**
   ```text
-  @service-health-live Muestra los eventos de tipo HealthAdvisory y SecurityAdvisory comunicados en los ultimos 90 dias y resume si requieren alguna accion preventiva por parte del equipo de plataforma.
+  Muestra la cobertura de las fuentes (operation="query", view="coverage"): registros recibidos, en alcance y excluidos por categoría. HealthAdvisory, SecurityAdvisory y las demás categorías se cuentan y se excluyen a propósito; este caso no revisa su contenido.
   ```
 - **English:**
   ```text
-  @service-health-live Show all HealthAdvisory and SecurityAdvisory events communicated in the last 90 days and summarize whether any preventive action is required from the platform team.
+  Show the source coverage (operation="query", view="coverage"): records received, in scope and excluded by category. HealthAdvisory, SecurityAdvisory and the other categories are counted and excluded on purpose; this case does not review their content.
   ```

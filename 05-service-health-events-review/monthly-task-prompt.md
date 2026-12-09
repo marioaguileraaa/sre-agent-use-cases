@@ -33,7 +33,7 @@ merely because its saved pictures appear in the guide.
 3. Set **day 1, 10:00 UTC**: choose **Frequency > Custom cron** (the list starts
    at **Daily**) and enter `0 10 1 * *` in **Cron expression (UTC)**. The
    **Monthly** picker's **Time of day** uses the **browser's time zone** in
-   today's portal (it shows the saved 10:00 UTC as 11:00 with the label
+   the portal (checked on 9 December 2026; it shows the saved 10:00 UTC as 11:00 with the label
    *GMT+1* in a UTC+1 browser); the October lab picture said **Time of day
    (UTC)**. Do not assume 10:00 local is 10:00 UTC. The stored UTC time is
    fixed; local display shifts with DST.

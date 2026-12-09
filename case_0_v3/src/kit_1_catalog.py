@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-KIT_VERSION = "3.1.1"
+KIT_VERSION = "3.1.2"
 ARM = "https://management.azure.com"
 
 

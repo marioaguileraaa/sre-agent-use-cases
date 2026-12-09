@@ -38,5 +38,5 @@ numbers. No external assets or network activity.
 Actual privacy-masked saved SRE setup/manual-task captures document the
 accepted 2026-10-14 lab rollout in the README; the README report pictures are
 SIMULATED renders of the current design from sanitized sample data. The generic package
-and captures are published privately. Customer deployment, historical
+and captures are published in this repository. Customer deployment, historical
 completeness and future timer-fired execution are not established by them.

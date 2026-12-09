@@ -12,7 +12,7 @@ Automate **post-patching cycle verification** and **per-machine root-cause failu
 | Four native downloadable files (`patch-<ts>-<hash>.html`, `-snapshot.json`, `-machines.csv`, `-patches.csv`) rendered in English in a Swiss Architectural Industrial Operations Ledger | Customer branding in public Git source (`CLIENT_NAME = "Customer"` and `CLIENT_LOGO_DATA_URI = ""` by default) |
 
 > [!NOTE]
-> **Update 16 November 2026 — tool name and today's portal.** Today's portal limits **Tool Name** to 36 characters, so this guide's tool is now named `patching-investigation-report`; the file you paste keeps its name, `generate-patching-investigation-report.py`. The portal screenshots of Steps 2 to 7 were recaptured in today's portal (**Build + configure → Agent Canvas**, **Custom agents**, `/agent` in chat, **Automation**); the Step 5 evidence card comes from an earlier run and may show the previous name `generate-patching-investigation-report`, created through the API. If you already created the tool with a cut name, use exactly the saved name in the skill, the subagent instructions, **Choose tools** and the scheduled task prompt.
+> **Update 16 November 2026 — tool name and today's portal.** Today's portal limits **Tool Name** to 36 characters, so this guide's tool is now named `patching-investigation-report`; the file you paste keeps its name, `generate-patching-investigation-report.py`. The portal screenshots of Steps 2 to 7 were recaptured in today's portal (**Build + configure → Agent Canvas**, **Custom agents**, `/agent` in chat, **Automation**); the Step 5 evidence card comes from an earlier run and may show the previous name `generate-patching-investigation-report`, created through the API. If you already created the tool with a cut name, use exactly the saved name in the skill, the subagent instructions, **Choose tools** and the scheduled task prompt. On 9 December 2026 the portal screenshots of Steps 2 to 5 and 7 were captured again: the custom agent form and its details panel now have a **Description** field; the scheduled task form has not changed.
 
 ## How the pieces fit together
 
@@ -48,7 +48,11 @@ All data collection is strictly read-only (`POST https://management.azure.com/pr
 ## Prerequisites & Files to Download
 
 1. **Azure SRE Agent** with **SRE Agent Author + SRE Agent Standard User** (or **SRE Agent Administrator**) for the operator.
-2. **User-Assigned Managed Identity (`MANAGED_IDENTITY_CLIENT_ID`)** attached to the SRE Agent with Azure RBAC **Reader** on the target subscription. The agent menu has no **Settings** page today: take the **Client ID** from the Azure portal (the agent's managed identity `id-…` → **Overview**) or with `az identity show --name <IDENTITY_NAME> --resource-group <IDENTITY_RG> --query clientId -o tsv`.
+2. **User-Assigned Managed Identity (`MANAGED_IDENTITY_CLIENT_ID`)** attached to the SRE Agent with Azure RBAC **Reader** on the target subscription. Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
+
+   ```powershell
+   az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+   ```
 3. Download these files using **Raw / Download raw file**:
    - Standalone Python tool: [`generate-patching-investigation-report.py`](generate-patching-investigation-report.py)
    - Parameter schema: [`tool-parameters.schema.json`](tool-parameters.schema.json)
@@ -120,6 +124,8 @@ In your private deployment copy outside Git, set `SUBSCRIPTION_ID` and `MANAGED_
 
 2. **Specialist:** **Build + configure → Agent Canvas →** **Create** button (it opens **Create a custom agent**; **Create ▾ → Custom agent** opens the same form). Set **Custom agent name** `patching-investigation-live`, paste the *Copy-ready specialist instructions* block of [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) into **Instructions**, then **Choose skills** → only `patching-investigation-live` and **Choose tools** → only `patching-investigation-report` (same panel as the skill: search, expand **PythonFunctionTool**, tick the tool). Never leave **Choose tools** empty, or the specialist inherits the global tools. Do not use *Refine with AI* or *View AI suggestions*. Then **Create**.
 
+   - **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`.
+
    ![Create a custom agent with one skill chip and one tool chip](images/newui-agent-chips.png)
 
    *Create a custom agent (`newui-agent-chips.png`): **(1)** skill chip `patching-investigation-live`; **(2)** tool chip `patching-investigation-report`; **(3)** **Create**. The form notes that an agent inherits the global skills and tools by default; the selected chips override that.*
@@ -128,11 +134,11 @@ In your private deployment copy outside Git, set `SUBSCRIPTION_ID` and `MANAGED_
 
    ![Saved specialist with its explicit skill and tool allowlists](images/newui-edit-agent-open.png)
 
-   *Saved specialist (`newui-edit-agent-open.png`): **(1)** **Custom agents**, in the **Agents** card; **(2)** search box; **(3)** click the name to open the details panel with the read-only instructions, one tool and one skill; **(4)** the pencil reopens the form to edit it.*
+   *Saved specialist (`newui-edit-agent-open.png`): **(1)** **Custom agents**, in the **Agents** card; **(2)** search box; **(3)** click the name to open the details panel: the **Description** (the lab agent has one; yours can be empty), the read-only instructions, one tool and one skill; **(4)** the pencil reopens the form to edit it.*
 
 ## Step 5 - Run one report in chat and verify four-file delivery
 
-Open **New chat**, type `/agent` followed by the specialist name and pick **patching-investigation-live** in the list: the composer shows the chip **Agent: patching-investigation-live** (typing `@` no longer opens a picker). Paste the report prompt from [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) without its leading `@patching-investigation-live` mention and send it. Verify that all four native files (`HTML`, `snapshot.json`, `machines.csv`, `patches.csv`) are delivered in the thread and download with HTTP 200.
+Open **New chat**, type `/agent` followed by the specialist name and pick **patching-investigation-live** in the list: the composer shows the chip **Agent: patching-investigation-live** (typing `@` no longer opens a picker). Skills are listed as slash commands too, so typing `/patching-investigation-live` straight away offers the skill of the same name, not the specialist: type `/agent` first. Paste the report prompt from [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) without its leading `@patching-investigation-live` mention and send it. Verify that all four native files (`HTML`, `snapshot.json`, `machines.csv`, `patches.csv`) are delivered in the thread and download with HTTP 200.
 
 ![/agent picker with patching-investigation-live](images/newui-chat-pick.png)
 
@@ -140,7 +146,7 @@ Open **New chat**, type `/agent` followed by the specialist name and pick **patc
 
 ![Agent chip and the report prompt in the composer](images/newui-chat-ready.png)
 
-*Composer (`newui-chat-ready.png`): **(1)** chip **Agent: patching-investigation-live**; **(2)** the report prompt (here its Spanish version from the prompts file); **(3)** send (not clicked in the capture).*
+*Composer (`newui-chat-ready.png`): **(1)** chip **Agent: patching-investigation-live**; **(2)** the report prompt (the English one from the prompts file); **(3)** send (not clicked in the capture).*
 
 ![Live chat delivering all four patching investigation files](images/03-live-chat-four-downloads.png)
 
@@ -211,11 +217,11 @@ Select `/agent patching-investigation-live` in **New chat** and use any of these
 ### 2. Per-Machine Automated Root-Cause Investigation (Why Did It Not Patch?) / Investigacion Automatica de Causa Raiz por Maquina
 - **Castellano:**
   ```text
-  @patching-investigation-live Consulta las maquinas que requieren atencion tras el ciclo de parcheado (operation="query", view="machines", status="attention") y explicame maquina por maquina por que no se ha parcheado correctamente (ShutdownOrUnresponsive, agente Arc Expired, evaluacion atascada InProgress/UnableToDetermine o extension de parcheo fallida) y el comando exacto para corregirlo.
+  @patching-investigation-live Consulta los fallos y bloqueos detectados por maquina tras el ciclo de parcheado (operation="query", view="failures") y explicame maquina por maquina por que no se ha parcheado correctamente (ShutdownOrUnresponsive, agente Arc Expired, evaluacion atascada InProgress/UnableToDetermine o extension de parcheo fallida) y la accion recomendada.
   ```
 - **English:**
   ```text
-  @patching-investigation-live Query the machines requiring attention after the patching cycle (operation="query", view="machines", status="attention") and explain machine by machine why it failed to patch (ShutdownOrUnresponsive, Expired Arc agent, stuck InProgress/UnableToDetermine assessment, or failed patch extension) along with the exact remediation command.
+  @patching-investigation-live Query the patching failures and blockers detected per machine after the patching cycle (operation="query", view="failures") and explain machine by machine why it failed to patch (ShutdownOrUnresponsive, Expired Arc agent, stuck InProgress/UnableToDetermine assessment, or failed patch extension) along with the recommended action.
   ```
 
 ### 3. Skipped & Failed Maintenance Window Cycles (`ShutdownOrUnresponsive`) / Ciclos de Mantenimiento Omitidos o Fallidos
@@ -231,19 +237,21 @@ Select `/agent patching-investigation-live` in **New chat** and use any of these
 ### 4. Pending Critical & Security Patches Inventory (KBs & Linux Packages) / Inventario de Parches Criticos y de Seguridad Pendientes
 - **Castellano:**
   ```text
-  @patching-investigation-live Consulta los parches pendientes de instalacion (operation="query", view="patches_pending", classification="security") y agrupa por maquina los KBs de Windows y paquetes de Linux de seguridad o criticos que faltan por aplicar, indicando si requieren reinicio (rebootStatus).
+  @patching-investigation-live Consulta los parches de software (operation="query", view="patches") y agrupa por maquina los KBs de Windows y paquetes de Linux de seguridad o criticos que siguen pendientes, indicando si requieren reinicio (reboot_behavior).
   ```
 - **English:**
   ```text
-  @patching-investigation-live Query the pending software patches (operation="query", view="patches_pending", classification="security") and group by machine the pending Security and Critical Windows KBs and Linux packages, indicating whether any machine requires a reboot.
+  @patching-investigation-live Query the software patches (operation="query", view="patches") and group by machine the Security and Critical Windows KBs and Linux packages that are still pending, indicating whether they require a reboot (reboot_behavior).
   ```
 
 ### 5. Hybrid Azure Arc vs. Native Azure VMs Patching Comparison / Comparativa de Parcheo entre Servidores Azure Arc y VMs Azure
 - **Castellano:**
   ```text
-  @patching-investigation-live Compara el estado de parcheo de los servidores hibridos Azure Arc (hosting="arc") frente a las maquinas virtuales nativas de Azure (hosting="azure_vm"): cuales tienen osProfile.patchSettings en AutomaticByPlatform frente a ImageDefault/Manual y que agentes Arc llevan desconectados?
+  @patching-investigation-live Compara el estado de parcheo de los servidores hibridos Azure Arc (hosting="arc") frente a las maquinas virtuales nativas de Azure (hosting="azure") con operation="query" y view="machines": estado de la evaluacion, preparacion para el parcheo (vm_guest_patch_readiness), parches de seguridad o criticos pendientes y que agentes Arc estan desconectados o caducados (Expired).
   ```
 - **English:**
   ```text
-  @patching-investigation-live Compare the patching posture of hybrid Azure Arc servers (hosting="arc") against native Azure VMs (hosting="azure_vm"): which machines use AutomaticByPlatform vs ImageDefault/Manual patch orchestration, and which Arc agents are disconnected or expired?
+  @patching-investigation-live Compare the patching posture of hybrid Azure Arc servers (hosting="arc") against native Azure VMs (hosting="azure") with operation="query" and view="machines": assessment status, patch readiness (vm_guest_patch_readiness), pending security or critical patches, and which Arc agents are disconnected or expired.
   ```
+
+The patch orchestration mode of each machine (`patch_mode`, for example `AutomaticByPlatform`) is not part of the bounded query views; it is in the machines CSV of the full report (prompt 1).

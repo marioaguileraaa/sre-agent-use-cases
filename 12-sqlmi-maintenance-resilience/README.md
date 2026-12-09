@@ -92,7 +92,7 @@ This case adds a **specialist advisor** to Azure SRE Agent (`sqlmi-maintenance-a
 **Sample result** (demo mode, 30 days): **10 reconfigurations** (7 planned, 2 unplanned and 1 user-initiated), average **11.4 s** and maximum **28 s**, and **2,248 user errors**. **95%** came from **3 applications without retries** (`customer-portal-web`, `pricing-api`, `crm-contactcenter`). The applications with retries went through the same reconfigurations with **0 user errors**. The 2 unplanned events would not have been avoided by any window.
 
 The complete output of that run is in [`sample-run/`](sample-run/):
-- the [HTML report](sample-run/sqlmi-maintenance-20261030T094210Z.html) (download it and open it in a browser);
+- the [HTML report](sample-run/sqlmi-maintenance-20261030T094210Z.html) (download it and open it in a browser, or [open it on GitHub Pages](https://marioaguileraaa.github.io/sre-agent-use-cases/12-sqlmi-maintenance-resilience/sample-run/sqlmi-maintenance-20261030T094210Z.html));
 - the [JSON](sample-run/sqlmi-maintenance-20261030T094210Z.json) with the full result;
 - the [instances CSV](sample-run/sqlmi-maintenance-20261030T094210Z-instances.csv) and the [impact CSV](sample-run/sqlmi-maintenance-20261030T094210Z-impact.csv).
 
@@ -170,7 +170,7 @@ All the settings in one place: [`subagent-instructions-and-prompts.md`](subagent
 | Who | Role needed | Scope | Why |
 |---|---|---|---|
 | Azure administrator | **Owner**, **User Access Administrator** or **Role Based Access Control Administrator** | Subscriptions with SQL MI and Log Analytics workspaces | Run `grant-sqlmi-permissions.ps1` (assigns roles to the agent identity). |
-| SRE Agent administrator | **SRE Agent Administrator** | SRE Agent resource | Create the tool, the skill, the subagent and the scheduled task. |
+| SRE Agent administrator | **SRE Agent Administrator**, or **SRE Agent Author** + **SRE Agent Standard User** | SRE Agent resource | Create the tool, the skill, the subagent and the scheduled task. |
 | Report users | **SRE Agent Standard User** | SRE Agent resource | Chat with the agent and download the reports. |
 | Operations team (step 8 only) | **Monitoring Contributor** and **SQL Managed Instance Contributor** | Monitoring resource group and the instances' resource group | Create the alert, change windows or connection type, and run the failover drill. |
 
@@ -211,22 +211,23 @@ To switch to real data later: do steps 1, 3 and 4, then paste the code into the 
 
 ## Step 1 - Check the SRE Agent and get its identity
 
-Open **Azure Cloud Shell** in **PowerShell** mode ([shell.azure.com](https://shell.azure.com)) and run, replacing the values in `< >`:
+Open **Azure Cloud Shell** in **PowerShell** mode ([shell.azure.com](https://shell.azure.com)); in the commands below, replace the values in `< >`.
+
+Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
 
 ```powershell
 az account set --subscription "<SRE_AGENT_SUBSCRIPTION_ID>"
 
-az resource show -g "<AGENT_RESOURCE_GROUP>" -n "<AGENT_NAME>" `
-  --resource-type Microsoft.App/agents `
-  --query "{endpoint:properties.agentEndpoint, pythonTools:properties.experimentalSettings.EnablePythonTools, egress:properties.sandboxConfiguration.egress.mode, identities:identity.userAssignedIdentities}" -o json
+az resource show --resource-group "<AGENT_RESOURCE_GROUP>" --name "<AGENT_NAME>" `
+  --resource-type Microsoft.App/agents --api-version 2026-07-01 `
+  --query "{endpoint:properties.agentEndpoint, egress:properties.sandboxConfiguration.egress.mode, identities:identity.userAssignedIdentities}" -o json
 ```
 
-Expected output (sample values):
+This query also returns the agent endpoint and its network egress mode. Expected output (sample values):
 
 ```json
 {
   "endpoint": "https://<agent-name>--xxxxxxxx.xxxxxxxx.<region>.azuresre.ai",
-  "pythonTools": true,
   "egress": "Unrestricted",
   "identities": {
     "/subscriptions/<id>/resourceGroups/<identity-rg>/providers/Microsoft.ManagedIdentity/userAssignedIdentities/<identity-name>": {
@@ -244,7 +245,7 @@ Write down:
 | `endpoint` | Option B of step 5 (script deployment). |
 | `<identity-name>` and `<identity-rg>` (end of the `identities` key) | Step 3: `-AgentIdentityName` and `-AgentIdentityResourceGroup`. |
 
-If `pythonTools` is not `true`, or **Python tool** does not appear in the portal, the feature is not enabled on that agent: ask your Microsoft contact before continuing. If `egress` is not `Unrestricted`, allow the three domains listed in 5.3.
+If **Python tool** does not appear under **Build + configure → Agent Canvas → Create ▾ → Tool ›**, Python tools are not available on that agent: ask your Microsoft contact before continuing. If `egress` is not `Unrestricted`, allow the three domains listed in 5.3.
 
 ---
 
@@ -297,6 +298,7 @@ With an Owner, User Access Administrator or RBAC Administrator account:
 - If the applications (their Application Insights) live in **other subscriptions**, add `-AppSubscriptionIds "<APPS_SUBSCRIPTION_ID_1>","<APPS_SUBSCRIPTION_ID_2>"`.
 - To pin the workspaces yourself, add `-WorkspaceResourceIds "/subscriptions/<ID>/resourceGroups/<RG>/providers/Microsoft.OperationalInsights/workspaces/<WORKSPACE>"` (one or more, comma separated); discovery is then skipped.
 - If the agent identity lives in a different subscription than the first one in the list, add `-IdentitySubscriptionId "<IDENTITY_SUBSCRIPTION_ID>"`.
+- The values for the tool are written to `sqlmi-tool-config.txt` in the current folder (`-OutputFile` to choose another path).
 
 The script is **idempotent** (safe to rerun). Expected output:
 
@@ -316,6 +318,7 @@ The script is **idempotent** (safe to rerun). Expected output:
    - <ws>  <-  <appi-1>, <appi-2>
    + Log Analytics Reader on /subscriptions/<id>/resourceGroups/<rg>/providers/Microsoft.OperationalInsights/workspaces/<ws>
 4) Tool configuration file: sqlmi-tool-config.txt
+   # Values for generate-sqlmi-maintenance-report (CONFIGURE block)
    MANAGED_IDENTITY_CLIENT_ID = "<client-id>"
    SUBSCRIPTION_IDS = "<id-1>,<id-2>"
    LOG_ANALYTICS_WORKSPACE_IDS = "<workspace-id>"
@@ -360,7 +363,7 @@ Choose **one** of the two options. The result is identical.
 
 ### Option A - From the portal (recommended the first time)
 
-Open [sre.azure.com](https://sre.azure.com) and select your agent. The numbered red boxes in each screenshot show, in order, where to click or what to fill in. The form screenshots were taken in today's portal (16 November 2026); the test result (⑥) and the chat answers (⑬, ⑭) come from an earlier run.
+Open [sre.azure.com](https://sre.azure.com) and select your agent. The numbered red boxes in each screenshot show, in order, where to click or what to fill in. The form screenshots match the portal as of 9 December 2026; the test result (⑥) and the chat answers (⑬, ⑭) come from an earlier run.
 
 #### 5.A.1 Python tool
 
@@ -431,13 +434,17 @@ There is no *Requirements* field and no parameter editor: the portal reads the 3
 
 #### 5.A.3 Subagent
 
-**⑨ Create** button (or **Create ▾ → Custom agent**): dialog **Create a custom agent**. **Custom agent name:** `sqlmi-maintenance-advisor`. **Instructions:** paste the full content of [`subagent-instructions.txt`](subagent-instructions.txt).
+**⑨ Create** button (or **Create ▾ → Custom agent**): dialog **Create a custom agent**.
 
-![Subagent name and instructions](images/newui-agent.png)
+- **Custom agent name:** `sqlmi-maintenance-advisor`.
+- **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`.
+- **Instructions:** paste the full content of [`subagent-instructions.txt`](subagent-instructions.txt).
 
-*(1) **Custom agent name**; (2) the pasted instructions; (3) **Choose skills**; (4) **Choose tools**.*
+![Subagent name, optional description and instructions](images/newui-agent.png)
 
-**⑩ Choose skills:** tick **only** `sqlmi-maintenance-resilience`. **Choose tools:** tick **only** `generate-sqlmi-maintenance-report` (search, expand **PythonFunctionTool**, tick, **Close panel**). Click **Create**.
+*(1) **Custom agent name**; (2) **Description**, optional, left empty; (3) the pasted instructions; (4) **Choose skills**. **Choose tools** is further down the form.*
+
+**⑩ Choose skills:** tick **only** `sqlmi-maintenance-resilience`. **Choose tools** (scroll down): tick **only** `generate-sqlmi-maintenance-report` (search, expand **PythonFunctionTool**, tick, **Close panel**). Click **Create**.
 
 ![Skill, tool and Create](images/newui-agent-chips.png)
 
@@ -447,7 +454,7 @@ There is no *Requirements* field and no parameter editor: the portal reads the 3
 
 ### Option B - By script (2 minutes)
 
-Requires **SRE Agent Administrator** on the agent and `az login`. From the case folder:
+Requires **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent and `az login`. From the case folder:
 
 ```powershell
 # 1) Dry run: validates the configuration without touching anything
@@ -482,7 +489,7 @@ Done.
 
 ## Step 6 - First run in the chat
 
-**⑪ Open New chat, type `/agent sqlmi` and choose `sqlmi-maintenance-advisor`.** The composer shows the chip **Agent: sqlmi-maintenance-advisor** (typing `@` no longer opens a picker).
+**⑪ Open New chat, type `/agent sqlmi` and choose `sqlmi-maintenance-advisor`.** The composer shows the chip **Agent: sqlmi-maintenance-advisor** (shortened on screen; typing `@` no longer opens a picker).
 
 ![Choose the subagent](images/newui-chat-pick.png)
 
@@ -650,7 +657,7 @@ Common rules:
 A manual failover reproduces what happens during maintenance. It requires **SQL Managed Instance Contributor** on the instance. The script refuses to run if the instance name looks like production and asks for confirmation before acting.
 
 ```powershell
-# See what it would do, without running anything
+# See what it would do, without changing anything
 ./simulate-maintenance-failover.ps1 -SubscriptionId "<ID>" -ResourceGroup "<PRE_RG>" -InstanceName "<PRE_INSTANCE>" -WhatIf
 
 # Real drill (warn the application teams first)
@@ -665,7 +672,7 @@ A manual failover reproduces what happens during maintenance. It requires **SQL 
 
 ## Validation checklist
 
-- [ ] Step 1 returns `pythonTools: true` and the agent identity.
+- [ ] Step 1 returns the agent endpoint and identity, and **Python tool** appears under **Create ▾ → Tool ›**.
 - [ ] `grant-sqlmi-permissions.ps1` ends with "Done" and writes `sqlmi-tool-config.txt`.
 - [ ] Lines 33, 35 and 38 of the tool hold your values (or you used option B with `--config`).
 - [ ] The Test playground with `operation=upcoming` returns `status: ok`.
@@ -693,7 +700,7 @@ A manual failover reproduces what happens during maintenance. It requires **SQL 
 | The subagent does not appear when typing `/agent sqlmi` | Not created yet, or the portal has not refreshed. | Reload the page and check in **Build + configure → Agent Canvas → Table view → Custom agents** that it exists. |
 | You cannot find **Builder** or **Build + setup** in the portal | The portal navigation was renamed. | Use **Build + configure** in the left menu, then **Agent Canvas** (its first item). |
 | **Create tool** or **Save** stays grey | The dialog has not run a test yet. | Run the **Test** of ⑤ first; it is not a role problem. |
-| The deployment script returns HTTP 401/403 | Your user does not have **SRE Agent Administrator** on the agent. | Request the role. Azure Owner or Contributor do not work. |
+| The deployment script returns HTTP 401/403 | Your user does not have **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. | Request the roles. Azure Owner or Contributor do not work. |
 | The deployment script rejects `--endpoint` | It is not the agent URL. | Copy `endpoint` from step 1 (it ends in `.azuresre.ai`). |
 | The scheduled task runs at a different time | The cron is UTC and the portal shows local time. | Expected (step 7). Adjust it in the portal if needed. |
 | `az sql mi update --maint-config-id` fails | The configuration name does not exist for that region. | Use the region without spaces (`SQL_WestEurope_MI_1`) and check the instance is in that region. |

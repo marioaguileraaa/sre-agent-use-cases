@@ -426,7 +426,18 @@
         card.closest(".plate")?.scrollIntoView();
         openPlayer(withVideo, card);
       }
-    } else if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    } else if (location.hash) {
+      const target = document.getElementById(location.hash.slice(1));
+      if (target) {
+        target.scrollIntoView();
+        // Web fonts that finish loading after the jump reflow the text above the target (on phones it ended up under
+        // the tab strip): jump again once they are ready, unless the reader has already moved.
+        let moved = false;
+        const stop = () => { moved = true; };
+        for (const type of ["wheel", "touchstart", "keydown", "pointerdown"]) addEventListener(type, stop, { once: true, passive: true });
+        document.fonts?.ready.then(() => requestAnimationFrame(() => { if (!moved) target.scrollIntoView(); }));
+      }
+    }
   }
 
   main();

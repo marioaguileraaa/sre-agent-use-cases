@@ -30,10 +30,11 @@ display name is not proof of those bindings.
 ## 2. Fill the task form
 
 For a new approved task, use **Automation > Create ▾ > Scheduled task** (the
-other option is *HTTP trigger*). **Build + configure > Agent Canvas > Create ▾ >
-Trigger › > Scheduled tasks** is another entry point; check the selected
-responder either way. The [README](README.md#52-fill-all-relevant-fields) shows
-today's form (checked on 16 November 2026).
+other options are *HTTP trigger* and *Connector trigger*).
+**Build + configure > Agent Canvas > Create ▾ > Trigger › > Scheduled tasks**
+is another entry point; check the selected responder either way. The
+[README](README.md#52-fill-all-relevant-fields) shows today's form (captured
+on 9 December 2026).
 
 | Field | Value |
 |---|---|

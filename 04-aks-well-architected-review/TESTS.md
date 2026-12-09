@@ -40,13 +40,13 @@ console errors; defaults All/All with 7 clusters and 3 subscriptions; fleet over
 hidden; subscription filter updates KPIs (2 clusters in "Contoso Shared Services"), table and cluster drop-down;
 search filters and restores; choosing a cluster shows its detailed review; back to All returns to the fleet.
 Envelope: 4 collected, 2 partial, 1 error; 17 findings (6 high, 9 medium, 2 low); EUR 1,035.20 on 5 clusters.
-Screenshots and output: `..\sample-validation\`.
+Screenshots and output: `..\sample-validation\` (local folder, not in the repository).
 
 ## 3. Scale — 100 clusters in 20 subscriptions (mocked collection, this build)
 
 59/59 checks; HTML 4,309,780 bytes (gzip+base64 JSON), JSON 39,556,032 bytes, findings/inventory CSV
 401,678 / 6,348,918 bytes, chat response 2,656 bytes, generation 5.5 s, peak memory ~413 MB; the HTML passes the same
-browser checks (100 clusters, 20 subscriptions). Output: `..\scale-validation\`.
+browser checks (100 clusters, 20 subscriptions). Output: `..\scale-validation\` (local folder, not in the repository).
 
 ## 4. Lab — SRE Agent Test playground (nothing deployed)
 
@@ -55,4 +55,4 @@ This build with the lab tenant and client ID only (`SUBSCRIPTION_ID` left as pla
 `report cluster_names="all"` 28.4 s (2 partial: Kubernetes not configured; cost USD 408.92 on 2 clusters),
 `report for one lab cluster` 13.5 s. Downloaded HTML files pass the browser checks with no console errors.
 Earlier runs of the same engine code also covered `list_clusters` by ID, unknown subscription, two named clusters and
-`query`. Output: `..\lab-validation\`.
+`query`. Output: `..\lab-validation\` (local folder, not in the repository).

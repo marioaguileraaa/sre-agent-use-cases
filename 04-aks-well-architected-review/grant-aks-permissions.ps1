@@ -168,8 +168,12 @@ if ($found) {
         [pscustomobject]@{ Subscription = $aks.Subscription; ResourceGroup = $aks.ResourceGroup; Cluster = $aks.Cluster; KubernetesRead = $mode }
     }
     $summary | Format-Table -AutoSize -Wrap
-    $found | Select-Object Subscription, SubscriptionId, ResourceGroup, Cluster | Export-Csv -Path "aks-clusters.csv" -NoTypeInformation -Encoding UTF8
-    $summary | Export-Csv -Path "aks-auth-modes.csv" -NoTypeInformation -Encoding UTF8
+    # -NoTypeInformation only exists to drop the #TYPE line of Windows PowerShell 5.1; PowerShell 7 warns that it is obsolete.
+    $csvArgs = @{ Path = "aks-clusters.csv"; Encoding = "UTF8" }
+    if ($PSVersionTable.PSVersion.Major -lt 6) { $csvArgs.NoTypeInformation = $true }
+    $found | Select-Object Subscription, SubscriptionId, ResourceGroup, Cluster | Export-Csv @csvArgs
+    $csvArgs.Path = "aks-auth-modes.csv"
+    $summary | Export-Csv @csvArgs
     $subCount = @($found | Select-Object -ExpandProperty SubscriptionId -Unique).Count
     Write-Host "  $($found.Count) AKS clusters in $subCount subscriptions. Details: aks-clusters.csv and aks-auth-modes.csv"
     if ($found.Count -gt $REPORT_MAX_CLUSTERS) {

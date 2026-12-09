@@ -38,7 +38,7 @@ handler.
 |---|---|
 | Name | `rbac-access-reviewer` |
 | Instructions | Paste [`subagent-instructions.txt`](subagent-instructions.txt) (copy-ready block below) |
-| Handoff description (Option B deploy script; today's portal form has no such field) | `Read-only Azure RBAC privileged access reviewer (Owner, User Access Administrator, Contributor and administrative roles): orphaned, redundant and individual-review assignments.` |
+| Description (optional; the Option B deploy script sets it) | `Read-only Azure RBAC privileged access reviewer (Owner, User Access Administrator, Contributor and administrative roles): orphaned, redundant and individual-review assignments.` |
 | Choose skills | Only `rbac-privileged-access-review` |
 | Choose tools | Only `generate-rbac-privileged-review` |
 

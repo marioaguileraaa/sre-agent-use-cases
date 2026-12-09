@@ -14,7 +14,7 @@ Both preserved four items, all job details and four actual HTTP 200 downloads.
 Both remain **partial solely because three vault histories are unverified**,
 not because reads or file delivery failed. See the [actual saved SRE setup,
 report and monthly-task walkthrough](report-evidence.md). The generic package
-and masked lab captures are published in this **private repository**; that is
+and masked lab captures are published in this repository; that is
 not deployment or acceptance in your subscription. Committed fixtures remain **SIMULATED**; raw reports,
 private provenance and customer branding stay outside Git. Only flattened,
 privacy-masked actual captures are included. No full-month or recovery claim
@@ -24,7 +24,7 @@ follows from these accepted execution/delivery gates.
 
 | Bring or confirm privately | Ready when |
 |---|---|
-| Access to this guide and its files | Attendees have approved read access to the private repository, or an approved offline copy/screen-shared guide. Do not change visibility, share owner credentials or add an SRE GitHub connector just to paste the code. |
+| Access to this guide and its files | Attendees can open this guide and download its files, or use an approved offline copy/screen-shared guide. Do not share owner credentials or add an SRE GitHub connector just to paste the code. |
 | Existing customer SRE Agent and setup user | The human can open the intended agent and has the separate SRE roles in step 1. No new paid resource or agent deployment is required. |
 | Approved monitored scope and identity | Record the monitored subscription/tenant, runtime-available UAMI **Client ID**, separate **Object/Principal ID** and one to ten full existing **Recovery Services vault IDs**. The monitored subscription is not automatically the SRE-host subscription. |
 | Customer access administrator | Existing access covers subscription metadata and every allowed vault's reads, or the authorized administrator has approved the needed scoped access. No Microsoft Graph or Global Administrator step applies. |
@@ -41,7 +41,7 @@ follows from these accepted execution/delivery gates.
 [Troubleshooting](#troubleshooting).
 The [full evidence guide](report-evidence.md) contains the **14 actual annotated
 October captures**. The setup pictures embedded below are captures of
-**today's portal (16 November 2026)**, taken read-only on the lab agent:
+**today's portal (9 December 2026)**, taken read-only on the lab agent:
 creation forms with this guide's values (nothing saved, tested, sent or run)
 and readbacks of the saved lab objects. They are **not** values to copy into a
 new customer.
@@ -299,16 +299,19 @@ permissions an existing identity has. See the
 
 Collect the private configuration values:
 
-1. In the [Azure portal](https://portal.azure.com), open the customer agent's
-   resource group and its **Managed Identity** resource whose name starts with
-   `id-` (the user-assigned identity attached to the agent). Today's SRE Agent
-   portal has no **Settings** entry in the agent menu (checked on 16 November
-   2026); older versions of this guide used **Settings > Azure settings >
-   Managed Identity > Go to Identity**. With Azure CLI:
-   `az identity show --name <IDENTITY_NAME> --resource-group <RESOURCE_GROUP> --query clientId -o tsv`.
-   On that UAMI's **Overview** copy **Client ID**
-   for the code and **Object (principal) ID** for the administrator's IAM
-   checks. Do not exchange them or use the internal system-assigned identity.
+1. Find the user-assigned managed identity attached to the agent. In the
+   [Azure portal](https://portal.azure.com) it is in the agent's resource
+   group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it
+   and record **Overview > Client ID** (and **Object (principal) ID** where a
+   role assignment needs it). Azure CLI returns both from the agent itself:
+
+   ```powershell
+   az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+   ```
+
+   Use the **Client ID** in the code and the **Object (principal) ID** for the
+   administrator's IAM checks. Do not exchange them or use the internal
+   system-assigned identity.
 2. Confirm this identity is associated with and available to the intended SRE
    runtime. An arbitrary identity existing in Entra is not enough; a Client ID
    in Python does not attach it. If unavailable, pause for the customer's SRE
@@ -536,7 +539,7 @@ an unrelated name collision or create duplicate case objects.
 |---|---|
 | Timeout (`timeoutSeconds`) | **900 seconds**, the saved lab setting, within the documented 5-900 second range. Keep the code's own 240-second collection guard; the platform default 120 seconds is not the accepted setting. |
 | Runtime packages | [requirements.txt](requirements.txt): `azure-identity>=1.19,<2`, `Pillow>=11,<13`. Explicit UAMI auth uses `azure-identity`; a nonempty logo requires Pillow. No HTML/template package is needed. |
-| Dependencies/packages field, if exposed | Today's dialog has no *Requirements*/dependencies field (checked on 16 November 2026). The lab saved `dependencies=[]` because both packages were already installed. Verify availability in the customer runtime. Only if missing, the runtime administrator uses its supported dependency configuration with compatible manifest versions. Do not insert `pip install` into the collector or add a shell tool. |
+| Dependencies/packages field, if exposed | Today's dialog has no *Requirements*/dependencies field (checked again on 9 December 2026). The lab saved `dependencies=[]` because both packages were already installed. Verify availability in the customer runtime. Only if missing, the runtime administrator uses its supported dependency configuration with compatible manifest versions. Do not insert `pip install` into the collector or add a shell tool. |
 | Identity / platform authentication | Saved lab values: `authEnabled=false`, `authScopes=null`, `toolMode=Auto`: **Enable Azure Identity** is **Off**. Authentication is **disabled** at this platform layer because the code acquires its own ARM token using the fixed UAMI Client ID. Do not enable generic preset scopes or replace this with the generic Identity-tab tutorial flow. |
 
 These are saved configuration fields, **not extra tool parameters**. If an
@@ -570,7 +573,7 @@ timeout and runtime/dependency settings.
 
 ![Saved Python tool readback: code and the one period string parameter](images/newui-tool-readback.png)
 
-Today's readback of the saved lab tool (16 November 2026, nothing edited):
+Today's readback of the saved lab tool (9 December 2026, nothing edited):
 **1** *Python tools* in the *Tools & skills* card · **2** search · **3** click
 the name · **4** the saved **Python Code** (top of the file) · **5** **Query
 parameters** read from `main()`: the one `period` row, type **string**.
@@ -624,16 +627,20 @@ do not replace them with guessed values in a screenshot.
    **`azure-backup-live`**. Paste the complete **Copy-ready subagent
    instructions** from [the specialist guide](subagent-instructions-and-prompts.md).
    Do not refine the restrictions with AI.
+   - **Description:** optional. It tells the main agent when to hand work to
+     this specialist; you can leave it empty, because this guide calls the
+     specialist with `/agent`.
 5. In **Choose skills**, filter and tick **only** `azure-backup-live`, then
    **Close panel**. In **Choose tools**, search, expand **PythonFunctionTool
    (n)** and tick **only** `generate-azure-backup-report`, then **Close
    panel**. Leave handoff agents, extra/system skills and unrelated execution
    tools unselected. **Create**, then reopen the saved detail/allowlists.
 
-   ![Create a custom agent: name and instructions](images/newui-agent.png)
+   ![Create a custom agent: name, Description and instructions](images/newui-agent.png)
 
-   **1** *Custom agent name* · **2** pasted *Instructions* · **3** *Choose
-   skills* · **4** *Choose tools*.
+   **1** *Custom agent name* · **2** *Description*, optional, left empty ·
+   **3** pasted *Instructions* · **4** *Choose skills* (*Choose tools* is just
+   below it).
 
    ![Create a custom agent: ready to create](images/newui-agent-chips.png)
 
@@ -657,7 +664,7 @@ notification/ticket connector or operator/load asset belongs here.
 | **Python tool** | **Query parameters** (read from `main()`; no parameter editor) | **1 parameter** only: `period` (runtime type `string`, default `last_14d`, allowed values `last_14d`, `last_24h`); do not add Case 05's 11 parameters |
 | **Python tool** | **Identity** tab | **Enable Azure Identity** **Off** (`authEnabled=false`, `authScopes=null`, `toolMode=Auto`) |
 | **Skill** (`Build + configure > Agent Canvas > Create ▾ > Skill`) | **Name** / **Description** / **SKILL.md** / **Choose tools** (after pasting) | Name `azure-backup-live`; complete `skills/azure-backup-live/SKILL.md` body below the generated front matter; verify the exact selected tool **name** `generate-azure-backup-report` |
-| **Custom agent** (`Agent Canvas > Create` → **Create a custom agent** > Form) | **Custom agent name** / **Instructions** / **Choose skills** / **Choose tools** | Name `azure-backup-live`; complete copy-ready instructions from `subagent-instructions-and-prompts.md`; verify the exact selected tool and skill **names** in the saved form and effective supported policy (`tools: ["generate-azure-backup-report"]`, `allowedSkills: ["azure-backup-live"]`, `addSystemSkills=false`, `disableDocumentRetrieval=true`); never leave allowlists empty or rely on the list summary badge |
+| **Custom agent** (`Agent Canvas > Create` → **Create a custom agent** > Form) | **Custom agent name** / **Description** / **Instructions** / **Choose skills** / **Choose tools** | Name `azure-backup-live`; Description optional (it can stay empty); complete copy-ready instructions from `subagent-instructions-and-prompts.md`; verify the exact selected tool and skill **names** in the saved form and effective supported policy (`tools: ["generate-azure-backup-report"]`, `allowedSkills: ["azure-backup-live"]`, `addSystemSkills=false`, `disableDocumentRetrieval=true`); never leave allowlists empty or rely on the list summary badge |
 
 > [!NOTE]
 > **Dated SRE UI badge caveat:** In the live SRE Agent UI, Agent Canvas list/card summary badges can display inherited global rollups (for example, `131 tools` / `52 skills`) even when both native APIs, selected chips and the saved form policy enforce one explicit tool and skill (`tools`, `allowedSkills`, `addSystemSkills=false`, `disableDocumentRetrieval=true`). Verify the exact selected tool and skill **names** in the saved form and effective supported policy; the list summary badge is not authoritative restriction proof, and you must not modify globals to change it.
@@ -668,7 +675,7 @@ selected tool and one selected skill**, without inherited execution tools.
 
 ![Saved runtime skill: one bound tool and SKILL.md](images/newui-skill-readback.png)
 
-Today's skill readback (16 November 2026, saved lab skill): **1** *Skills* in
+Today's skill readback (9 December 2026, saved lab skill): **1** *Skills* in
 the *Tools & skills* card · **2** filter by name · **3** click the name ·
 **4** the single bound tool · **5** the `SKILL.md` instruction file. This is a
 saved readback, not a creation form.
@@ -677,7 +684,8 @@ saved readback, not a creation form.
 
 Specialist readback: **1** *Custom agents* in the *Agents* card · **2** filter ·
 **3** click the name · **4** **Tools · 1** · **5** its only tool · **6** the
-selected runtime skill. The [October saved skill and responder
+selected runtime skill. The panel now also shows the agent's **Description**
+(the lab agent has one; yours can be empty). The [October saved skill and responder
 captures](report-evidence.md#saved-runtime-skill-and-restricted-responder) show
 the same `SKILL.md`, bound report tool, **Tools · 1** detail and selected
 runtime skill. Inspect the actual detail/readback, not a summary
@@ -689,7 +697,9 @@ during documentation.
 After customer approval for a source read, select **New chat** in the
 intended customer agent. Type `/agent`, type `azure-backup-live` and pick
 **`azure-backup-live`**; the chip **Agent: azure-backup-live** appears next to
-**+** (typing `@` no longer opens a picker). Verify the selected responder;
+**+** (typing `@` no longer opens a picker). Skills are listed as slash
+commands too, so typing `/azure-backup-live` straight away offers the skill of
+the same name, not the specialist: type `/agent` first. Verify the selected responder;
 merely typing its name does not prove routing. Paste this natural-language prompt:
 
 ```text
@@ -914,7 +924,7 @@ timer-fired execution needs a later receipt and is not proven by Run now.
 
 ![Saved lab task read back in today's portal: Monthly, day 1, 11:30 in a GMT+1 browser (10:30 UTC)](images/newui-task-readback.png)
 
-**Readback in today's portal (16 November 2026)** of the same saved lab task,
+**Readback in today's portal (9 December 2026)** of the same saved lab task,
 opened with **Edit** and closed with **Cancel** (nothing saved): **1** *Task
 name* · **2** *Response subagent* · **3** the one-call prompt · **4**
 *Frequency* **Monthly**, day **1**, *Time of day (GMT+1)* **11:30**, the
@@ -961,7 +971,7 @@ For your deployment, retain a private record of the approved scope, saved
 tool/skill/specialist readback, one normal call and four downloads, source and
 history blind spots, and the separate monthly configuration/manual gate if
 performed. Do not use lab counts or screenshots as your own acceptance.
-The existing generic package/masked captures are already published privately;
+The existing generic package/masked captures are already published in this repository;
 customer deployment and any sharing of its evidence remain customer-owned.
 
 If separately authorized to share real captures, irreversibly replace the
@@ -1050,11 +1060,12 @@ documentation are performed in-thread, not delegated.
 | OFFLINE_VALIDATED | Actual mocked source execution and meaningful asserted artifacts/UI; never live proof |
 | Live execution/delivery accepted | Actual saved restricted configuration, normal run and manual task run with real downloads; observed history/intent remain explicitly qualified |
 | LIVE_VALIDATED | Approved exact deployed code/source reads, requested execution/delivery criteria and actual native file downloads, with unresolved history/source gaps explicitly retained; not full-history or recovery proof |
-| PUBLISHED | Privacy review, approved private target and actual remote commit receipt; local commit alone is not publication |
+| PUBLISHED | Privacy review, approved target repository and actual remote commit receipt; local commit alone is not publication |
 
-The accepted generic runtime and masked lab evidence are published in the
-private repository. The canonical source remains frozen at the accepted
-definition-only implementation. Documentation work does not create or change
+The generic runtime and masked lab evidence are published in this
+repository. The source has changed since the accepted October runs (sidecar
+token support, the report redesign and English placeholders, November 2026);
+it is still definition-only. Documentation work does not create or change
 deployed objects, source reads, tasks, roles, policies or paid resources.
 No new lab collection, task execution or future timer receipt is implied.
 
@@ -1108,54 +1119,54 @@ normal costs; read-only is not a zero-cost promise.
 
 ## Copy-Ready Bilingual Q&A Prompt Pack (Castellano & English)
 
-Select `/agent azure-backup-live` in **New chat** and use any of these prompts in **Spanish (Castellano)** or **English**. Typing `@` no longer opens a picker: with the **Agent: azure-backup-live** chip selected, the leading `@azure-backup-live` below is plain text and can be left out.
+Select `/agent azure-backup-live` in **New chat** and use any of these prompts in **Spanish (Castellano)** or **English**. Typing `@` no longer opens a picker: with the **Agent: azure-backup-live** chip selected, the leading `@azure-backup-live` below is plain text and can be left out. The tool has one input, `period` (`last_14d` or `last_24h`), and no query mode: prompts 1 and 5 each run one report; prompts 2 to 4 are questions about a report you already have, to use with its downloaded JSON/HTML available to the conversation (see [Grounded follow-up questions](subagent-instructions-and-prompts.md#grounded-follow-up-questions)), without calling the tool again.
 
 ### 1. Full 14-Day Azure Backup Operations Report (4 Files) / Informe Completo de Azure Backup de 14 Dias (4 Archivos)
 - **Castellano:**
   ```text
-  @azure-backup-live Genera el informe operativo completo de Azure Backup de los ultimos 14 dias (operation="report", period="last_14d", status="all") y entregame los 4 archivos descargables (HTML, JSON, CSV de jobs y CSV de cobertura de items protegidos).
+  @azure-backup-live Genera el informe operativo completo de Azure Backup de los últimos 14 días con una sola llamada (period="last_14d") y entrégame los 4 archivos descargables (HTML, JSON completo, CSV de trabajos y CSV de elementos protegidos y cobertura).
   ```
 - **English:**
   ```text
-  @azure-backup-live Generate the complete 14-day Azure Backup operations report (operation="report", period="last_14d", status="all") and deliver all 4 downloadable files (HTML, JSON, jobs CSV, and protected-items coverage CSV).
+  @azure-backup-live Generate the complete 14-day Azure Backup operations report with one call (period="last_14d") and deliver all 4 downloadable files (HTML, full JSON, jobs CSV, and protected items/coverage CSV).
   ```
 
-### 2. Failed & CompletedWithWarnings Backup Jobs Root Cause / Causa Raiz de Jobs Fallidos o con Avisos
+### 2. Failed & CompletedWithWarnings Backup Jobs Native Errors / Errores Nativos de Jobs Fallidos o con Avisos
 - **Castellano:**
   ```text
-  @azure-backup-live Consulta los jobs de backup con problemas en los ultimos 14 dias (operation="query", view="jobs", period="last_14d", status="attention") y detallame para cada job fallido o con warning el vault, la maquina afectada, el errorCode/errorMessage nativo y la subtarea donde fallo (Snapshot vs Transfer to vault).
+  @azure-backup-live A partir de esta instantánea, sin volver a llamar a la herramienta, ¿qué trabajos nativos de Backup quedaron en estado Failed o con advertencias (CompletedWithWarnings)? Para cada uno indica el almacén, el elemento, el errorCode/errorMessage nativo y la tarea donde falló (por ejemplo Take Snapshot o Transfer data to vault), distinguiendo el estado de la lista del detalle posterior.
   ```
 - **English:**
   ```text
-  @azure-backup-live Query the backup jobs requiring attention over the last 14 days (operation="query", view="jobs", period="last_14d", status="attention") and detail for each Failed or CompletedWithWarnings job the vault, workload name, native errorCode/errorMessage, and failing subtask (Snapshot vs Transfer to vault).
+  @azure-backup-live From this snapshot, without calling the tool again, which native Backup jobs were Failed or CompletedWithWarnings? For each one give the vault, item, native errorCode/errorMessage and the task that failed (for example Take Snapshot or Transfer data to vault), distinguishing the list status from the later detail status.
   ```
 
-### 3. Protected Items Health & Latest Restore Point Age / Estado de Items Protegidos y Antigüedad del Ultimo Punto de Restauracion
+### 3. Protected Items Health & Latest Recovery Point / Estado de Items Protegidos y Ultimo Punto de Recuperacion
 - **Castellano:**
   ```text
-  @azure-backup-live Consulta los items protegidos en los Recovery Services vaults (operation="query", view="protected_items", period="last_14d") e indica cuales tienen protectionState o lastBackupStatus degradado y cual es la fecha UTC de su ultimo punto de restauracion (latestRecoveryPoint).
+  @azure-backup-live A partir de esta instantánea, sin volver a llamar a la herramienta, lista los elementos protegidos observados con su protectionState, lastBackupStatus y lastRecoveryPoint (UTC) nativos, manteniendo separado cada ID completo. No deduzcas recuperabilidad de estos campos.
   ```
 - **English:**
   ```text
-  @azure-backup-live Query the protected items across the Recovery Services vaults (operation="query", view="protected_items", period="last_14d") and identify any item with a degraded protectionState or lastBackupStatus along with its latestRecoveryPoint UTC timestamp.
+  @azure-backup-live From this snapshot, without calling the tool again, list the observed protected items with their native protectionState, lastBackupStatus and lastRecoveryPoint (UTC), keeping each full item ID separate. Do not infer recoverability from these fields.
   ```
 
-### 4. Unprotected Virtual Machines Gap Analysis / Maquinas Virtuales sin Backup Configurado (Gaps de Cobertura)
+### 4. Coverage and Unknown History / Cobertura e Historial Desconocido
 - **Castellano:**
   ```text
-  @azure-backup-live Revisa la cobertura de proteccion (operation="query", view="coverage", period="last_14d"): que maquinas virtuales existen en la suscripcion que no aparecen protegidas en los Recovery Services vaults aprobados, y por que una ejecucion de backup completada no sustituye una prueba real de restauracion?
+  @azure-backup-live ¿Qué establece realmente el documento de trabajo sobre el intervalo solicitado y los elementos protegidos observados? Identifica las fuentes inaccesibles o parciales, el historial desconocido y las programaciones no evaluadas, y explica por qué un trabajo Completed no sustituye una prueba real de restauración. No infieras máquinas virtuales desprotegidas: la herramienta no lee el inventario de máquinas virtuales de la suscripción.
   ```
 - **English:**
   ```text
-  @azure-backup-live Review the protection coverage (operation="query", view="coverage", period="last_14d"): which virtual machines in the subscription are not protected in the approved Recovery Services vaults, and why does a Completed backup job not replace an actual restore test?
+  @azure-backup-live What does the workpaper actually establish about the requested interval and the observed protected items? Identify inaccessible or partial sources, unknown history and unevaluated schedules, and explain why a Completed job does not replace an actual restore test. Do not infer unprotected virtual machines: the tool does not read the subscription's virtual machine inventory.
   ```
 
 ### 5. Last 24 Hours Urgent Backup Check / Revision Urgente de Backups de las Ultimas 24 Horas
 - **Castellano:**
   ```text
-  @azure-backup-live Ejecuta una consulta rapida de las ultimas 24 horas (operation="query", view="jobs", period="last_24h", status="all") y dime cuantos jobs han terminado en Completed, InProgress, Failed o CompletedWithWarnings desde ayer.
+  @azure-backup-live Genera un informe de las últimas 24 horas con una sola llamada (period="last_24h"), entrega los 4 archivos y dime cuántos trabajos de Backup quedaron en Completed, InProgress, Failed o CompletedWithWarnings en esa ventana móvil (no equivale a Hoy UTC).
   ```
 - **English:**
   ```text
-  @azure-backup-live Run a quick check for the last 24 hours (operation="query", view="jobs", period="last_24h", status="all") and report how many backup jobs finished as Completed, InProgress, Failed, or CompletedWithWarnings since yesterday.
+  @azure-backup-live Generate a last-24-hours report with one call (period="last_24h"), deliver the 4 files and report how many Backup jobs ended as Completed, InProgress, Failed, or CompletedWithWarnings in that rolling window (it is not the same as Today UTC).
   ```

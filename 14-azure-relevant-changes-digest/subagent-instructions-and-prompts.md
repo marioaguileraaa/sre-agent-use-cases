@@ -52,7 +52,7 @@ The same contract as JSON Schema: [`tool-parameters.schema.json`](tool-parameter
 |---|---|
 | Name | `change-digest-reviewer` |
 | Instructions | Paste [`subagent-instructions.txt`](subagent-instructions.txt) (copy below) |
-| Handoff description (Option B deploy script; today's portal form has no such field) | `Read-only reviewer of relevant Azure changes (Change Analysis in Azure Resource Graph): daily digest, deletes, exposure and security changes, new role assignments, locks and diagnostic settings, who changed what and unusual activity.` |
+| Description (optional; the Option B deploy script sets it as the handoff description) | `Read-only reviewer of relevant Azure changes (Change Analysis in Azure Resource Graph): daily digest, deletes, exposure and security changes, new role assignments, locks and diagnostic settings, who changed what and unusual activity.` |
 | Skills | Only `azure-change-digest` |
 | Tools | Only `generate-azure-change-digest` |
 

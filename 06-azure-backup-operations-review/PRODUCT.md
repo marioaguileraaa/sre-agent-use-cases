@@ -64,7 +64,8 @@ Executable fixtures remain SIMULATED. The English evidence guide now contains
 privacy-masked actual saved SRE configuration and dated normal/manual-monthly
 execution captures, with actual download receipts and explicit unknown history.
 Those captures are not synthetic fixtures or proof of future calendar firing.
-The generic package and masked lab captures are published privately; a new
+The generic package and masked lab captures are published in this
+repository; a new
 customer's deployment, evidence-sharing approval and actual acceptance remain
 separate gates.
 

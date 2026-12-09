@@ -46,7 +46,8 @@ $ErrorActionPreference = "Stop"
 
 function Invoke-Az {
   param([string[]] $Arguments)
-  $out = & az @Arguments 2>&1
+  # --only-show-errors keeps az warnings out of the captured output, so JSON results parse cleanly.
+  $out = & az @Arguments --only-show-errors 2>&1
   if ($LASTEXITCODE -ne 0) { throw "az $($Arguments -join ' ') failed:`n$out" }
   return $out
 }

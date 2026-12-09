@@ -16,7 +16,8 @@ workload into its evidence, confirmed resource relationships and a clearly
 the standalone tool wrote for one fleet report of **seven clusters in three
 subscriptions** (one with a simulated access error): the
 [HTML report](sample-run/simulated-20261010T120000Z-4596adfa1b2c.html)
-(download it and open it in a browser), the
+(download it and open it in a browser, or
+[open it on GitHub Pages](https://marioaguileraaa.github.io/sre-agent-use-cases/04-aks-well-architected-review/sample-run/simulated-20261010T120000Z-4596adfa1b2c.html)), the
 [JSON snapshot](sample-run/simulated-20261010T120000Z-4596adfa1b2c-snapshot.json),
 the [findings CSV](sample-run/simulated-20261010T120000Z-4596adfa1b2c-findings.csv)
 and the [inventory CSV](sample-run/simulated-20261010T120000Z-4596adfa1b2c-inventory.csv).
@@ -25,8 +26,8 @@ names (`contoso-aks-prod-01` ... `contoso-aks-sandbox-01`) and placeholder GUIDs
 Nothing in it was read from Azure.
 
 **Portal screenshots are evidence, not mockups**: they show the real Azure
-SRE Agent interface. The `newui-*` images are captures of **today's portal
-(16 November 2026)**, taken read-only on the lab agent: the guide's names,
+SRE Agent interface. The `newui-*` images are captures of **the portal on
+9 December 2026**, taken read-only on the lab agent: the guide's names,
 values and files are typed or pasted into the forms but nothing is saved,
 tested, sent or run, and readback panels show the existing lab objects under
 the guide's names. **Report screenshots** come from the English
@@ -99,10 +100,10 @@ SLA compliance or an official Well-Architected assessment.
 
 Before the meeting:
 
-1. Confirm **private repository read access**, or obtain an approved offline
+1. Open this case in this repository, or obtain an approved offline
    copy of this complete case with its relative folders. Use the file links
    below and **Raw / Download raw file**; verify Python/JSON/Markdown rather
-   than an HTML sign-in page.
+   than a saved GitHub HTML page.
 2. Have an **existing SRE Agent** and its attached reporting UAMI, and agree the
    read scope: ideally one management group, so clusters in every current and
    future subscription below it are discovered (up to 500; 100 per report).
@@ -164,7 +165,7 @@ placeholders, not LAB or another customer's values, in reusable instructions.
 | Stage | Your guided action | What you should see before proceeding |
 |---|---|---|
 | Watch the demonstration | Walk through [Step 6](#step-6---read-and-explore-the-html-report) and the [scope matrix](#customer-scope-coverage-and-checklist-limits) with the customer. | Four real files, dated source receipts and separate score/coverage. The demonstrated 19 Kubernetes 502s and stopped second cluster remain limitations, not a completed customer workload review. |
-| Configure your own scope | Download the actual [standalone tool](generate-aks-waf-report.py), [schema](tool-parameters.schema.json), [requirements](requirements.txt), [runtime skill](skills/aks-waf-live/SKILL.md), [specialist instructions](subagent-instructions-and-prompts.md) and the [permissions script](grant-aks-permissions.ps1). Complete Steps 0-1 privately. | Valid Python/JSON/Markdown downloads, not GitHub sign-in HTML; read-only roles granted on the agreed scope, `TENANT_ID` and `MANAGED_IDENTITY_CLIENT_ID` set, authorized branding only. No cluster list, schema enum, collector edit or rebuild is needed. |
+| Configure your own scope | Download the actual [standalone tool](generate-aks-waf-report.py), [schema](tool-parameters.schema.json), [requirements](requirements.txt), [runtime skill](skills/aks-waf-live/SKILL.md), [specialist instructions](subagent-instructions-and-prompts.md) and the [permissions script](grant-aks-permissions.ps1). Complete Steps 0-1 privately. | Valid Python/JSON/Markdown downloads, not a saved GitHub HTML page; read-only roles granted on the agreed scope, `TENANT_ID` and `MANAGED_IDENTITY_CLIENT_ID` set, authorized branding only. No cluster list, schema enum, collector edit or rebuild is needed. |
 | Create and read back the components | Follow the actual portal steps in [Step 2](#step-2---create-the-python-tool-and-verify-its-inputs), [Step 3](#step-3---create-the-runtime-skill) and [Step 4](#step-4---create-the-restricted-specialist). Use all [13 current typed inputs](#verify-the-current-typed-schema), not an old screenshot's 11 or 12. | Saved whole-file code, correct defaults/enums/bounds and the documented identity design; then exactly one tool and one skill on the specialist. A filled but unsaved form is not deployment. |
 | Accept your first customer run | In normal chat, explicitly select the specialist and follow [Step 5](#step-5---run-one-report-in-normal-chat-and-download-its-files), then inspect each selected cluster as in Step 6. | Four actual downloads for the requested scope and matching run references. `Not evaluated` means evidence/applicability is missing, not passed; an empty workload table after failed GETs means unknown, not no workloads. Use [Troubleshooting](#troubleshooting) without broadening access or starting a stopped cluster. |
 | Decide on repetition later | Only after acceptance and a separate customer request, use [Step 7](#step-7---keep-reporting-cadence-optional). | Approved owner/scope/cadence/cost and an actual saved/read-back task plus any separately authorized run receipt; no schedule is required for an on-demand implementation. |
@@ -236,8 +237,8 @@ Use this matrix to agree what the existing reader can substantiate for
 Balancers and DNS**. It maps the requested areas to implemented local rules
 and admitted fields, **not new live findings or permission to collect more**.
 Rule IDs refer to the [local catalog](rules_catalog.json); exact paths are in
-the [fixed Kubernetes GET list](engine.py#L447-L467) and
-[associated-resource API whitelist](engine.py#L468-L483).
+the [fixed Kubernetes GET list](engine.py#L580-L600) and
+[associated-resource API whitelist](engine.py#L601-L616).
 
 | Requested scope / area | Existing checks and collected configuration | Evidence prerequisite | Limits / still unassessed |
 |---|---|---|---|
@@ -317,9 +318,8 @@ assignment or paid service needs its own explicit budget/access approval.
 
 ## Files to download
 
-Open a file link and use **Download raw file** in GitHub. Access to this private
-repository is still required. Each deployment step repeats its relevant links
-so you do not have to scroll back here.
+Open a file link and use **Download raw file** in GitHub. Each deployment
+step repeats its relevant links so you do not have to scroll back here.
 
 | File | Use |
 |---|---|
@@ -335,14 +335,17 @@ so you do not have to scroll back here.
 
 ## Step 0 - Identify the reporting identity and approve scope
 
-1. In the [Azure portal](https://portal.azure.com), open the approved agent's
-   resource group and its **Managed Identity** resource whose name starts with
-   `id-` (the attached user-assigned identity). Today's SRE Agent portal has no
-   **Settings** entry in the agent menu (checked on 16 November 2026); older
-   versions of this guide used **Settings > Azure settings > Managed Identity >
-   Go to Identity** or **Settings > Basics**. With Azure CLI:
-   `az identity show --name <IDENTITY_NAME> --resource-group <RESOURCE_GROUP> --query clientId -o tsv`.
-2. On the identity's Azure portal **Overview**, copy **Client ID**. Do not copy
+1. Find the user-assigned managed identity attached to the agent. In the
+   [Azure portal](https://portal.azure.com) it is in the agent's resource
+   group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it
+   and record **Overview > Client ID** (and **Object (principal) ID** where a
+   role assignment needs it). Azure CLI returns both from the agent itself:
+
+   ```powershell
+   az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+   ```
+
+2. The **Client ID** goes into the code and the grant script. Do not copy
    **Object (principal) ID** into code: they are different GUIDs. Record the
    principal separately for source RBAC checks, and do not select the internal
    system-assigned identity or the cluster's kubelet identity as the reporter.
@@ -424,16 +427,16 @@ Administrator** on the chosen scope runs it with Azure CLI signed in
 | Parameter | Meaning |
 |---|---|
 | `-IdentityClientId` (mandatory) | Client ID of the reporting UAMI, the same value as `MANAGED_IDENTITY_CLIENT_ID` |
-| `-ManagementGroupId` (recommended) | Assigns the roles once at the management group; current and future subscriptions below it inherit them |
-| `-AllSubscriptions` / `-SubscriptionIds a,b` / `-SubscriptionId` | Alternative scopes: every subscription the administrator can see, a list, or one subscription |
+| `-ManagementGroupId` (recommended) | Management group **ID** (not its display name). Assigns the roles once at the management group; current and future subscriptions below it inherit them |
+| `-AllSubscriptions` / `-SubscriptionIds a,b` / `-SubscriptionId` | Alternative scopes: every enabled subscription of the signed-in tenant that the administrator can see, a list, or one subscription. With no scope parameter, the subscription currently selected in Azure CLI is used |
 | `-IncludeCost` | Adds **Cost Management Reader** for the default node-resource-group cost reads |
 | `-AksRolesAtScope` | Assigns **Azure Kubernetes Service Cluster User Role** and **Azure Kubernetes Service RBAC Reader** at the scope instead of on each cluster |
-| `-WhatIf` | Prints what it would do and changes nothing |
+| `-WhatIf` | Prints the role assignments it would make and changes nothing in Azure (it still lists the clusters and writes the two CSV files) |
 
 It assigns **Reader** plus the read-only roles above, lists the clusters it
 finds per subscription with their Kubernetes authentication mode (Kubernetes
 reads need managed Entra ID with Azure RBAC) and writes `aks-clusters.csv` and
-`aks-auth-modes.csv`. It generates **nothing to paste into the tool**: clusters
+`aks-auth-modes.csv` in the current folder. It generates **nothing to paste into the tool**: clusters
 are discovered at run time. Re-running it is safe and does not duplicate
 assignments; new assignments can take 5-10 minutes to apply.
 
@@ -543,12 +546,12 @@ not add a `cluster_name.enum` to the schema: names are discovered at run time
 and the code rejects any name the identity cannot see. There is no `period` or
 arbitrary snapshot-path input.
 
-![Test playground of today's portal: operation, view and the cluster placeholder](images/newui-playground.png)
+![Test playground of the portal: operation, view and the cluster placeholder](images/newui-playground.png)
 
-Today's **Create a Python tool > Test playground** (16 November 2026), filled in
+**Create a Python tool > Test playground** (9 December 2026), filled in
 by hand and **not tested**: **1** *Test playground* tab · **2** **Test** ·
 **3** `operation` = `report` · **4** `view` = `summary` · **5** `cluster_name`
-(type an exact name returned by `list_clusters`) · **6** *Create tool*, grey
+(type an exact name returned by `list_clusters` instead of `<AKS_NAME>`) · **6** *Create tool*, grey
 until **Test**. The boxes start empty; this guide's test values are listed in
 [Step 2](#step-2---create-the-python-tool-and-verify-its-inputs).
 The October preview of the 11-input baseline is
@@ -645,7 +648,7 @@ the specialist to solve a runtime import error.
 
 **1** Build + configure · **2** Agent Canvas · **3** the ▾ arrow next to
 **Create** (not the button) · **4** Tool › · **5** **Python tool**. This is the
-real portal of 16 November 2026, not a recreated diagram.
+real portal of 9 December 2026, not a recreated diagram.
 
 ![Create a Python tool, Code tab](images/newui-code.png)
 
@@ -701,12 +704,13 @@ filters; `status` belongs only to findings/actions or coverage. Booleans and
 floats are not integers. Query calls recollect: `next_offset` is not a stable
 cursor into the last downloaded report. A filtered page is not its exact total.
 
-![Test playground of today's portal, bottom of the 12 boxes](images/newui-playground-b.png)
+![Test playground of the portal, bottom of the 13 boxes](images/newui-playground-b.png)
 
 Bottom of the same Test playground (not run): **1** *Test playground* tab ·
 **2** `status` = `all` · **3** `limit` = `25` · **4** `offset` = `0` ·
-**5** *Create tool*, grey until **Test**. `cluster_names` stays empty when
-`cluster_name` is used. Use the linked current schema for all 13 inputs, exact
+**5** `cluster_names` and **6** `subscription`, left empty (a report for one
+`cluster_name` uses neither) · **7** *Create tool*, grey until **Test**.
+Use the linked current schema for all 13 inputs, exact
 enums, defaults and bounds; read them back after saving. The October 11-input
 paging preview is [kept for reference](images/aks04-step02-03-typed-parameters.png).
 
@@ -722,7 +726,7 @@ an Azure CLI login or an alternate-identity fallback.
 ![Create a Python tool, Identity tab](images/newui-identity.png)
 
 **1** is the Identity tab; **2** is the **Enable Azure Identity** switch, left
-**Off**. In today's portal (checked on 16 November 2026) turning it on inserts
+**Off**. In the portal (checked on 16 November 2026) turning it on inserts
 four `# Azure Identity Authentication` lines (`DefaultAzureCredential` and an
 ARM token) at the top of the code, which this tool doesn't use and which stay
 after switching it off again: delete them if that happens. Do not enable broad
@@ -791,7 +795,7 @@ matter · **3** **Create** (not clicked in this read-only capture).
 
 ![Saved runtime skill: one tool and SKILL.md](images/newui-skill-readback.png)
 
-Saved readback (today's portal, existing lab skill): **1** *Skills* in the
+Saved readback (9 December 2026, existing lab skill): **1** *Skills* in the
 *Tools & skills* card · **2** search · **3** click the name · **4** the single
 attached report tool · **5** the saved `SKILL.md`. This is actual saved-component
 readback, not an empty form; the October readback is
@@ -814,6 +818,9 @@ and [`skills/aks-waf-live/SKILL.md`](skills/aks-waf-live/SKILL.md).
    **Create a custom agent**; **Create ▾ > Custom agent** is the same dialog).
 2. Set **Custom agent name** to **`aks-waf-live`** and paste the complete
    restricted instructions into **Instructions**. Do not use *Refine with AI*.
+   - **Description:** optional. It tells the main agent when to hand work to
+     this specialist; you can leave it empty, because this guide calls the
+     specialist with `/agent`.
 3. Select **Choose skills**, filter by `aks-waf-live`, tick **only
    `aks-waf-live`** and **Close panel**. Do not add system skills,
    other agents, connectors, shell/exec/write tools, handoffs, hooks or knowledge
@@ -833,8 +840,9 @@ arrow · **3** *Custom agent* (same dialog).
 
 ![Create a custom agent: name and instructions](images/newui-agent.png)
 
-**1** *Custom agent name* · **2** pasted *Instructions* · **3** *Choose skills* ·
-**4** *Choose tools*.
+**1** *Custom agent name* · **2** *Description*, optional and left empty ·
+**3** pasted *Instructions* · **4** *Choose skills*. *Choose tools* is further
+down the form (next two images).
 
 ![Choose skills: only aks-waf-live](images/newui-agent-skills.png)
 
@@ -852,7 +860,7 @@ arrow · **3** *Custom agent* (same dialog).
 
 ![Saved specialist with one selected tool and one runtime skill](images/newui-agent-readback.png)
 
-Saved readback (today's portal, existing lab specialist): **1** *Custom agents*
+Saved readback (9 December 2026, existing lab specialist): **1** *Custom agents*
 in the *Agents* card · **2** search · **3** click the name · **4** **Tools · 1** ·
 **5** the exact selected Python tool · **6** the allowed runtime skill. The
 existing global tools are not changed by this specialist. The October readback
@@ -874,7 +882,9 @@ permission.
    list; the chip **Agent: aks-waf-live** appears next to **+**. Typing `@` no
    longer opens a picker (the October deployment baseline used an
    `@aks-waf-live` mention), so confirm the chip rather than assuming a plain
-   mention selects the specialist.
+   mention selects the specialist. Skills are listed as slash commands too, so
+   typing `/aks-waf-live` straight away offers the skill of the same name, not
+   the specialist: type `/agent` first.
 
    ![New chat: /agent and the specialist name](images/newui-chat-pick.png)
 
@@ -914,8 +924,8 @@ permission.
 
    ![New chat: Agent chip and the report prompt](images/newui-chat-ready.png)
 
-   **1** chip *Agent: aks-waf-live* · **2** the prompt above with an exact
-   cluster name · **3** send (not clicked in this capture).
+   **1** chip *Agent: aks-waf-live* · **2** the prompt above (replace
+   `<AKS_NAME>` with an exact cluster name) · **3** send (not clicked in this capture).
 
    A fleet report collects up to 8 clusters in parallel: a few clusters take
    about a minute, 100 clusters several minutes. The reply summarizes clusters
@@ -1128,7 +1138,7 @@ schedule was created for the captured baseline.**
 
 ![Automation searched for the case's task name: no matching task](images/newui-automation-list.png)
 
-Today's portal (16 November 2026): **1** *Automation* · **2** search by the
+Portal of 9 December 2026: **1** *Automation* · **2** search by the
 template's task name `Monthly AKS configuration review` · **3** the actual
 no-results state (*No automations match the filters*). This is not a
 successful schedule/next-run receipt. The October readback with the same
@@ -1161,7 +1171,7 @@ snapshot**, the following is a complete proposed template to approve:
 |---|---|
 | Task name | `Monthly AKS configuration review` |
 | Response subagent | `aks-waf-live` |
-| Frequency / cron | **Custom cron (UTC)** / `0 9 1 * *` = first day at 09:00 UTC, only if chosen |
+| Frequency / cron | **Frequency** *Custom cron* and **Cron expression (UTC)** `0 9 1 * *` = first day at 09:00 UTC, only if chosen |
 | Scope | `cluster_names="all"`, one `subscription`, one `cluster_name` or exact comma-separated `cluster_names` (never both name selectors) |
 | Evidence meaning | Configuration/current Kubernetes samples at execution time, plus the **privately configured** billing timeframe; not a previous-month telemetry report |
 | Start on / model tier | Customer-approved activation date and usage policy |
@@ -1206,7 +1216,7 @@ Manual acceptance does not prove a future calendar trigger fired.
 
 ![Build + configure > Agent Canvas > Create ▾ > Trigger > Scheduled tasks, not a created task](images/newui-trigger-menu.png)
 
-The scheduling entry in today's Agent Canvas (16 November 2026), opened
+The scheduling entry in the Agent Canvas of 9 December 2026, opened
 without creating a task: **1** Build + configure · **2** Agent Canvas · **3** the
 ▾ arrow next to **Create** · **4** Trigger › · **5** *Scheduled tasks*.
 **Automation > Create ▾ > Scheduled task** opens the same form. The October
@@ -1255,8 +1265,8 @@ New-cloud captures remain **Not collected** until that deployment happens.
 | Current baseline local index / coverage | **94.44 / 100**, **15.13%** coverage; **18** evaluated, **101** Not evaluated, **1** N/A; not an official score or health assertion |
 | Current baseline billing | **295.82358809701833 USD**, MonthToDate **2026-10-01 to 2026-10-13T18:17:15Z**, **53** billed ResourceId rows; estimated savings `null` |
 | Earlier source **2026-10-13T14:41:50Z** | **53 workloads / 77 pods** were captured then; Nodes/PVs/StorageClasses had HTTP 403. Historical source plus later replay, not present Kubernetes recovery |
-| Real Builder captures, 2026-10-13 | Actual saved one-tool/one-skill specialist and the UI controls of that date; unsaved code/parameter/identity previews are identified as previews. Replaced in the steps by today's captures and kept for reference: [Test playground](images/aks04-step01-cluster-choice.png), [Python menu](images/aks04-step02-01-python-menu.png), [Code](images/aks04-step02-02-code.png), [paging](images/aks04-step02-03-typed-parameters.png), [Identity](images/aks04-step02-04-identity.png), [skill](images/aks04-step03-skill-readback.png), [specialist](images/aks04-step04-agent-readback.png), [scheduling](images/aks04-step07-scheduling.png), [Trigger menu](images/aks04-step07-create-menu.png) |
-| Real portal captures, 2026-11-16 (`newui-*`) | Today's portal with the guide's values, read-only: nothing saved, tested, sent or run; readbacks show the existing lab skill/specialist under the guide's names. Navigation and form evidence, not a new deployment, execution or download receipt |
+| Real Builder captures, 2026-10-13 | Actual saved one-tool/one-skill specialist and the UI controls of that date; unsaved code/parameter/identity previews are identified as previews. Replaced in the steps by the `newui-*` captures and kept for reference: [Test playground](images/aks04-step01-cluster-choice.png), [Python menu](images/aks04-step02-01-python-menu.png), [Code](images/aks04-step02-02-code.png), [paging](images/aks04-step02-03-typed-parameters.png), [Identity](images/aks04-step02-04-identity.png), [skill](images/aks04-step03-skill-readback.png), [specialist](images/aks04-step04-agent-readback.png), [scheduling](images/aks04-step07-scheduling.png), [Trigger menu](images/aks04-step07-create-menu.png) |
+| Real portal captures, 2026-12-09 (`newui-*`, first taken 2026-11-16) | The portal of 9 December 2026 with the guide's values, read-only: nothing saved, tested, sent or run; readbacks show the existing lab skill/specialist under the guide's names. Navigation and form evidence, not a new deployment, execution or download receipt |
 | Corrected two-scope package, **2026-10-14T09:25:00Z / 09:26:26Z** | Actual saved/read-back 12-input deployment; four automatic HTTP 200 downloads; both selectors, full JSON/CSV, observed/reference views, light/dark/mobile and print passed. First cluster: 19 Kubernetes 502s; second: stopped ARM configuration read without starting it |
 | New demo cluster / power scheduler | Not deployed or collected; no new paid cluster, roles or scheduler approval is implied by an existing-tool update |
 | Fleet build, **2026-11-17** | Local fleet tests (including 100 clusters across 20 subscriptions) and the LAB Test playground (two clusters, one subscription): discovery, `subscription` filter by name and ID, reports for all/one/two clusters and a query; see [TESTS.md](TESTS.md). Not a new production deployment. |
@@ -1266,7 +1276,10 @@ The verified baseline generic canonical source was
 (329,605 bytes). The captured private configured tool read back as
 `3aefbd5f0246deb91e5938e170472f84b4911a3aa95b630bbef59fa152f54096`,
 with 11 inputs, Identity preset Off and timeout 900. These are **dated baseline
-receipts**, not the hash of the newly integrated package.
+receipts**, not the hash of the newly integrated package. The current generic
+file has LF SHA-256
+`a5671e25c0e36011e8dd9ac889a594684617e9f246d31f8afc41f8b86a8c4910`
+(545,954 bytes; see [TESTS.md](TESTS.md)).
 
 The first updated deployment's generic canonical source was
 `29d8acac226272669715281a091db13585333322ba654caeecf08678d5841ef8`;

@@ -51,7 +51,7 @@ The same contract as JSON Schema: [`tool-parameters.schema.json`](tool-parameter
 |---|---|
 | Name | `finops-reviewer` |
 | Instructions | Paste [`subagent-instructions.txt`](subagent-instructions.txt) (copy below) |
-| Handoff description (Option B deploy script; today's portal form has no such field) | `Read-only Azure FinOps reviewer: monthly cost review of the whole environment with trend, where the money goes, cost per project, unusual days and jumps, budgets and forecast, savings (Advisor, idle and orphaned resources, commitments), allocation readiness and prioritised actions.` |
+| Description (optional; the Option B deploy script sets it as the handoff description) | `Read-only Azure FinOps reviewer: monthly cost review of the whole environment with trend, where the money goes, cost per project, unusual days and jumps, budgets and forecast, savings (Advisor, idle and orphaned resources, commitments), allocation readiness and prioritised actions.` |
 | Skills | Only `azure-finops-review` |
 | Tools | Only `generate-azure-finops-review` |
 

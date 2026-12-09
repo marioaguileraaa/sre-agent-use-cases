@@ -43,6 +43,9 @@ There are no integer parameters, hidden scopes or optional URLs.
    tabs *Form / YAML*; **Create ▾ > Custom agent** is the same dialog; older
    label **+ Create subagent**), name it `azure-backup-live` and paste
    the **complete subagent instructions block below**, without its fence.
+   **Description** is optional: it tells the main agent when to hand work to
+   this specialist; you can leave it empty, because this guide calls the
+   specialist with `/agent`.
    Explicitly select only `generate-azure-backup-report` in **Choose tools**
    and only `azure-backup-live` in **Choose skills** (filter, tick, **Close
    panel**). Empty tools inherit global tools; empty
@@ -89,7 +92,9 @@ changes, CLI/shell/load, schedule changes, Jira/Helix writes or any other tool.
 ## Report prompts
 
 First select **`azure-backup-live`** in **New chat** with `/agent` (chip **Agent:
-azure-backup-live**; typing `@` no longer opens a picker). The JSON below is the
+azure-backup-live**; typing `@` no longer opens a picker). Skills are listed as
+slash commands too, so typing `/azure-backup-live` straight away offers the
+skill of the same name, not the specialist: type `/agent` first. The JSON below is the
 expected call to inspect, not a command to
 execute manually. No CLI, token, subscription or credential is needed in chat.
 

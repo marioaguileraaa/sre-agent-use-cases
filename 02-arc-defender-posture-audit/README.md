@@ -233,7 +233,7 @@ permission. Have their owners confirm them before the session.
 | Runtime source access, LIVE only | Existing SRE Agent **user-assigned managed identity (UAMI)**, on the **monitored subscription** | Approved read access covering the entire fixed pipeline, not just the SRE host resource group. Step 0 explains Reader, identity discovery and scope checks. |
 | Missing-access administration | Separately authorized access administrator at each relevant scope | Authority to assign the already-approved role, such as `Microsoft.Authorization/roleAssignments/write` through **Role Based Access Control Administrator** or **User Access Administrator**, subject to conditions/PIM. This is not a runtime permission. |
 | Source readiness, LIVE only | Customer's Defender/platform owners | Existing plans, onboarding, assessments and index/telemetry readiness for the features the workshop intends to show. A paid plan alone is insufficient. |
-| Package access | Implementer | Access to this private repository, including any required SSO, or an approved offline copy of one reviewed revision. Do not make the repository public to obtain the files. |
+| Package access | Implementer | This GitHub repository, or an approved offline copy of one reviewed revision. |
 | Runtime packages/network/storage | Customer's SRE execution environment | `requests>=2.31,<3` and `azure-identity>=1.16,<2` for LIVE, runtime-available UAMI authentication, outbound public ARM access and a writable guarded artifact directory. SIMULATED uses the standard library only. |
 | Download review | Customer's operator | Permission to download/open security evidence, a current browser that can execute the self-contained report locally, and an approved evidence retention location. |
 
@@ -272,9 +272,9 @@ and [Defender for Cloud permissions](https://learn.microsoft.com/azure/defender-
 ## Package contents and migration
 
 Open a file link and select **Download raw file** in GitHub's file view to save
-a local copy for configuration/pasting. Private repository access is required;
-raw links do not bypass it. If GitHub is unavailable at the customer site, use
-an approved offline package with these filenames and the same reviewed revision.
+a local copy for configuration/pasting. If GitHub is unavailable at the
+customer site, use an approved offline package with these filenames and the
+same reviewed revision.
 The raw links in the setup steps target `main`; pin the approved commit for a
 controlled installation instead of mixing files downloaded on different dates.
 
@@ -289,7 +289,7 @@ controlled installation instead of mixing files downloaded on different dates.
 | [`monthly-task-prompt.md`](monthly-task-prompt.md) | Canonical task name, responder, cron and prompt. |
 | [`requirements.txt`](requirements.txt) | LIVE dependencies: requests and azure-identity. |
 | [`tests/`](tests/) | Offline source, schema, scope, risk, graph, encoding and exact transport-budget tests. |
-| [`images/`](images/) | 49 portal/report captures: 24 `newui-*` captures of today's portal (16 November 2026, read-only), 17 historical portal/chat captures with neutralized names and 8 sanitized report renders. The [catalogue](#screenshot-catalogue) identifies today's portal, general LIVE, older Arc-only LIVE and SIMULATED images separately. |
+| [`images/`](images/) | 49 portal/report captures: 24 `newui-*` captures of today's portal (9 December 2026, read-only), 17 historical portal/chat captures with neutralized names and 8 sanitized report renders. The [catalogue](#screenshot-catalogue) identifies today's portal, general LIVE, older Arc-only LIVE and SIMULATED images separately. |
 | [`evidence/linux-mde-verification.json`](evidence/linux-mde-verification.json) | Historical supplementary checks of two lab Linux hosts, not a live fleet-health API. |
 
 The stable scenario folder/README URL is retained. The old Python filename
@@ -314,18 +314,19 @@ green logo theme. No external script/font/logo is fetched by either report.
    Do not infer the target from your last CLI login or the agent's host
    subscription. This tool monitors **one fixed subscription**, not a tenant,
    management group, cross-subscription estate or arbitrary chat-selected scope.
-2. Find the runtime identity in the [Azure portal](https://portal.azure.com):
-   open the agent's resource group and the **Managed Identity** resource whose
-   name starts with `id-` (the user-assigned identity created with the agent),
-   or search **Managed Identities** for it. Today's SRE Agent portal has no
-   **Settings** entry in the agent menu (checked on 16 November 2026); older
-   versions of this guide opened **Settings > Azure settings > Managed
-   Identity > Go to Identity** instead. Use the identity attached to this
-   agent, not an unrelated similarly named `id-*` resource. With Azure CLI:
-   `az identity show --name <IDENTITY_NAME> --resource-group <RESOURCE_GROUP> --query clientId -o tsv`.
-3. On that managed identity's **Overview**, record the **Client ID** and the
-   **Object (principal) ID** privately. Cross-check the identity's resource
-   name, host subscription/resource group and assignment to this exact agent.
+2. Find the user-assigned managed identity attached to the agent. In the
+   [Azure portal](https://portal.azure.com) it is in the agent's resource
+   group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it
+   and record **Overview > Client ID** (and **Object (principal) ID** where a
+   role assignment needs it). Azure CLI returns both from the agent itself:
+
+   ```powershell
+   az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+   ```
+
+3. Keep the **Client ID** and the **Object (principal) ID** private. Cross-check
+   the identity's resource name, host subscription/resource group and
+   assignment to this exact agent, not an unrelated similarly named identity.
    [Agent identity](https://learn.microsoft.com/azure/sre-agent/agent-identity)
    distinguishes this UAMI from the internal system-assigned identity.
 4. Confirm that this UAMI is **available to the Python tool's execution
@@ -523,15 +524,15 @@ LIVE file, need the private inspiration PDF, or require any Azure dependency.
 
 ### 1.2 Open the creation dialog and fill the Code tab
 
-Select **Build + configure** (1, called **Builder** in earlier portal versions)
-> **Agent Canvas** (2, its first option) > the **Create ▾** drop-down arrow (3)
-> **Tool ›** (4) > **Python tool** (5). Use the arrow: the **Create** button
-itself opens the custom agent dialog. Use the creation flow even if no objects
-exist yet.
+Select **Build + configure** (1, called **Builder** in earlier portal
+versions) > **Agent Canvas** (2, its first option) > the **Create ▾** drop-down
+arrow (3) > **Tool ›** (4) > **Python tool** (5). Use the arrow: the **Create**
+button itself opens the custom agent dialog. Use the creation flow even if no
+objects exist yet.
 
 ![Build + configure > Agent Canvas > Create ▾ > Tool > Python tool](images/newui-menu.png)
 
-*Today's portal (16 November 2026): **1** Build + configure · **2** Agent Canvas ·
+*Today's portal (9 December 2026): **1** Build + configure · **2** Agent Canvas ·
 **3** the ▾ arrow next to **Create** (not the button) · **4** Tool › ·
 **5** **Python tool**. The blurred background objects are not part of this setup.
 [Open full resolution](images/newui-menu.png).*
@@ -607,14 +608,14 @@ for both tools: the LIVE code obtains its own ARM token and SIMULATED needs none
 *Today's Identity tab: **1** *Identity* tab · **2** *Enable Azure Identity*,
 left **Off**. [Open full resolution](images/newui-identity.png).*
 
-In today's portal (checked on 16 November 2026) the tab has only this switch.
-Turning it on inserts four lines at the top of the code (`# Azure Identity
-Authentication`, `DefaultAzureCredential` and an `AZURE_ARM_TOKEN` request) that
-this tool never uses and that **stay in the code even if you turn the switch
-off again**. If that happens, turn it off, delete those four lines in **Code**
-and test again. Older portal versions showed scope settings on this tab; if
-yours does, keep only ARM for this case, not Graph, Key Vault or Storage data
-scopes.
+In today's portal the tab has only this switch (checked on 9 December 2026).
+On 16 November 2026, turning it on inserted four lines at the top of the code
+(`# Azure Identity Authentication`, `DefaultAzureCredential` and an
+`AZURE_ARM_TOKEN` request) that this tool never uses and that **stayed in the
+code after turning the switch off again**. If that happens, turn it off, delete
+those four lines in **Code** and test again. Older portal versions showed scope
+settings on this tab; if yours does, keep only ARM for this case, not Graph,
+Key Vault or Storage data scopes.
 
 The retained 13 October service configuration stored `authEnabled=false` /
 `authScopes=null`; its codec deployment preserved these fields, and explicit
@@ -1089,13 +1090,16 @@ not remediate resources or manage its own setup.
    arrow (2) > **Custom agent** (3) opens the same dialog. Earlier portal
    versions called these objects *Sub Agents* or *subagents*; they represent the
    same specialist concept.
-2. Set **Custom agent name** to `defender-cloud-live`.
-   Open [the copy-ready instructions](subagent-instructions-and-prompts.md#defender-cloud-live-instructions)
-   from this approved revision. For a private local copy, open its
-   [file view](subagent-instructions-and-prompts.md) and select
-   **Raw / Download raw file**. Paste its complete LIVE instruction block into
-   **Instructions**, not the whole two-agent document. Do not use **Refine with
-   AI** or **View AI suggestions** to replace the reviewed boundaries.
+2. Set **Custom agent name** to `defender-cloud-live`, then:
+   - **Description:** optional. It tells the main agent when to hand work to
+     this specialist; you can leave it empty, because this guide calls the
+     specialist with `/agent`.
+   - **Instructions:** open [the copy-ready instructions](subagent-instructions-and-prompts.md#defender-cloud-live-instructions)
+     from this approved revision. For a private local copy, open its
+     [file view](subagent-instructions-and-prompts.md) and select
+     **Raw / Download raw file**. Paste its complete LIVE instruction block into
+     **Instructions**, not the whole two-agent document. Do not use **Refine with
+     AI** or **View AI suggestions** to replace the reviewed boundaries.
 3. Select **Choose skills**, filter by `defender-cloud-live`, tick **only**
    `defender-cloud-live` and **Close panel**.
    An empty "allowed" list can mean **all**, not none.
@@ -1118,10 +1122,11 @@ not remediate resources or manage its own setup.
 **2** the ▾ arrow · **3** *Custom agent* (same dialog).
 [Open full resolution](images/newui-agent-menu.png).*
 
-![Create a custom agent: name and instructions](images/newui-agent.png)
+![Create a custom agent: name, optional description and instructions](images/newui-agent.png)
 
-*Step 2: **1** *Custom agent name* · **2** pasted *Instructions* · **3** *Choose
-skills* · **4** *Choose tools*. [Open full resolution](images/newui-agent.png).*
+*Step 2: **1** *Custom agent name* · **2** *Description*, optional, left empty ·
+**3** pasted *Instructions* · **4** *Choose skills*. *Choose tools* is further
+down the form (next images). [Open full resolution](images/newui-agent.png).*
 
 ![Choose skills: only defender-cloud-live](images/newui-agent-skills.png)
 
@@ -1167,7 +1172,7 @@ one specialist.
 [Open full resolution](images/newui-agent-chips-arc-defender-retail.png).*
 
 After **Create**, the saved readback is the check. The two screenshots below
-are today's portal (16 November 2026), showing the existing lab specialists
+are today's portal (9 December 2026), showing the existing lab specialists
 with the guide's names:
 
 ![Saved LIVE specialist: Tools · 1, one tool and one skill](images/newui-agent-readback.png)
@@ -1222,6 +1227,9 @@ Python test playground alone does not validate specialist routing or downloads.
    **`defender-cloud-live`** in the list and confirm the chip
    **Agent: defender-cloud-live** next to **+**. Typing `@` no longer opens a
    picker. Confirm that the selected specialist is the one saved in Step 3.
+   Skills are listed as slash commands too, so typing `/defender-cloud-live`
+   straight away offers the skill of the same name, not the specialist: type
+   `/agent` first.
 2. Paste the normal-language report prompt below. Do not paste configured
    GUIDs, access tokens, source code or an old report link into the message.
 3. Inspect the actual tool call/trace: it must invoke
@@ -1437,7 +1445,8 @@ snapshot's exhaustive offline review.
 
 ### SIMULATED Arc report and questions
 
-If installed, start a **separate New chat**, type `/agent`, and select
+If installed, start a **separate New chat**, type `/agent` (not
+`/arc-defender-retail`, which offers the skill of the same name), and select
 **`arc-defender-retail`** before pasting these normal-language prompts.
 Expected report call: `simulate-arc-defender-retail({"operation":"report"})`,
 never the LIVE tool, a connector, a token request or a customer source read.
@@ -1538,10 +1547,10 @@ does not create or run a task, and no email/Teams connector is needed.
    place with approval. Do not create a duplicate or update an unrelated task
    merely because its name looks similar.
 3. If no owned task exists and recurring execution is approved, select
-   **Automation > Create ▾ > Scheduled task** (the other option is *HTTP
-   trigger*). **Build + configure > Agent Canvas > Create ▾ > Trigger › >
-   Scheduled tasks** is another entry point; verify the selected responder
-   either way.
+   **Automation > Create ▾ > Scheduled task** (the other options are *HTTP
+   trigger* and *Connector trigger*). **Build + configure > Agent Canvas >
+   Create ▾ > Trigger › > Scheduled tasks** is another entry point; verify the
+   selected responder either way.
 
 ![Automation > Create ▾ > Scheduled task](images/newui-task-menu.png)
 
@@ -2178,7 +2187,7 @@ performed by this documentation-only revision.
 
 ## Screenshot catalogue
 
-**Today's portal (16 November 2026).** The 24 `newui-*.png` images are real
+**Today's portal (9 December 2026).** The 24 `newui-*.png` images are real
 captures of the current SRE Agent portal on the lab agent, taken read-only:
 the guide's names, values and files were typed or pasted into the forms, but
 nothing was saved, tested, sent or run (**Create tool**, **Create**, **Create
@@ -2198,7 +2207,7 @@ below, which stay in `images/` for reference.
 | [Skill Choose tools](images/newui-skill-tools.png) | (1) search, (2) PythonFunctionTool group, (3) only the LIVE tool, (4) Close panel. |
 | [LIVE skill ready](images/newui-skill-chip.png) / [SIMULATED skill ready](images/newui-skill-chip-arc-defender-retail.png) | (1) tool chip, (2) `tools:` in the front matter, (3) Create. |
 | [Custom agent menu](images/newui-agent-menu.png) | (1) Create button, (2) Create ▾ arrow, (3) Custom agent. |
-| [Custom agent form](images/newui-agent.png) | (1) name, (2) instructions, (3) Choose skills, (4) Choose tools. |
+| [Custom agent form](images/newui-agent.png) | (1) name, (2) optional Description left empty, (3) instructions, (4) Choose skills; Choose tools is further down. |
 | [Choose skills](images/newui-agent-skills.png) / [Choose tools](images/newui-agent-tools.png) | Filter/search, the single tick and Close panel. |
 | [LIVE agent ready](images/newui-agent-chips.png) / [SIMULATED agent ready](images/newui-agent-chips-arc-defender-retail.png) | (1) skill chip, (2) tool chip, (3) Create. |
 | [LIVE saved readback](images/newui-agent-readback.png) / [SIMULATED saved readback](images/newui-agent-readback-arc-defender-retail.png) | Table view > Custom agents: Tools · 1, the only tool and the only skill. |
@@ -2293,64 +2302,64 @@ to copy an environment, assign Administrator or reuse private identifiers.
 
 ## Copy-Ready Bilingual Q&A Prompt Pack (Castellano & English)
 
-Select `/agent defender-cloud-live` (or `/agent arc-defender-live`) in **New chat** and use any of these prompts in **Spanish (Castellano)** or **English**. Typing `@` no longer opens a picker: with the **Agent: defender-cloud-live** chip selected, the leading `@defender-cloud-live` below is plain text and can be left out.
+In **New chat**, type `/agent`, pick `defender-cloud-live` (chip **Agent: defender-cloud-live**) and use any of these prompts in **Spanish (Castellano)** or **English**. Typing `@` no longer opens a picker, so the leading `@defender-cloud-live` below is plain text and can be left out. Every prompt uses only the tool's documented parameters and views.
 
 ### 1. Full 4-File Security Posture & Vulnerability Report / Informe Completo con los 4 Archivos
 - **Castellano:**
   ```text
-  @defender-cloud-live Genera el informe completo de postura de seguridad y vulnerabilidades en Microsoft Defender for Cloud (operation="report", scope_mode="all_resources", view="overview") y entregame los 4 archivos descargables (HTML, JSON, CSV de hallazgos y CSV de inventario) junto con el resumen ejecutivo.
+  @defender-cloud-live Genera el informe completo de postura de seguridad y vulnerabilidades en Microsoft Defender for Cloud (operation="report" y el resto de parametros en su valor predeterminado) y entregame los 4 archivos descargables (HTML, JSON, CSV de hallazgos y CSV de inventario) junto con el resumen ejecutivo.
   ```
 - **English:**
   ```text
-  @defender-cloud-live Generate the complete Microsoft Defender for Cloud security posture and vulnerability report (operation="report", scope_mode="all_resources", view="overview") and deliver all 4 downloadable files (HTML, JSON, findings CSV, and inventory CSV) along with the executive summary.
+  @defender-cloud-live Generate the complete Microsoft Defender for Cloud security posture and vulnerability report (operation="report", every other parameter at its default) and deliver all 4 downloadable files (HTML, JSON, findings CSV, and inventory CSV) along with the executive summary.
   ```
 
 ### 2. High & Critical Severity Recommendations Drill-Down / Consulta de Recomendaciones Críticas y Altas
 - **Castellano:**
   ```text
-  @defender-cloud-live Consulta en modo query las recomendaciones Unhealthy de severidad High (operation="query", view="recommendations", status="Unhealthy", severity="High") y muestrame los controles mas urgentes, el numero de recursos afectados y la accion de remediacion recomendada.
+  @defender-cloud-live Consulta en modo query las recomendaciones Unhealthy de severidad tecnica Critical y High (operation="query", view="findings", status="Unhealthy", severity="Critical" y despues severity="High") y muestrame las recomendaciones mas urgentes, el numero de recursos afectados y la remediacion que indica la fuente. Manten el riesgo nativo separado de la severidad tecnica.
   ```
 - **English:**
   ```text
-  @defender-cloud-live Query the Unhealthy High-severity recommendations (operation="query", view="recommendations", status="Unhealthy", severity="High") and show the most urgent security controls, affected resource counts, and recommended remediation steps.
+  @defender-cloud-live Query the Unhealthy recommendations with Critical and High technical severity (operation="query", view="findings", status="Unhealthy", severity="Critical", then severity="High") and show the most urgent recommendations, affected resource counts, and the source remediation steps. Keep native risk separate from technical severity.
   ```
 
 ### 3. Software Vulnerabilities (CVEs) & Exploitability / Vulnerabilidades de Software (CVEs) en Maquinas
 - **Castellano:**
   ```text
-  @defender-cloud-live Consulta las vulnerabilidades de software y sub-assessments detectadas en las maquinas (operation="query", view="vulnerabilities", severity="High") y resume que servidores concentran mas CVEs criticas o altas y que cobertura real tiene el sensor de vulnerabilidades.
+  @defender-cloud-live Consulta las vulnerabilidades de software de las maquinas (operation="query", view="vulnerabilities", severity="High") y resume que servidores concentran mas ocurrencias de CVEs de severidad High. Manten la salud independiente del sensor como Unknown: esta fuente no la recoge.
   ```
 - **English:**
   ```text
-  @defender-cloud-live Query the machine software vulnerabilities and sub-assessments (operation="query", view="vulnerabilities", severity="High") and summarize which servers concentrate the most High/Critical CVEs and the actual coverage of the vulnerability sensor.
+  @defender-cloud-live Query the machine software vulnerabilities (operation="query", view="vulnerabilities", severity="High") and summarize which servers concentrate the most High-severity CVE occurrences. Keep independent sensor health Unknown: this source does not collect it.
   ```
 
 ### 4. Hybrid Azure Arc vs. Native Azure Machines Comparison / Comparativa entre Servidores Azure Arc y Recursos Nativos
 - **Castellano:**
   ```text
-  @defender-cloud-live Compara la postura de seguridad de las maquinas hibridas Azure Arc (scope_mode="arc_machines") frente al resto de recursos Azure: cuantas maquinas Arc estan Connected vs Disconnected/Expired y que agentes o extensiones de Defender for Servers faltan o fallan?
+  @defender-cloud-live Compara la postura de seguridad de las maquinas hibridas Azure Arc frente al resto de recursos Azure (operation="query", view="inventory", con los filtros connectivity y mde): cuantas maquinas Arc estan Connected vs Disconnected/Expired y cuales tienen la extension de Defender for Endpoint fallida o ausente? El estado de la extension no es la salud del sensor.
   ```
 - **English:**
   ```text
-  @defender-cloud-live Compare the security posture of hybrid Azure Arc machines (scope_mode="arc_machines") against native Azure resources: how many Arc machines are Connected vs Disconnected/Expired, and which Defender for Servers agents or extensions are missing or failing?
+  @defender-cloud-live Compare the security posture of hybrid Azure Arc machines against native Azure resources (operation="query", view="inventory", with the connectivity and mde filters): how many Arc machines are Connected vs Disconnected/Expired, and which have a failed or missing Defender for Endpoint extension? Extension state is not sensor health.
   ```
 
 ### 5. Attack Paths, Secure Score & Foundational vs. Paid CSPM / Rutas de Ataque, Secure Score y Limites de Plan CSPM
 - **Castellano:**
   ```text
-  @defender-cloud-live Consulta el estado del Secure Score y las rutas de ataque (operation="query", view="attack_paths") e indica claramente si hay Attack Paths expuestos o si el conteo es cero/no evaluado por limites del plan Defender CSPM en la suscripcion.
+  @defender-cloud-live Consulta el Secure Score (operation="query", view="posture") y las rutas de ataque (view="attack_paths") e indica claramente si hay Attack Paths expuestos o si el conteo es cero/no evaluado por limites del plan Defender CSPM en la suscripcion.
   ```
 - **English:**
   ```text
-  @defender-cloud-live Query the Secure Score and attack paths (operation="query", view="attack_paths") and state clearly whether active attack paths exist or whether the count reflects Defender CSPM plan boundaries in the subscription.
+  @defender-cloud-live Query the Secure Score (operation="query", view="posture") and the attack paths (view="attack_paths") and state clearly whether attack paths exist or whether the count reflects Defender CSPM plan boundaries in the subscription.
   ```
 
 ### 6. Top 5 Prioritized Security Remediation Actions / Top 5 Acciones Prioritarias de Remediacion
 - **Castellano:**
   ```text
-  @defender-cloud-live A partir de los hallazgos del informe, dame un plan priorizado con las 5 acciones de mayor reduccion de riesgo para el equipo de Seguridad e Infraestructura, indicando recursos afectados, severidad y esfuerzo estimado.
+  @defender-cloud-live Usa las acciones de revision priorizadas (operation="query", view="actions", limit=5) y dame las 5 acciones principales para el equipo de Seguridad e Infraestructura, con los recursos afectados, el riesgo nativo y la severidad tecnica por separado y la remediacion que indica la fuente. No inventes esfuerzo, ahorros ni puntuaciones de riesgo.
   ```
 - **English:**
   ```text
-  @defender-cloud-live Based on the report findings, provide a prioritized top-5 risk-reduction action plan for the Security and Infrastructure teams, specifying affected resources, severity, and remediation scope.
+  @defender-cloud-live Use the prioritized review actions (operation="query", view="actions", limit=5) to give the top 5 actions for the Security and Infrastructure teams, with affected resources, native risk and technical severity kept separate, and the source remediation steps. Do not invent effort, savings or risk scores.
   ```

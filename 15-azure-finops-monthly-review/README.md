@@ -185,7 +185,7 @@ Cost Management can also copy resource group and subscription tags onto the cost
 
 | Task | Role needed | Where |
 |---|---|---|
-| Create the tool, skill, subagent and task | **SRE Agent Administrator** | On the SRE Agent resource. Azure Owner/Contributor do **not** replace it |
+| Create the tool, skill, subagent and task | **SRE Agent Administrator**, or **SRE Agent Author** + **SRE Agent Standard User** ([user roles](https://learn.microsoft.com/azure/sre-agent/user-roles)) | On the SRE Agent resource. Azure Owner/Contributor do **not** replace them |
 | Assign **Reader** to the agent identity | Owner, User Access Administrator or Role Based Access Control Administrator | On each subscription to review, or on a Management Group |
 
 | Permission the agent identity receives | Why |
@@ -211,21 +211,25 @@ The report is in English. The agent answers in the user's language (English by d
 
 ## Step 1 - Get the SRE Agent identity
 
-You need the **Client ID** of the managed identity the SRE Agent uses (for the tool code). In the Azure portal: SRE Agent resource → **Identity** → the user-assigned identity → **Overview**. Or with Azure CLI:
+You need the **Client ID** of the managed identity the SRE Agent uses (for the tool code, step 4).
 
-```bash
-az resource show -g <agent-resource-group> -n <agent-name> \
-  --resource-type Microsoft.App/agents \
-  --query "identity.userAssignedIdentities.*.clientId" -o tsv
+Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
+
+```powershell
+az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
 ```
 
-> The grant script in step 3 (Form B) finds the Client ID for you from the agent name.
+The output lists the identity with its `clientId` and `principalId`.
+
+> The grant script of step 3 only needs the Client ID (it looks up the principal itself), and its Form B finds the Client ID for you from the agent name.
 
 ## Step 2 - Download the package
 
 Download this folder from the repository (or clone the repository) and open it in Azure Cloud Shell or on your machine. Keep the file names and relative folders.
 
 ## Step 3 - Grant the read-only permissions
+
+Run the script with Azure CLI signed in (`az login`; Azure Cloud Shell works) as a user with **Owner**, **User Access Administrator** or **Role Based Access Control Administrator** on each scope where it has to assign a role. The Reader step skips scopes where the identity already has Reader, Contributor or Owner.
 
 **Form A - you already have the Client ID:**
 
@@ -244,8 +248,10 @@ Download this folder from the repository (or clone the repository) and open it i
 
 Options:
 
-- `-ManagementGroupId <mg-id>`: assigns **Reader** on a Management Group instead (inherited by all its subscriptions).
+- `-ManagementGroupId <mg-id>`: assigns **Reader** on a Management Group instead (inherited by all its subscriptions). Without `-SubscriptionIds`, the script then prints `SUBSCRIPTION_IDS = []` and `MANAGEMENT_GROUP_ID = "<mg-id>"` for step 4.
 - `-IncludeCostManagementReader`: also assigns **Cost Management Reader** on the same scopes.
+- Form B without `-SubscriptionIds` or `-ManagementGroupId`: Reader is granted on the agent's subscription (`-SubscriptionId`).
+- Form B with `-IdentityClientId <client-id>`: picks that identity when the agent has more than one user-assigned identity.
 
 The script runs 4 steps (`== 1/4` … `== 4/4`), is idempotent (`[assigned]` / `[already exists]`) and ends with:
 
@@ -302,7 +308,7 @@ There are two equivalent options. Use **Option A** the first time, to understand
 
 ### Option A - From the portal (recommended the first time)
 
-The screenshots show today's portal (16 November 2026) with the files of this folder; nothing was saved, tested or sent while taking them. Red numbered boxes show where to click.
+The screenshots show the portal on 9 December 2026 with the files of this folder (the CONFIGURE-lines view of ③ was captured on 16 November 2026; that dialog has not changed); nothing was saved, tested or sent while taking them. Red numbered boxes show where to click.
 
 #### 5.1 Python tool
 
@@ -392,15 +398,17 @@ Read-only monthly Azure FinOps review of the configured subscriptions (Cost Mana
 
 **1** **Create** button (opens the form directly) · **2** the ▾ arrow · **3** *Custom agent* (same form).
 
-**⑫** Set **Custom agent name** to `finops-reviewer` and paste [`subagent-instructions.txt`](subagent-instructions.txt) in **Instructions**. Do not use *Refine with AI* or *View AI suggestions*. Today's form has no *Handoff description* field; the deploy script of Option B still sets this one through the API:
+**⑫** Set **Custom agent name** to `finops-reviewer` and paste [`subagent-instructions.txt`](subagent-instructions.txt) in **Instructions**. Do not use *Refine with AI* or *View AI suggestions*.
+
+- **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`. If you fill it in, use the handoff description that the deploy script of Option B sets through the API:
 
 ```text
 Read-only Azure FinOps reviewer: monthly cost review of the whole environment with trend, where the money goes, cost per project, unusual days and jumps, budgets and forecast, savings (Advisor, idle and orphaned resources, commitments), allocation readiness and prioritised actions.
 ```
 
-![Create a custom agent: name and instructions](images/newui-agent.png)
+![Create a custom agent: name, description and instructions](images/newui-agent.png)
 
-**1** *Custom agent name* · **2** *Instructions* · **3** *Choose skills* · **4** *Choose tools*.
+**1** *Custom agent name* · **2** *Description*, optional, left empty · **3** *Instructions* · **4** *Choose skills* (*Choose tools* is just below it).
 
 **⑬** In **Choose skills**, filter `azure-finops-review`, tick only that skill (it appears under the *User* group) and select **Close panel**.
 
@@ -424,7 +432,7 @@ After saving, the three objects are listed in **Agent Canvas → Table view**: t
 
 ### Option B - By script (2 minutes)
 
-This option needs `az login` with a user that has **SRE Agent Administrator** on the agent. The script reads the files of this folder and writes your Client ID and subscriptions into the code, so step 4 is not needed. It creates or updates the components idempotently.
+This option needs `az login` with a user that has **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. The script reads the files of this folder and writes your Client ID and subscriptions into the code, so step 4 is not needed. It creates or updates the components idempotently.
 
 ```bash
 # 1) Dry run: validates the configuration without touching anything
@@ -555,7 +563,7 @@ CSV cells are protected against formula injection.
 
 ## Step 7 - Schedule the monthly review
 
-**⑱** Open **Automation** (left menu) → **Create ▾** → **Scheduled task** (the other option is *HTTP trigger*).
+**⑱** Open **Automation** (left menu) → **Create ▾** → **Scheduled task** (the other options are *HTTP trigger* and *Connector trigger*).
 
 ![Automation → Create ▾ → Scheduled task](images/newui-task-menu.png)
 
@@ -593,7 +601,7 @@ This guide schedules the review **monthly** because that is the classic FinOps c
 |---|---|---|---|
 | **Monthly** (this guide) | `0 7 3 * *` | The authoritative review of the closed month, for finance and the monthly cost meeting | An overrun that starts on the 5th is visible on the 3rd of the next month |
 | **Weekly** (recommended for customers) | `0 7 * * 1` (Mondays) | The same report every Monday: month to date, forecast against the budget, new idle resources and jumps while you can still act this month | 4-5 runs a month instead of 1: more agent runs and Cost Management queries (4 per subscription each time) |
-| **Daily** (anomaly alerts) | `0 7 * * *` with the prompt `@finops-reviewer Run operation=query view=anomalies and tell me only about unusual days of this month` | Early warning of a spike two days after it happens (the time Cost Management needs to settle the day) | About 30 runs a month; the daily answer is only as fresh as Cost Management's data; keep the full report weekly or monthly |
+| **Daily** (anomaly alerts) | `0 7 * * *` with the prompt `@finops-reviewer Run operation=query view=anomalies and tell me only about unusual days of this month, with their drivers.` | Early warning of a spike two days after it happens (the time Cost Management needs to settle the day) | About 30 runs a month; the daily answer is only as fresh as Cost Management's data; keep the full report weekly or monthly |
 
 Each run reads Cost Management with 4 queries per subscription, plus 4 Azure Resource Graph queries, the budgets and the tag keys: the queries themselves are free, but every run is an agent conversation that consumes Azure SRE Agent usage, and Cost Management throttles frequent queries on the same scope. A weekly report plus a daily `anomalies` query is a good balance for most customers. Cost Management's own [anomaly alerts](https://learn.microsoft.com/azure/cost-management-billing/understand/analyze-unexpected-charges) are a free complement for subscription-level spikes.
 
@@ -644,7 +652,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | Every project is *Unallocated*, or the finding *No project tag found* | No tag name looks like a project, application, cost center or team | Set `PROJECT_TAG_KEYS` (line 44) to your tag, or map resource groups with `PROJECT_RG_RULES` (line 45) |
 | The wrong tag was picked for the projects | Another tag covers more cost or has a better name | Set `PROJECT_TAG_KEYS`, or ask the agent to use your tag (`project_tag`) for one run |
 | A project's past months look low | Resources deleted before the review have no tag in Azure Resource Graph | Expected; the cost-record tag step catches them when Cost Management recorded the tag; tag inheritance in Cost Management helps |
-| HTTP 401/403 in the deploy script | Your user lacks **SRE Agent Administrator** | Assign that role on the agent; Azure Owner does not replace it |
+| HTTP 401/403 in the deploy script | Your user lacks the SRE Agent roles | Assign **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent; Azure Owner does not replace them |
 | The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill and that tool |
 
 ## Security and limits
@@ -662,7 +670,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
   - Marketplace invoices outside Cost Management, and credits or refunds at billing-account level;
   - usage inside resources (idle databases, oversized clusters) beyond what Azure Advisor reports.
 - **Data handling.** The files contain costs, resource names and IDs. Treat them as internal confidential data.
-- **Screenshots** in this guide come from a Microsoft lab tenant; subscriptions, resource names and identifiers are pseudonymized or redacted. The portal screenshots of steps 5-7 were refreshed on 16 November 2026 without saving anything; the chat answers come from an earlier run.
+- **Screenshots** in this guide come from a Microsoft lab tenant; subscriptions, resource names and identifiers are pseudonymized or redacted. The portal screenshots of steps 5-7 show the portal on 9 December 2026 (the CONFIGURE-lines view on 16 November 2026) and were taken without saving anything; the chat answers come from an earlier run.
 
 ## Copy-ready prompts
 

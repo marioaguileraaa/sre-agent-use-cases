@@ -62,7 +62,7 @@ reference proposal**.
 > limits **Tool Name** to 36 characters, so this guide's tool is now named
 > `databricks-dependency-report`; the file you paste keeps its name,
 > `generate-databricks-dependency-report.py`. The portal screenshots of
-> Steps 2 to 5 were recaptured on 2026-11-16 in today's portal (**Build +
+> Steps 2 to 5 were recaptured on 2026-11-16 (and again on 2026-12-09, except the two saved-object readbacks) in today's portal (**Build +
 > configure → Agent Canvas**, **Custom agents**, `/agent` in chat) and show the
 > new name. The October test result, readiness chat and evidence (receipt,
 > connected-run card) keep the previous name
@@ -95,6 +95,24 @@ reference proposal**.
 > calls at about 100 seconds (see [Limits and timings](#limits-and-timings)).
 > The case without in-workspace access is covered by the offline tests and the
 > simulated sample run.
+
+> [!NOTE]
+> **Checked on 9 December 2026.** The tool, schema, skill and subagent
+> instructions are unchanged since 17 November, so an agent set up since then
+> needs no update. On a new, empty Premium workspace in a same-tenant lab, the
+> grant script added the identity (status `OK`); the tool, configured with the
+> tenant and the Client ID only, found the workspace with `list_workspaces` in
+> about 2 seconds and, with the detailed cost analysis off, read 30 of 37
+> sources (the two admin-only sources `denied`, as expected) and wrote the four
+> files. Steps 2 to 5 were walked through again in today's portal (read-only)
+> and 12 of their 14 screenshots recaptured (the saved-tool and saved-specialist
+> readbacks are from 16 November): the **Create a custom agent** form now has
+> an optional **Description** field.
+
+> [!TIP]
+> **Agent and workspaces in the same tenant?** Skip the cross-tenant sections:
+> read [Prerequisites](#prerequisites) and [Files to download](#files-to-download),
+> then follow Steps 0 to 5.
 
 ## Contents
 
@@ -131,7 +149,7 @@ reference proposal**.
 | Workload and exact scope | Every `Microsoft.Databricks/workspaces` instance the agent identity can read in its tenant, auto-discovered with one fixed Azure Resource Graph query (up to 500 listed, up to 50 per report), or the configured `APPROVED_WORKSPACES` list for cross-tenant workspaces; their Workspace/Unity Catalog REST metadata and whitelisted associated Azure resources. |
 | Exclusions | No cluster or SQL Warehouse start/stop, no `/api/2.0/sql/statements` execution (except the fixed read-only `system.billing.usage` statement when `system_tables_warehouse_id` is set; off by default), no `system.access.table_lineage` SQL queries, no `/api/2.0/secrets/get` secret-value reads, no `spark_env_vars` / `spark_conf` / init-script bodies / notebook source / job parameter values, and no RBAC or Unity Catalog grants. |
 | Provenance | Live collector outputs carry collector-path label `LIVE` (`provenance="LIVE"` in `configuration_required` readiness responses identifies the live code path, not a connected source); isolated unit/UI test fixtures are permanently labeled `SIMULATED` and `LAB` inside `tests/`, and the English sample run in `sample-run/` (a fleet of four simulated workspaces) is labeled `SIMULATED`. |
-| Validation state | Code `OFFLINE_VALIDATED` (67 unit, browser UI, media and privacy tests passing on `2026-11-17`); native SRE tool/skill/specialist saved, read back and readiness-validated on `2026-10-16` ([`native-readiness-validation.json`](native-readiness-validation.json)); fleet discovery (`list_workspaces`) and reports of all workspaces and of one workspace (detailed cost analysis off) run live in a same-tenant lab agent through the Python tool **Test playground** on `2026-11-17`; colleague Tenant-B Databricks source remains `UNKNOWN_NOT_CONFIGURED` / `NOT_RUN`. |
+| Validation state | Code `OFFLINE_VALIDATED` (67 unit, browser UI, media and privacy tests passing on `2026-11-17`); native SRE tool/skill/specialist saved, read back and readiness-validated on `2026-10-16` ([`native-readiness-validation.json`](native-readiness-validation.json)); fleet discovery (`list_workspaces`) and reports of all workspaces and of one workspace (detailed cost analysis off) run live in a same-tenant lab agent through the Python tool **Test playground** on `2026-11-17`; on `2026-12-09` the grant script, `list_workspaces` and a one-workspace report (detailed cost analysis off) were run again on a new, empty lab workspace; colleague Tenant-B Databricks source remains `UNKNOWN_NOT_CONFIGURED` / `NOT_RUN`. |
 | Runtime specialist model | Platform-supported Azure SRE Agent default (`llmModelName=null`). *(Authoring note: repository authoring subagents ran on `Gemini 4 Argon` with `high` reasoning and `1M` context, which is a Copilot coding-agent setting and not an Azure SRE Agent runtime field.)* |
 
 ## How scope works: every readable workspace, selected from chat
@@ -232,7 +250,7 @@ place.
 | Constant / Field | Who provides it | How to find it |
 |---|---|---|
 | `SRE_TENANT_ID` | You (Tenant A) | Azure Portal (Tenant A) > **Microsoft Entra ID > Overview > Tenant ID** |
-| `MANAGED_IDENTITY_CLIENT_ID` | You (Tenant A) | Azure Portal (Tenant A) > **Managed Identities** > the user-assigned identity attached to the SRE Agent (`id-…`) > **Overview > Client ID** (also record **Object (principal) ID** for FIC `subject` / Lighthouse RBAC). Today's SRE Agent menu has no **Settings** page. |
+| `MANAGED_IDENTITY_CLIENT_ID` | You (Tenant A) | Azure Portal (Tenant A) > the agent's resource group > the user-assigned identity attached to the SRE Agent (named `id-…` or `<agent-name>-<suffix>`) > **Overview > Client ID** (also record **Object (principal) ID** for FIC `subject` / Lighthouse RBAC), or the `az resource show` command of [Step 0](#step-0---identify-the-reporting-identity-and-grant-read-access). |
 | `TARGET_TENANT_ID` | Colleague (Tenant B) | Azure Portal (Tenant B) > **Microsoft Entra ID > Overview > Tenant ID** |
 | `SUBSCRIPTION_ID` | Colleague (Tenant B) | Azure Portal (Tenant B) > **Azure Databricks workspace > Overview > Subscription ID** (or set it as the entry's own `subscription_id`) |
 | `<COLLEAGUE_DATABRICKS_WORKSPACE_NAME>` | Colleague (Tenant B) | Exact ARM resource name of `Microsoft.Databricks/workspaces` (the key of its `APPROVED_WORKSPACES` entry) |
@@ -512,17 +530,21 @@ Markdown files (never an HTML sign-in wrapper):
 - One-time grant of read-only access to every workspace (same tenant; run by an administrator): [`grant-databricks-permissions.ps1`](grant-databricks-permissions.ps1) (see [Step 0](#step-0---identify-the-reporting-identity-and-grant-read-access))
 - Pinned rule catalog (already embedded in the standalone tool): [`rules_catalog.json`](rules_catalog.json)
 - Public native-readiness validation receipt: [`native-readiness-validation.json`](native-readiness-validation.json)
-- Public visual evidence manifest (33 annotated PNGs: the 19 images of the October and November 2026 evidence, report images regenerated on 2026-11-17, plus 14 portal screenshots recaptured on 2026-11-16): [`visual-evidence.json`](visual-evidence.json)
+- Public visual evidence manifest (33 annotated PNGs: the 19 images of the October and November 2026 evidence, report images regenerated on 2026-11-17, plus 14 screenshots of today's portal, 12 of them recaptured on 2026-12-09): [`visual-evidence.json`](visual-evidence.json)
 - English sample run with simulated data (the four files of one fleet report: four workspaces in three subscriptions): [`sample-run/`](sample-run/)
 
 ## Step 0 - Identify the reporting identity and grant read access
 
-1. Today's SRE Agent menu has no **Settings** page. In the Azure portal, open
-   **Managed Identities** > the user-assigned identity attached to the SRE Agent
-   (`id-…`) > **Overview** and record both **Client ID** (for
-   `MANAGED_IDENTITY_CLIENT_ID`) and **Object (principal) ID** (for Entra FIC
-   `subject` or Azure RBAC assignments), or run
-   `az identity show --name <IDENTITY_NAME> --resource-group <IDENTITY_RG> --query "{clientId:clientId, principalId:principalId}" -o table`.
+1. Find the user-assigned managed identity attached to the agent. In the
+   Azure portal it is in the agent's resource group, named `id-…` or after the
+   agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID**
+   (for `MANAGED_IDENTITY_CLIENT_ID`) and **Object (principal) ID** (for Entra
+   FIC `subject` or Azure RBAC assignments). Azure CLI returns both from the
+   agent itself:
+
+   ```powershell
+   az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
+   ```
 2. Confirm your SRE Agent's tenant GUID (`SRE_TENANT_ID`). When the Databricks
    workspaces are in the same tenant, `TARGET_TENANT_ID` is the same value.
 3. **Same tenant (recommended): run
@@ -554,7 +576,16 @@ Markdown files (never an HTML sign-in wrapper):
    only). A workspace that fails (runner not admin, private network, workspace
    never opened) is recorded and the script continues; at the end it prints a
    summary and writes `databricks-access-summary.csv`. It generates nothing to
-   paste. Re-running it is safe and gives `CAN_VIEW` on jobs, pipelines and
+   paste. The **Status** column of the summary:
+
+   | Status | What to do |
+   |---|---|
+   | `OK` | Nothing: the identity reads this workspace. |
+   | `NOT INITIALIZED: open it once from the Azure portal (Launch Workspace) and re-run` | The workspace has never been opened. Open it once with **Launch Workspace** (in a tenant with no Databricks account yet, first complete the account setup it asks for) and run the script again. |
+   | `NO ACCESS: your user is not a Workspace Admin` | A Workspace Admin of that workspace runs the script with `-Workspaces "<sub>/<rg>/<name>"`. |
+   | `NO ACCESS: the workspace is not reachable (private network or DNS)` | Expected for a private workspace: the report keeps its Azure-side review. |
+
+   Re-running it is safe and gives `CAN_VIEW` on jobs, pipelines and
    warehouses created since. A workspace it could not reach still gets its
    Azure-side review and appears in the report without in-workspace access. To
    grant by hand instead, use the least-privilege matrix of
@@ -614,7 +645,7 @@ own keys and defaults (`cost_analysis_enabled`, `system_tables_warehouse_id`,
 
    ![Build + configure > Agent Canvas > Create ▾ > Tool > Python tool](images/newui-menu.png)
 
-   *Agent Canvas in today's portal (`newui-menu.png`, captured 2026-11-16): **(1)** **Build + configure** (left menu, formerly Builder); **(2)** **Agent Canvas**, its first item; **(3)** the **Create ▾** arrow, not the **Create** button body; **(4)** **Tool ›**; **(5)** **Python tool**. The canvas behind the menu is blurred.*
+   *Agent Canvas in today's portal (`newui-menu.png`, captured 2026-12-09): **(1)** **Build + configure** (left menu, formerly Builder); **(2)** **Agent Canvas**, its first item; **(3)** the **Create ▾** arrow, not the **Create** button body; **(4)** **Tool ›**; **(5)** **Python tool**. The canvas behind the menu is blurred.*
 
 2. Name the tool **`databricks-dependency-report`** (**Tool Name** accepts at
    most 36 characters), set **Timeout (seconds)** to **900** (the default is
@@ -648,9 +679,7 @@ own keys and defaults (`cost_analysis_enabled`, `system_tables_warehouse_id`,
 4. There is no parameter editor: the portal reads the **13** typed inputs from
    the `def main(...)` signature of the pasted file, matching
    [`tool-parameters.schema.json`](tool-parameters.schema.json) (`limit` and
-   `offset` are `int`). The screenshots of this step were captured on
-   2026-11-16, before `subscription` was added: today the last box is
-   `subscription`.
+   `offset` are `int`); the 13th and last box is `subscription`.
 
 | Parameter | Runtime type | Default | Allowed values / constraint |
 |---|---|---|---|
@@ -677,11 +706,11 @@ own keys and defaults (`cost_analysis_enabled`, `system_tables_warehouse_id`,
    `list_workspaces` (about 2 seconds): a report can outlast the playground's
    cut at about 100 seconds, so run reports from chat (Step 5).
 
-   ![Test playground with the 12 parameter boxes, top](images/newui-playground.png)
+   ![Test playground with the 13 parameter boxes, top](images/newui-playground.png)
 
-   ![Test playground with the 12 parameter boxes, bottom](images/newui-playground-b.png)
+   ![Test playground with the 13 parameter boxes, bottom](images/newui-playground-b.png)
 
-   ***Test playground** tab (`newui-playground.png`, `newui-playground-b.png`, captured before `subscription` was added): top **(1)** the tab; **(2)** **Test**; **(3)** `operation` = `report`; **(4)** `view` = `summary`; **(5)** **Create tool**, grey until a test has run. Bottom: **(2)** `limit` = `25` and **(3)** `offset` = `0` (number boxes); `classification`, `area`, `level`, `severity` and `status` = `all` are typed above them. Today an empty `subscription` box follows `offset`.*
+   ***Test playground** tab (`newui-playground.png`, `newui-playground-b.png`): top **(1)** the tab; **(2)** **Test**; **(3)** `operation` = `report`; **(4)** `view` = `summary`; **(5)** **Create tool**, grey until a test has run. Bottom: **(2)** `limit` = `25` and **(3)** `offset` = `0` (number boxes), with the empty `subscription` box below them; **(4)** **Create tool**. `classification`, `area`, `level`, `severity` and `status` = `all` are typed above `limit`.*
 
 5. **Native unconfigured test boundary (`Function test succeeded` vs
    `configuration_required`):** Click **Test**; **Create tool** (and **Save**
@@ -754,6 +783,9 @@ In **Build + configure → Agent Canvas**, click the **Create** button (it opens
 form) and configure:
 
 - **Custom agent name:** `databricks-dependency-live`
+- **Description:** optional. It tells the main agent when to hand work to
+  this specialist; you can leave it empty, because this guide calls the
+  specialist with `/agent`.
 - **Model:** Platform-supported default (`llmModelName=null`; the form has no model field; do not invent custom model/reasoning/context fields in the SRE runtime configuration)
 - **Choose skills:** Only `databricks-dependency-live`
 - **Choose tools:** Only `databricks-dependency-report` (same panel as in Step 3: search, expand **PythonFunctionTool**, tick the tool, **Close panel**; never leave it empty)
@@ -765,7 +797,7 @@ form) and configure:
 
 ![Create a custom agent with name and pasted instructions](images/newui-agent.png)
 
-***Create a custom agent** (`newui-agent.png`): **(1)** **Custom agent name** `databricks-dependency-live`; **(2)** **Instructions** with the pasted copy-ready block; **(3)** **Choose skills**; **(4)** **Choose tools**.*
+***Create a custom agent** (`newui-agent.png`): **(1)** **Custom agent name** `databricks-dependency-live`; **(2)** **Description**, optional, left empty; **(3)** **Instructions** with the pasted copy-ready block; **(4)** **Choose skills** (**Choose tools** is just below it).*
 
 ![Create a custom agent with explicit skill and tool chips](images/newui-agent-chips.png)
 
@@ -796,7 +828,9 @@ establish the configured restriction. Do not modify Global Settings.
    composer shows the chip **Agent: databricks-dependency-live**. Typing `@` no
    longer opens a picker, so do not rely on a free-text `@name` mention; with
    the chip selected, leave the leading `@databricks-dependency-live` out of
-   the prompts of this guide.
+   the prompts of this guide. Skills are listed as slash commands too, so
+   typing `/databricks-dependency-live` straight away offers the skill of the
+   same name, not the specialist: type `/agent` first.
 
    ![/agent picker with the registered databricks-dependency-live specialist](images/newui-chat-pick.png)
 
@@ -804,7 +838,7 @@ establish the configured restriction. Do not modify Global Settings.
 
    ![Agent chip and report prompt in the New chat composer before sending](images/newui-chat-ready.png)
 
-   *Composer after selecting the specialist (`newui-chat-ready.png`): **(1)** chip **Agent: databricks-dependency-live** (it can be ellipsized; the full name is in the picker above); **(2)** the report prompt of item 3 without the `@` mention; **(3)** send. No message is sent by this capture.*
+   *Composer after selecting the specialist (`newui-chat-ready.png`): **(1)** chip **Agent: databricks-dependency-live** (it can be ellipsized; the full name is in the picker above); **(2)** the *Everything* prompt of the table in item 3; **(3)** send. No message is sent by this capture.*
 
 2. **Unconfigured readiness check:** Before the tenant and identity constants
    are configured, asking the selected specialist
@@ -965,6 +999,7 @@ playground and run reports from chat.
 | `invalid_parameter` (unknown workspace or subscription) or `ambiguous_workspace_name` | A name or subscription that `list_workspaces` does not return, or a workspace name present in several subscriptions | Use the names exactly as `list_workspaces` returns them; for a repeated name, use its `<first 8 characters of the subscription ID>-<name>` key or add `subscription`. |
 | `too_many_workspaces` | More than 50 workspaces in a report, or more than 5 in a query | Filter with `subscription` or exact names: one report per subscription. |
 | In-workspace access `No`, status `denied` (HTTP 401/403) | The identity is not added inside that workspace or lacks permissions | A Workspace Admin runs `grant-databricks-permissions.ps1` for it (`-Workspaces "<sub>/<rg>/<name>"`); the Azure-side review is already in the report. |
+| Collection `Partial` with in-workspace access `Yes` and two `denied` sources (`dbx_workspace_conf`, `dbx_init_scripts`) | Workspace settings and global init scripts need Workspace Admin, which the grant script never gives | Expected: `C09` and `C11` stay `Not evaluated`; the rest of the workspace is reviewed. |
 | In-workspace access `No`, status `unreachable` | Private workspace (`publicNetworkAccess=Disabled`, Private Link) or an IP access list: the agent has no network route to the data plane | Expected for private workspaces; the report keeps the Azure-side review. Open a route only if your network policy allows it. |
 | `cross_tenant_configuration_required` | `SRE_TENANT_ID != TARGET_TENANT_ID` while `auth_mode == "same_tenant_uami"` | Switch `auth_mode` to `cross_tenant_multitenant_fic`, `cross_tenant_lighthouse_plus_databricks_oidc` or `cross_tenant_lighthouse_plus_keyvault_oauth_m2m` after completing cross-tenant setup. |
 | `identity_mismatch` on every source, with no HTTP status | Tool code older than November 2026: it does not recognize the SRE Agent sandbox placeholder tokens (`iss` = `adc-msi-sidecar`) | Update `generate-databricks-dependency-report.py` from this folder; `normalize_sidecar_claims` maps their tenant, client and scope before the same checks. |
@@ -1002,7 +1037,7 @@ completed, colleague-tenant source captures remain **Not collected
 | Databricks costs (report section 6) | Month cost, DBU vs infrastructure, who consumes it and optimization signals | **Regenerated (`2026-11-17`) from the same simulated sample run** (`SIMULATED`, no customer data; first rendered on `2026-11-12` from `operation="self_test"`); Cost Management query shapes validated read-only against a lab subscription: [`17-report-databricks-costs.png`](images/17-report-databricks-costs.png), [`18-report-databricks-cost-signals.png`](images/18-report-databricks-cost-signals.png) |
 | Fleet discovery and reports | Live and read-only, in a same-tenant lab agent through the Python tool **Test playground**: auto-discovery, `list_workspaces` with and without `subscription`, and reports of all workspaces and of one workspace with the detailed cost analysis off (the playground cuts calls at about 100 seconds). Offline: the case without in-workspace access (tests and the simulated sample run) and a simulated 50-workspace report, checked in Microsoft Edge (filters, detail view, no console errors) | **Validated (`2026-11-17`)**; [`runtime-changes.json`](runtime-changes.json) lists the change and its checks |
 | Live four-file native delivery | Actual `report_url`, `snapshot_url`, `findings_csv_url`, `dependencies_csv_url` HTTP 200 downloads from a connected workspace run | **Collected (`2026-10-19`):** [`12-live-chat-four-files.png`](images/12-live-chat-four-files.png), [`visual-evidence.json`](visual-evidence.json) |
-| Portal screenshots in today's UI | Steps 2-5 recaptured read-only in a lab agent (nothing saved, tested or sent): Agent Canvas menu, **Code**, **Test playground** and **Identity** tabs, saved-tool parameters, skill, custom agent and `/agent` chat, with the new tool name `databricks-dependency-report` | **Captured (`2026-11-16`):** 14 `newui-*.png` files listed in [`visual-evidence.json`](visual-evidence.json). The October images above stay in `images/` as evidence of the `2026-10-16` bootstrap. |
+| Portal screenshots in today's UI | Steps 2-5 recaptured read-only in a lab agent (nothing saved, tested or sent): Agent Canvas menu, **Code**, **Test playground** and **Identity** tabs, saved-tool parameters, skill, custom agent and `/agent` chat, with the new tool name `databricks-dependency-report` | **Captured (`2026-11-16`; 12 of the 14 recaptured `2026-12-09`):** 14 `newui-*.png` files listed in [`visual-evidence.json`](visual-evidence.json). The October images above stay in `images/` as evidence of the `2026-10-16` bootstrap. |
 
 ## Technical boundaries and maintainer checks
 

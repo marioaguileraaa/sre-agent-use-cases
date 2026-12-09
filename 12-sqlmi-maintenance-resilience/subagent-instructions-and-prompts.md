@@ -37,7 +37,7 @@ The same contract as JSON Schema: [`tool-parameters.schema.json`](tool-parameter
 | Field | Value |
 |---|---|
 | Name | `sqlmi-maintenance-resilience` |
-| Description | `Azure SQL Managed Instance resilience to maintenance windows: windows, reconfigurations, upcoming maintenance, per-application user impact and recommended window. Read-only.` |
+| Description | `Azure SQL Managed Instance resilience to maintenance windows: windows, reconfigurations, upcoming maintenance, per-application user impact and recommended window. Read-only.` (set by the deployment script; in the portal, pasting `SKILL.md` fills it in from the front matter) |
 | Content | Paste [`skills/sqlmi-maintenance-resilience/SKILL.md`](skills/sqlmi-maintenance-resilience/SKILL.md) |
 | Tools | Choose tools -> `generate-sqlmi-maintenance-report` |
 
@@ -47,7 +47,7 @@ The same contract as JSON Schema: [`tool-parameters.schema.json`](tool-parameter
 |---|---|
 | Name | `sqlmi-maintenance-advisor` |
 | Instructions | Paste [`subagent-instructions.txt`](subagent-instructions.txt) (copy-ready block below) |
-| Handoff description | `Read-only advisor for Azure SQL Managed Instance maintenance windows, reconfiguration impact on applications and retry readiness.` |
+| Description (optional) | `Read-only advisor for Azure SQL Managed Instance maintenance windows, reconfiguration impact on applications and retry readiness.` (the deployment script of README step 5, option B, sets it; in the portal you can leave it empty) |
 | Choose skills | Only `sqlmi-maintenance-resilience` |
 | Choose tools | Only `generate-sqlmi-maintenance-report` |
 
@@ -88,7 +88,7 @@ Rules:
 | Field | Value |
 |---|---|
 | Task name | `SQL MI - Weekly maintenance resilience report` |
-| Description | `Every Monday: last week's SQL MI reconfigurations, user impact, applications without retries and upcoming maintenance (read-only).` |
+| Description (set by the deployment script; not a field of the portal form) | `Every Monday: last week's SQL MI reconfigurations, user impact, applications without retries and upcoming maintenance (read-only).` |
 | Response subagent | `sqlmi-maintenance-advisor` |
 | Frequency | Weekly, Monday, time of day = 07:00 UTC in your local zone (08:00 in GMT+1, 09:00 in GMT+2) |
 | Cron (UTC) | `0 7 * * 1` |

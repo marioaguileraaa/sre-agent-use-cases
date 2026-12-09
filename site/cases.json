@@ -88,7 +88,7 @@
       "image": "site/img/plates/02.webp",
       "thumb": "site/img/plates/02-thumb.webp",
       "full": "02-arc-defender-posture-audit/images/v2-live-overview.png",
-      "caption": "Lab run. Field marks: 1 report title and live scope · 2 the sections (posture, attack paths, resources, recommendations, CVEs, compliance, sources).",
+      "caption": "Sample render of the live report, fictional subscription. Field marks: 1 report title and live scope · 2 the sections (posture, attack paths, resources, recommendations, CVEs, compliance, sources).",
       "compare": [
         "13-rbac-privileged-access-review"
       ]
@@ -137,14 +137,14 @@
       "latin": "service-health-live",
       "key": "We hear about Azure incidents from our users",
       "symptom": "Azure had an incident, or planned maintenance, and we found out from our own users.",
-      "does": "It gathers the service incidents and planned maintenance that Microsoft has published for your subscriptions, the resources that may be affected and what is coming next, in one monthly review.",
+      "does": "It gathers the service incidents and planned maintenance that Microsoft has published for the subscription you choose, the resources that may be affected and what is coming next, in one monthly review.",
       "runs": "Monthly, on the 1st",
       "reads": "Azure Service Health",
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/05.webp",
       "thumb": "site/img/plates/05-thumb.webp",
       "full": "05-service-health-events-review/images/report-01-overview.png",
-      "caption": "Lab run. Field marks: 1 the review window, stated before any result · 2 communications to review, by lane.",
+      "caption": "Sample run with simulated data. Field marks: 1 the review window, stated before any result · 2 communications to review, by lane.",
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "12-sqlmi-maintenance-resilience"
@@ -269,7 +269,7 @@
       "key": "Our Kubernetes clusters may not follow best practices",
       "symptom": "Our Kubernetes clusters grew fast, and we are not sure they follow best practices or what they really cost.",
       "does": "It reviews every AKS cluster the agent can read, in any subscription, or just one subscription or the clusters you name, with their workloads and related resources, against best practices for security, cost and optimisation. One report covers the whole selection, with subscription and cluster filters, and proposes an improved reference design without deploying anything.",
-      "runs": "Monthly, on the 1st",
+      "runs": "On demand, or monthly on the 1st",
       "reads": "Azure Kubernetes Service and related resources",
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/04.webp",
@@ -379,7 +379,7 @@
         "video": "case_0_v3/docs/video/sre-usecase-builder-tutorial.mp4",
         "poster": "site/img/tutorial-builder.webp",
         "thumb": "site/img/tutorial-builder-thumb.webp",
-        "duration": "2:05",
+        "duration": "2:06",
         "title": "From one sentence to a scheduled use case",
         "teaser": "A real run, start to finish: describe the idea, let the builder generate and test it, create it in Builder, run it and schedule it."
       }

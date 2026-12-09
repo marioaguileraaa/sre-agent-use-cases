@@ -44,7 +44,9 @@ Never grant roles, enable plans, install anything, patch/delete/scale/upgrade, s
 ## English chat prompts
 
 In **New chat**, type `/agent`, select `aks-waf-live` (the chip **Agent:
-aks-waf-live** appears) and use one of these prompts. Each prompt is followed
+aks-waf-live** appears) and use one of these prompts. Skills are listed as
+slash commands too, so typing `/aks-waf-live` straight away offers the skill
+of the same name, not the specialist: type `/agent` first. Each prompt is followed
 by the call it maps to. None of them authorizes changing Azure.
 
 List the visible clusters, grouped by subscription (inventory, not health):

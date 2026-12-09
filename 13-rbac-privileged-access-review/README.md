@@ -85,7 +85,7 @@ Reviewing this manually means exporting role assignments subscription by subscri
 | Main signals | Non-human that can grant access 17 · No sign-in > 90 days 17 · Management Group or subscription scope 10 · Unresolved identity 5 · Delegation without condition 3 · Other-tenant app 2 · User with standing privilege 2 · Contributor + delegation = Owner equivalent 2 |
 | Coverage | Partial: 3 groups could not be read (the lab identity lacks `GroupMember.Read.All`; see [Troubleshooting](#troubleshooting)) |
 
-A sanitized copy of that run is in [`sample-run/`](sample-run/): [HTML report](sample-run/rbac-privileged-access-review-2026-11-03.html) (download it and open it in a browser), [CSV](sample-run/rbac-privileged-access-review-2026-11-03.csv), [JSON](sample-run/rbac-privileged-access-review-2026-11-03.json) and the [agent answer](sample-run/agent-answer.md). All GUIDs, names and domains in it were replaced with fictitious values (`contoso-production`, `contoso.onmicrosoft.com`, `Alex Admin`).
+A sanitized copy of that run is in [`sample-run/`](sample-run/): [HTML report](sample-run/rbac-privileged-access-review-2026-11-03.html) (download it and open it in a browser, or [open it on GitHub Pages](https://marioaguileraaa.github.io/sre-agent-use-cases/13-rbac-privileged-access-review/sample-run/rbac-privileged-access-review-2026-11-03.html)), [CSV](sample-run/rbac-privileged-access-review-2026-11-03.csv), [JSON](sample-run/rbac-privileged-access-review-2026-11-03.json) and the [agent answer](sample-run/agent-answer.md). All GUIDs, names and domains in it were replaced with fictitious values (`contoso-production`, `contoso.onmicrosoft.com`, `Alex Admin`).
 
 ## 3. How it works
 
@@ -147,7 +147,7 @@ Roles are grouped by tier, calculated from the role definition (so custom roles 
 
 | Task | Role needed | Where |
 |---|---|---|
-| Create the tool, skill, subagent and task | **SRE Agent Administrator** | On the SRE Agent resource. Azure Owner/Contributor do **not** replace it |
+| Create the tool, skill, subagent and task | **SRE Agent Author** + **SRE Agent Standard User**, or **SRE Agent Administrator** ([user roles](https://learn.microsoft.com/azure/sre-agent/user-roles)) | On the SRE Agent resource. Azure Owner/Contributor do **not** replace them |
 | Assign **Reader** to the agent identity | Owner, User Access Administrator or Role Based Access Control Administrator | On each reviewed subscription or the Management Group |
 | Grant the Microsoft Graph application permissions | Privileged Role Administrator or Global Administrator | Microsoft Entra ID |
 
@@ -176,12 +176,10 @@ If your organization uses PIM, activate those roles before step 3.
 
 ## Step 1 - Check the SRE Agent and get its identity
 
-You need the **Client ID** of the managed identity the SRE Agent uses. The SRE Agent portal no longer has a *Settings* page for it. In the Azure portal, open the agent's user-assigned managed identity (`id-…`, in the agent's resource group, also listed under SRE Agent resource → **Identity**) → **Overview** → **Client ID**, or use Azure CLI:
+You need the **Client ID** of the managed identity the SRE Agent uses. Find the user-assigned managed identity attached to the agent. In the Azure portal it is in the agent's resource group, named `id-…` or after the agent (`<agent-name>-<suffix>`). Open it and record **Overview > Client ID** (and **Object (principal) ID** where a role assignment needs it). Azure CLI returns both from the agent itself:
 
-```bash
-az resource show -g <agent-resource-group> -n <agent-name> \
-  --resource-type Microsoft.App/agents \
-  --query "identity.userAssignedIdentities.*.clientId" -o tsv
+```powershell
+az resource show --resource-group <AGENT_RESOURCE_GROUP> --name <AGENT_NAME> --resource-type Microsoft.App/agents --api-version 2026-07-01 --query identity.userAssignedIdentities
 ```
 
 > If you prefer, the grant script in step 3 (Form B) finds the Client ID for you from the agent name.
@@ -222,14 +220,17 @@ Options:
 
 - `-ManagementGroupId <mg-id>`: assigns **Reader** on a Management Group instead (inherited by all its subscriptions). You still list the subscriptions to review in step 4.
 - `-SkipGraph`: assigns only Reader (for example if the Entra ID administrator grants the Graph permissions separately). The review then reports partial coverage.
+- `-IdentityClientId <client-id>` with Form B: selects the identity when the agent has more than one user-assigned identity (the script stops and asks for it).
 
-The script runs 5 steps (`== 1/5` … `== 5/5`), is idempotent (`[assigned]` / `[already exists]`) and ends with:
+Form B sets the Azure CLI default subscription to `-SubscriptionId` (`az account set`) and prints the agent endpoint. Without `-SubscriptionIds` or `-ManagementGroupId`, it assigns Reader on that subscription only.
+
+The script runs 5 steps (`== 1/5` … `== 5/5`; with `-SkipGraph` steps 3 and 4 are skipped), is idempotent (`[assigned]` / `[already exists]`) and ends with:
 
 ```text
 Paste these values into the tool code (Step 4 of the guide):
-    MANAGED_IDENTITY_CLIENT_ID = "<client-id>"
-    SUBSCRIPTION_IDS = ["<subscription-1>", "<subscription-2>"]
-Permissions can take up to 30 minutes to propagate.
+MANAGED_IDENTITY_CLIENT_ID = "<client-id>"
+SUBSCRIPTION_IDS = ["<subscription-1>", "<subscription-2>"]
+Permissions can take up to 30 minutes to be reflected in the identity token.
 ```
 
 ### 3.3 Verify
@@ -238,7 +239,7 @@ Permissions can take up to 30 minutes to propagate.
 az role assignment list --assignee <client-id> --all --query "[].{role:roleDefinitionName, scope:scope}" -o table
 ```
 
-In Microsoft Entra ID → **Enterprise applications** → (filter *Managed Identities*) → the agent identity → **Permissions**: the four Graph permissions must show **Granted**.
+In Microsoft Entra ID → **Enterprise applications** → (filter *Managed Identities*) → the agent identity → **Security > Permissions** → **Admin consent**: the four Microsoft Graph permissions must be listed with type **Application**.
 
 ## Step 4 - Configure the tool code
 
@@ -273,7 +274,7 @@ Two equivalent options. Use **Option A** the first time to understand each block
 
 ### Option A - From the portal (recommended the first time)
 
-All the field values are also in [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md). The screenshots show today's portal (16 November 2026) with the files of this folder; nothing was saved, tested or sent while taking them. Red numbered boxes show where to click.
+All the field values are also in [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md). The screenshots were checked against the portal on 9 December 2026 (captured on 16 November or 9 December 2026) with the files of this folder; nothing was saved, tested or sent while taking them. Red numbered boxes show where to click.
 
 #### 5.1 Python tool
 
@@ -349,15 +350,17 @@ Read-only Azure RBAC privileged access review (Reader + Microsoft Graph read) th
 
 **1** **Create** button (opens the form directly) · **2** the ▾ arrow · **3** *Custom agent* (same form).
 
-**⑫** Set **Custom agent name** `rbac-access-reviewer` and paste [`subagent-instructions.txt`](subagent-instructions.txt) in **Instructions**. Do not use *Refine with AI* or *View AI suggestions*. Today's form has no *Handoff description* field; the deploy script of Option B still sets this one through the API:
+**⑫** Set **Custom agent name** `rbac-access-reviewer` and paste [`subagent-instructions.txt`](subagent-instructions.txt) in **Instructions**. Do not use *Refine with AI* or *View AI suggestions*.
+
+- **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`. The deploy script of Option B fills it with this text:
 
 ```text
 Read-only Azure RBAC privileged access reviewer (Owner, User Access Administrator, Contributor and administrative roles): orphaned, redundant and individual-review assignments.
 ```
 
-![Create a custom agent: name and instructions](images/newui-agent.png)
+![Create a custom agent: name, description and instructions](images/newui-agent.png)
 
-**1** *Custom agent name* · **2** *Instructions* · **3** *Choose skills* · **4** *Choose tools*.
+**1** *Custom agent name* · **2** *Description* (optional, left empty) · **3** *Instructions* · **4** *Choose skills*. *Choose tools* is further down the form.
 
 **⑬** **Choose skills** → filter `rbac-privileged-access-review` → tick only that skill (it appears under the *User* group) → **Close panel**.
 
@@ -365,7 +368,7 @@ Read-only Azure RBAC privileged access reviewer (Owner, User Access Administrato
 
 **1** filter · **2** tick only `rbac-privileged-access-review` · **3** *Close panel*.
 
-**⑭** **Choose tools** → search `generate-rbac-privileged-review` → expand **PythonFunctionTool** → tick only that tool → **Close panel**.
+**⑭** Scroll down to **Tools**: **Choose tools** → search `generate-rbac-privileged-review` → expand **PythonFunctionTool** → tick only that tool → **Close panel**.
 
 ![Choose tools: only generate-rbac-privileged-review](images/newui-agent-tools.png)
 
@@ -381,7 +384,7 @@ After saving, the three objects are listed in **Agent Canvas → Table view**: t
 
 ### Option B - By script (2 minutes)
 
-Requires `az login` with a user that has **SRE Agent Administrator** on the agent. The script reads the same files of this folder, writes your Client ID and subscriptions into the code (step 4 is not needed), and creates or updates the components idempotently.
+Requires `az login` with a user that has **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. The script reads the same files of this folder, writes your Client ID and subscriptions into the code (step 4 is not needed), and creates or updates the components idempotently.
 
 ```bash
 # 1) Dry run: validates the configuration without touching anything
@@ -397,7 +400,7 @@ python deploy/deploy-sre-agent-components.py --endpoint https://<your-agent>.azu
 
 | Argument | Required | Meaning |
 |---|---|---|
-| `--endpoint` | Yes | Agent endpoint (`https://<your-agent>.azuresre.ai`, from the agent **Overview**) |
+| `--endpoint` | Yes | Agent endpoint (`https://<your-agent>.azuresre.ai`, from the agent **Overview**; Form B of the grant script also prints it) |
 | `--agent-client-id` | Yes | Client ID of the agent managed identity |
 | `--subscription-id` | Yes (1+) | Subscriptions to review; repeat it or separate with commas |
 | `--organization-name` | No | Name shown in the report |
@@ -457,7 +460,7 @@ The **CSV** has one row per privileged assignment (for spreadsheets and change r
 
 ## Step 7 - Schedule the monthly review
 
-**⑱** Open **Automation** (left menu) → **Create ▾** → **Scheduled task** (the other option is *HTTP trigger*).
+**⑱** Open **Automation** (left menu) → **Create ▾** → **Scheduled task** (the other options are *HTTP trigger* and *Connector trigger*).
 
 ![Automation → Create ▾ → Scheduled task](images/newui-task-menu.png)
 
@@ -504,7 +507,7 @@ Keep the logo small (under 200 KB; a 300-600 px wide PNG or an SVG is ideal), be
 ## Validation checklist
 
 - [ ] The agent identity has **Reader** on every subscription to review (or on the Management Group).
-- [ ] The four Graph application permissions show **Granted** in Entra ID.
+- [ ] The four Graph application permissions are listed under **Security > Permissions > Admin consent** of the agent identity in Entra ID.
 - [ ] Lines 34-35 of the tool code have the real Client ID and subscriptions.
 - [ ] The tool test returns `report_url`, `csv_url` and `json_url`.
 - [ ] The skill has only the `generate-rbac-privileged-review` tool.
@@ -524,7 +527,7 @@ Keep the logo small (under 200 KB; a 300-600 px wide PNG or an SVG is ideal), be
 | Last sign-in empty for all identities | Missing `AuditLog.Read.All`, or the tenant has no Entra ID P1/P2 | Grant it; sign-in activity requires Entra ID P1 or P2 |
 | PIM eligibilities always 0 | No PIM for Azure resources in use, or not readable | Expected if PIM is not used; that is the roadmap item |
 | Tool timeout | Very large estate | Increase **Timeout (seconds)** (900 is the portal maximum) or split the subscriptions between two tools |
-| HTTP 401/403 in the deploy script | Your user lacks **SRE Agent Administrator** | Assign that role on the agent; Azure Owner does not replace it |
+| HTTP 401/403 in the deploy script | Your user lacks the SRE Agent roles | Assign **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent; Azure Owner does not replace them |
 | The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill and that tool |
 
 ## Security and limits
@@ -535,7 +538,7 @@ Keep the logo small (under 200 KB; a 300-600 px wide PNG or an SVG is ideal), be
 - **Scope**: Azure RBAC on the configured subscriptions, including assignments inherited from Management Groups. It does **not** review Microsoft Entra ID directory roles, Microsoft 365 admin roles or data-plane permissions (Key Vault access policies, SQL users, storage SAS).
 - **Point-in-time snapshot**: each run reflects the state at that moment; the monthly thread shows the trend.
 - **Data handling**: the files contain names, UPNs and object IDs. Treat them as internal confidential data and share them only with the access reviewers.
-- **Screenshots** in this guide come from a Microsoft lab tenant; tenant, subscription and personal identifiers are redacted. The portal screenshots of steps 5-7 were refreshed on 16 November 2026 without saving anything; the chat answer comes from an earlier run.
+- **Screenshots** in this guide come from a Microsoft lab tenant; tenant, subscription and personal identifiers are redacted. The portal screenshots of steps 5-7 were checked against the portal on 9 December 2026 (captured on 16 November or 9 December 2026) without saving anything; the chat answer comes from an earlier run.
 
 ## Copy-ready prompts
 
@@ -556,5 +559,5 @@ In the chat, select the subagent first (**New chat** → `/agent` → `rbac-acce
 - [Azure SRE Agent user roles and permissions](https://learn.microsoft.com/azure/sre-agent/user-roles)
 - [Best practices for Azure RBAC](https://learn.microsoft.com/azure/role-based-access-control/best-practices)
 - [Remove Azure role assignments (including "Identity not found")](https://learn.microsoft.com/azure/role-based-access-control/role-assignments-remove)
-- [Privileged Identity Management for Azure resources](https://learn.microsoft.com/entra/id-governance/privileged-identity-management/pim-resource-roles-overview)
+- [Eligible and time-bound role assignments in Azure RBAC (Privileged Identity Management)](https://learn.microsoft.com/azure/role-based-access-control/pim-integration)
 - [Microsoft Graph permissions reference](https://learn.microsoft.com/graph/permissions-reference)

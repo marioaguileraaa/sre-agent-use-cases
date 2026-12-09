@@ -1077,8 +1077,8 @@
     },
     {
       "filename": "newui-menu.png",
-      "bytes": 209549,
-      "sha256": "2fdb8f099127b741a1d122f0479f695d296ded86fbe003c7e2878f1dbc38cdd3",
+      "bytes": 89314,
+      "sha256": "6cf68db5b39e271e221390fa23456d5f77145d9e5e313397b1a6658805a1525f",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1138,12 +1138,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:14:53Z"
+      "captured_at_utc": "2026-12-09T11:20:21Z"
     },
     {
       "filename": "newui-code.png",
-      "bytes": 134865,
-      "sha256": "607a9b87f0a0c9847842f20b4fea98e579cecb7d9ec67e873e7791d41e08c918",
+      "bytes": 134989,
+      "sha256": "ae16fcbb9ee48804fb36c95aa757cfdb857e90b1c8cf55af698c5ce7cac8db9e",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1203,12 +1203,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:15:21Z"
+      "captured_at_utc": "2026-12-09T11:20:48Z"
     },
     {
       "filename": "newui-identity.png",
-      "bytes": 83125,
-      "sha256": "94465c6d181128d7ff61bcc2d059508c881c09e1585be31d745b72c6f738da0a",
+      "bytes": 86350,
+      "sha256": "1f1947c963a86eb5253805b22b77a77cb247c572c3e1333182fdfb411add9abd",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1238,12 +1238,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:15:36Z"
+      "captured_at_utc": "2026-12-09T11:20:59Z"
     },
     {
       "filename": "newui-playground.png",
-      "bytes": 107025,
-      "sha256": "63b3c073fedb46447a982343336686617563bba0f2f28d94b80373e098d1d1b7",
+      "bytes": 110074,
+      "sha256": "f0049563fcd4b52418ef5be3e23a5a14f8d0485df2c2df9283ee6ac863e325f4",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1303,12 +1303,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:15:30Z"
+      "captured_at_utc": "2026-12-09T11:20:54Z"
     },
     {
       "filename": "newui-playground-b.png",
-      "bytes": 96992,
-      "sha256": "ed2815ad55339cc5962c7dd82dc141c69dbed34cc7cd3e40756e442fe5d53d5c",
+      "bytes": 99458,
+      "sha256": "28defaefd2c083599386dc74286adaed019fdc81ba350dc32fa95c2eb2a89c0c",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1329,9 +1329,9 @@
           "meaning": "limit = 25",
           "box": [
             820,
-            710,
+            644,
             1464,
-            778
+            712
           ]
         },
         {
@@ -1339,9 +1339,9 @@
           "meaning": "offset = 0",
           "box": [
             820,
-            776,
+            710,
             1464,
-            844
+            778
           ]
         },
         {
@@ -1358,7 +1358,7 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:15:33Z"
+      "captured_at_utc": "2026-12-09T11:20:57Z"
     },
     {
       "filename": "newui-edit-tool-params.png",
@@ -1407,8 +1407,8 @@
     },
     {
       "filename": "newui-skill.png",
-      "bytes": 170499,
-      "sha256": "b96823e1884e376e53c12cc12234543eec2db09db67562be14b79f2a2859d1c6",
+      "bytes": 162276,
+      "sha256": "8573075da164c7200ef9159ac67d64dfa14357725434fb09d95dc73cb22610bf",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1458,12 +1458,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:16:26Z"
+      "captured_at_utc": "2026-12-09T11:21:16Z"
     },
     {
       "filename": "newui-skill-tools.png",
-      "bytes": 183421,
-      "sha256": "9285bdb2e8ade9f412f73204f5f5fa44ad0dd389f72e6008d6c3eeb68e897b9b",
+      "bytes": 186072,
+      "sha256": "6234cbe19b83a3cbc31815b9a16933cb83bc701cfaba54bc201d0be208cde56b",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1494,9 +1494,9 @@
           "meaning": "Checkbox of databricks-dependency-report: tick only this one",
           "box": [
             1159,
-            447,
+            467,
             1199,
-            487
+            507
           ]
         },
         {
@@ -1513,12 +1513,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:16:33Z"
+      "captured_at_utc": "2026-12-09T11:21:24Z"
     },
     {
       "filename": "newui-skill-chip.png",
-      "bytes": 165085,
-      "sha256": "9a59e4b834facc248a055329df4233c1da2abb85e188a9a4393248e90534d1eb",
+      "bytes": 157774,
+      "sha256": "e72945f3f3d020a65af165d3bbbf7ac49d25d284fdf9e61159de7ec2de208ebd",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1539,9 +1539,9 @@
           "meaning": "tools: line with databricks-dependency-report in the SKILL.md front matter",
           "box": [
             632,
-            237,
+            255,
             869,
-            281
+            299
           ]
         },
         {
@@ -1558,12 +1558,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:16:37Z"
+      "captured_at_utc": "2026-12-09T11:21:28Z"
     },
     {
       "filename": "newui-agent.png",
-      "bytes": 180290,
-      "sha256": "5fa66c2db4e22fb2bed0148c21624747ba68c1d8316340baa6031c66406a7d74",
+      "bytes": 135658,
+      "sha256": "7e48c41bd12d561906f70db175fdd8c465e66f7e251866ac277e3c6787927623",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1581,44 +1581,44 @@
         },
         {
           "number": 2,
-          "meaning": "Instructions: the subagent instructions",
+          "meaning": "Description (optional): left empty; the specialist is called with /agent",
           "box": [
             217,
-            390,
+            312,
             925,
-            538
+            400
           ]
         },
         {
           "number": 3,
-          "meaning": "Choose skills: only databricks-dependency-live",
+          "meaning": "Instructions: the subagent instructions",
           "box": [
             217,
-            608,
-            367,
-            648
+            534,
+            925,
+            682
           ]
         },
         {
           "number": 4,
-          "meaning": "Choose tools: only databricks-dependency-report",
+          "meaning": "Choose skills: only databricks-dependency-live",
           "box": [
             217,
-            718,
-            365,
-            758
+            752,
+            367,
+            792
           ]
         }
       ],
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:16:49Z"
+      "captured_at_utc": "2026-12-09T11:21:41Z"
     },
     {
       "filename": "newui-agent-chips.png",
-      "bytes": 182521,
-      "sha256": "786cc5f13f49dac6f613e6b0d7459c66c01309c4003f05a94bfb2b128ae6607c",
+      "bytes": 141359,
+      "sha256": "9e9cb843343feef4ad8d377e9a89865d180e59abeb10a0bb1dafde4980b643e4",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1629,9 +1629,9 @@
           "meaning": "Chip of the skill databricks-dependency-live",
           "box": [
             217,
-            652,
+            598,
             404,
-            680
+            626
           ]
         },
         {
@@ -1639,9 +1639,9 @@
           "meaning": "Chip of the tool databricks-dependency-report",
           "box": [
             217,
-            794,
+            740,
             418,
-            822
+            768
           ]
         },
         {
@@ -1658,7 +1658,7 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:17:08Z"
+      "captured_at_utc": "2026-12-09T11:21:59Z"
     },
     {
       "filename": "newui-edit-agent-open.png",
@@ -1717,8 +1717,8 @@
     },
     {
       "filename": "newui-chat-pick.png",
-      "bytes": 66507,
-      "sha256": "11f6c2ef56a74be311172511df00deb5fa4c1d02d9420c69412169cac850d7d3",
+      "bytes": 66370,
+      "sha256": "43040a40fc8593531ddd9ee8603f7470a6faf52901405d37e5ffa1d30da587da",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1748,12 +1748,12 @@
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:17:44Z"
+      "captured_at_utc": "2026-12-09T11:22:12Z"
     },
     {
       "filename": "newui-chat-ready.png",
-      "bytes": 93181,
-      "sha256": "41b11aabb71919dc9e84948bc2331602d02aa53d4b19861b81b9c8ffcfabea7b",
+      "bytes": 54189,
+      "sha256": "f5be14a9ad6f2ddcc34ca2b791c07ca9ac89beff097b34f47823b029520f5f3d",
       "width": 1600,
       "height": 1000,
       "evidence_kind": "current_portal_ui_read_only_capture",
@@ -1764,9 +1764,9 @@
           "meaning": "Agent: databricks-dependency-live chip (selected subagent)",
           "box": [
             597,
-            575,
+            515,
             765,
-            623
+            563
           ]
         },
         {
@@ -1774,9 +1774,9 @@
           "meaning": "Prompt pasted in the box (not sent in the capture)",
           "box": [
             565,
-            419,
+            479,
             1315,
-            571
+            511
           ]
         },
         {
@@ -1784,16 +1784,16 @@
           "meaning": "Send (not clicked in the capture)",
           "box": [
             1279,
-            579,
+            519,
             1319,
-            619
+            559
           ]
         }
       ],
       "privacy_and_annotation_pixel_proof": true,
       "PNG_metadata_absent": true,
       "customer_source_assessment": "NOT_CONFIGURED_NOT_RUN",
-      "captured_at_utc": "2026-11-16T16:17:49Z"
+      "captured_at_utc": "2026-12-09T11:22:16Z"
     }
   ]
 }

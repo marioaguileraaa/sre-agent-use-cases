@@ -57,7 +57,7 @@ Do not run a second tool call or modify any Azure resource.
 
 ## Copy-ready on-demand chat prompts (Spanish & English)
 
-Open **New chat**, type `/agent`, select `patching-investigation-live` (chip **Agent: patching-investigation-live**), then paste a prompt without its leading `@patching-investigation-live` mention: typing `@` no longer opens a picker. Each prompt comes in English and in Spanish; the agent answers in the language of the prompt.
+Open **New chat**, type `/agent`, select `patching-investigation-live` (chip **Agent: patching-investigation-live**), then paste a prompt without its leading `@patching-investigation-live` mention: typing `@` no longer opens a picker. Skills are listed as slash commands too, so typing `/patching-investigation-live` straight away offers the skill of the same name, not the specialist: type `/agent` first. Each prompt comes in English and in Spanish; the agent answers in the language of the prompt.
 
 ### 1. Full 30-day post-patching & failure investigation report
 
@@ -90,15 +90,15 @@ Open **New chat**, type `/agent`, select `patching-investigation-live` (chip **A
 ### 3. Inspect unresponsive maintenance windows (`failure_category="maintenance_window_unresponsive"`)
 
 ```text
-@patching-investigation-live Use operation=query with view=cycles and machine_name="vm-arc-host-weu" to compare the UpdateSuccessfullyApplied cycles with the ShutdownOrUnresponsive cycles in the maintenance windows.
+@patching-investigation-live Use operation=query with view=cycles and failure_category=maintenance_window_unresponsive to compare the UpdateSuccessfullyApplied cycles with the ShutdownOrUnresponsive cycles of the machines that missed their maintenance window.
 ```
 
 ```text
-@patching-investigation-live Usa operation=query con view=cycles y machine_name="vm-arc-host-weu" para contrastar los ciclos UpdateSuccessfullyApplied frente a los ciclos ShutdownOrUnresponsive en las ventanas de mantenimiento.
+@patching-investigation-live Usa operation=query con view=cycles y failure_category=maintenance_window_unresponsive para contrastar los ciclos UpdateSuccessfullyApplied frente a los ciclos ShutdownOrUnresponsive de las máquinas que no completaron su ventana de mantenimiento.
 ```
 
 ```json
-{"operation":"query","period":"last_30d","view":"cycles","machine_name":"vm-arc-host-weu","limit":25}
+{"operation":"query","period":"last_30d","view":"cycles","failure_category":"maintenance_window_unresponsive","limit":25}
 ```
 
 ### 4. Inspect stuck Linux Arc assessments (`failure_category="assessment_stuck_or_readiness_undetermined"`)
@@ -118,13 +118,13 @@ Open **New chat**, type `/agent`, select `patching-investigation-live` (chip **A
 ### 5. Inspect unscheduled pending security patches (`failure_category="pending_security_patches_unscheduled"`)
 
 ```text
-@patching-investigation-live Use operation=query with view=patches and hosting=arc to see the pending Security and UpdateRollUp KBs on the hybrid Windows/SQL servers.
+@patching-investigation-live Use operation=query with view=patches, hosting=arc and failure_category=pending_security_patches_unscheduled to see the pending Security and UpdateRollUp KBs on the hybrid Windows/SQL servers that have no maintenance schedule.
 ```
 
 ```text
-@patching-investigation-live Usa operation=query con view=patches y hosting=arc para ver los KBs de seguridad y UpdateRollUp pendientes en los servidores Windows/SQL híbridos.
+@patching-investigation-live Usa operation=query con view=patches, hosting=arc y failure_category=pending_security_patches_unscheduled para ver los KBs de seguridad y UpdateRollUp pendientes en los servidores Windows/SQL híbridos sin programación de mantenimiento.
 ```
 
 ```json
-{"operation":"query","period":"last_30d","view":"patches","hosting":"arc","limit":25}
+{"operation":"query","period":"last_30d","view":"patches","hosting":"arc","failure_category":"pending_security_patches_unscheduled","limit":25}
 ```

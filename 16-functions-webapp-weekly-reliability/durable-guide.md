@@ -98,7 +98,7 @@ The [offline regression tests](test_large_manifest.py) interrupt a write after i
 
 3. **Build the standalone tool.** Run `python build_tool.py --config private/config.json --output private/weekly-app-reliability.py`. This embeds [the collector](weekly.py), [reconciliation logic](durable.py) and [report template](report.html) into one definition-only file. Paste the generated file, not just `weekly.py`. A build without `--config` can run `self_test` but refuses live collection. English is the default even when no language flag is supplied.
 
-4. **Reuse the restricted specialist.** Follow the [main Builder guide](README.md#configure-the-specialist). Do not attach the producer, a command runner or a storage writer. The optional receipt operation has no source-code enrichment pass.
+4. **Reuse the restricted specialist.** Follow [Configure the specialist](README.md#configure-the-specialist) in the main guide. Do not attach the producer, a command runner or a storage writer. The optional receipt operation has no source-code enrichment pass.
 
 5. **Accept a manual run.** Select the specialist explicitly and request `{"operation":"report_durable"}`. Open both returned artifacts, verify the UTC boundaries, one known receipt pair, its manifest and any blind spots. The HTML and JSON can contain operational timestamps, run IDs and private relative storage paths. Keep real outputs private.
 

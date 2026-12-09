@@ -11,7 +11,7 @@ What it does (idempotent PUTs, safe to rerun):
     3. Subagent     sre-usecase-builder       <- skills/subagent-instructions.md
 Then it runs the kit once in the agent sandbox (operation=catalog) to prove the tool loads.
 
-You can do the same by hand in Builder: see README.md -> "Manual setup".
+You can do the same by hand in Builder: see README.md, section "Install - option B: by hand in Builder, step by step".
 """
 import argparse
 import json
