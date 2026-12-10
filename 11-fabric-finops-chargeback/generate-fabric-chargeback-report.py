@@ -416,7 +416,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     caps.append({"name": c.get("name"), "id": (c.get("id") or "").lower(), "sub": sid, "sub_name": s.get("displayName"),
                                  "rg": rg.group(1) if rg else "", "sku": (c.get("sku") or {}).get("name"), "location": c.get("location"),
                                  "state": p.get("state"), "admins": len((p.get("administration") or {}).get("members") or []),
-                                 "tags": c.get("tags") or {}})
+                                 "tags": c.get("tags") or {}, "created": (c.get("systemData") or {}).get("createdAt")})
                 body = {"type": "ActualCost", "timeframe": "Custom",
                         "timePeriod": {"from": window_start.strftime("%Y-%m-%dT00:00:00Z"), "to": now_utc.strftime("%Y-%m-%dT23:59:59Z")},
                         "dataset": {"granularity": "Daily",
@@ -911,6 +911,20 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             res[yrs] = float(p.get("price") or 0) / yrs
 
     # ---------------------------------------------------------------- uptime from Azure Activity Log (suspend/resume)
+    def created_in_window(rid, evl):
+        # A capacity created inside the period was not running before its creation. ARM systemData.createdAt
+        # is the evidence; without it, the first successful write counts when no state change precedes it and
+        # the invoice for this capacity starts on that day or later (it did not exist when the period began).
+        created = P((cap_by_rid.get(rid) or {}).get("created"))
+        if created:
+            return created if created > win0 else None
+        states = [t for t, op, _ in evl if op.endswith("/resume/action") or op.endswith("/suspend/action")]
+        writes = [t for t, op, _ in evl if op.endswith("/write") and t > win0]
+        if not writes or (states and min(states) < writes[0]):
+            return None
+        billed = sorted(c["date"] for c in crow if c["rid"] == rid and c["cost"] > 0.005)
+        return writes[0] if billed and billed[0] > d0 and billed[0] >= writes[0].strftime("%Y%m%d") else None
+
     def intervals_for(rid, state):
         evl = []
         for e in raw.get("activity_log") or []:
@@ -918,6 +932,8 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             if t and (e.get("rid") or "").lower() == rid and (e.get("status") or "").lower() == "succeeded":
                 evl.append((t, (e.get("op") or "").lower(), e.get("caller") or ""))
         evl.sort()
+        created = created_in_window(rid, evl)
+        start0 = created or win0
         out, cur, seen, ops = [], None, False, []
         for t, op, caller in evl:
             if op.endswith("/resume/action"):
@@ -928,7 +944,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             elif op.endswith("/suspend/action"):
                 ops.append(("suspend", t, caller))
                 if cur is None and not seen:
-                    cur = win0
+                    cur = start0
                 if cur is not None:
                     out.append((cur, t))
                 cur = None
@@ -937,10 +953,12 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                 ops.append(("write", t, caller))
         if cur is not None:
             out.append((cur, gen))
-        basis = "Activity Log"
-        if not evl:
-            out = [(win0, gen)] if (state or "").lower() == "active" else []
-            basis = "no suspend/resume events in the period"
+        basis = "Activity Log" + (" since the capacity was created" if created else "")
+        if not seen:
+            # Writes (creation, scaling, tags) do not switch the capacity on or off: without a resume or suspend
+            # it kept its current state for the whole period, or since it was created inside the period.
+            out = [(start0, gen)] if (state or "").lower() == "active" else []
+            basis = "no suspend/resume events in the period" + (" (created in the period)" if created else "")
         clipped = [(max(a, win0), min(b, gen)) for a, b in out if b > win0 and a < gen]
         return clipped, ops, basis
 
@@ -2535,7 +2553,7 @@ It does not capture bursts lasting a few minutes: confirm in Capacity Metrics be
 <tbody>{''.join(srcrows)}</tbody></table></div>
 <div class="method panel" style="margin-top:16px"><div><h3>How it is calculated</h3><ul>
 <li>Cost is the actual Cost Management amount (ActualCost) for <code>microsoft.fabric/capacities</code> resources, by day and meter, in {E(CUR)}.</li>
-<li>Running hours come from the resume/suspend events in the Activity Log and are validated against the invoice (ratio invoice ÷ hours × CU).</li>
+<li>Running hours come from the resume/suspend events in the Activity Log, counted from the capacity creation when it was created in the period, and are validated against the invoice (ratio invoice ÷ hours × CU).</li>
 <li>Real work means operations in the Fabric activity log plus Spark sessions; administrative operations and this report's own operations are excluded.</li>
 <li>Monthly projections scale the observed period to 30 days.</li></ul></div>
 <div><h3>Known limitations</h3><ul>
@@ -2583,7 +2601,7 @@ It does not capture bursts lasting a few minutes: confirm in Capacity Metrics be
         return round(float(v or 0), 2)
 
     answer = {
-        "status": "ok", "version": "5.1", "auth_mode": raw.get("auth_mode", AUTH_MODE), "generated_utc": gen.strftime("%Y-%m-%dT%H:%M:%SZ"), "period": period_label,
+        "status": "ok", "version": "5.2", "auth_mode": raw.get("auth_mode", AUTH_MODE), "generated_utc": gen.strftime("%Y-%m-%dT%H:%M:%SZ"), "period": period_label,
         "window_utc": [win0.strftime("%Y-%m-%d"), gen.strftime("%Y-%m-%d")], "currency": CUR, "identities": "visible" if show_ids else "masked",
         "cost_available": cost_ok, "cost_unavailable_reason": None if cost_ok else cost_why,
         "headline": {"total_cost": r2(total_cost) if cost_ok else None, "consumed_by_workloads": r2(consumption_cost) if cost_ok else None,

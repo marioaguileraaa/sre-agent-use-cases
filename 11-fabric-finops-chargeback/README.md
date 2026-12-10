@@ -32,7 +32,7 @@ Every figure comes from the tenant. **Nothing is simulated.**
 
 In the anonymized sample run below, the report found **472 USD/month** of direct savings from pausing the capacity after the last job, avoided **19,570 USD/year** of reservation overspend, flagged an **8,294 USD/month** risk (a paused, empty F64), and showed that the members of one group (*Finance Analysts*) generated **239 USD** on the items shared with that group. It runs every month with no human effort.
 
-**Contents:** [How it fits together](#how-the-pieces-fit-together) · [17 sources](#17-read-only-sources-and-the-permission-each-needs) · [Choose your option](#choose-your-option-same-tenant-or-cross-tenant) · [Prerequisites](#prerequisites--files-to-download) · [Option A - same tenant](#option-a---same-tenant-recommended-for-customers) · [Option B - cross-tenant](#option-b---cross-tenant-sre-agent-in-tenant-a-fabric-in-tenant-b) · [Group members (optional)](#step-2b---optional-let-the-report-read-group-members-both-options) · [Build in SRE Agent](#step-3---configure-the-tool-the-constants) · [Report tour](#step-9---read-the-report-section-by-section) · [Formulas](#how-each-figure-is-calculated) · [Troubleshooting](#troubleshooting) · [Prompts](#copy-ready-bilingual-qa-prompt-pack-castellano--english)
+**Contents:** [How it fits together](#how-the-pieces-fit-together) · [17 sources](#17-read-only-sources-and-the-permission-each-needs) · [Choose your option](#choose-your-option-same-tenant-or-cross-tenant) · [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant) · [Prerequisites](#prerequisites--files-to-download) · [Option A - same tenant](#option-a---same-tenant-recommended-for-customers) · [Option B - cross-tenant](#option-b---cross-tenant-sre-agent-in-tenant-a-fabric-in-tenant-b) · [Group members (optional)](#step-2b---optional-let-the-report-read-group-members-both-options) · [Build in SRE Agent](#step-3---configure-the-tool-the-constants) · [Report tour](#step-9---read-the-report-section-by-section) · [Formulas](#how-each-figure-is-calculated) · [Troubleshooting](#troubleshooting) · [Prompts](#copy-ready-bilingual-qa-prompt-pack-castellano--english)
 
 ## How the pieces fit together
 
@@ -100,6 +100,93 @@ The **identity** is the SRE Agent UAMI (Option A) or the multi-tenant app servic
 
 Steps 3 to 9 (configure the tool, Agent Canvas, first run, schedule, report) are **identical** for both options.
 
+**No SRE Agent and no Fabric capacity yet?** Start with [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant). It builds both in one tenant and then follows Option A.
+
+## Demo from scratch: SRE Agent and Fabric in one tenant
+
+Use this path to prepare a demo in a lab tenant that has neither an SRE Agent nor a Fabric capacity. Both live in the same tenant, so it ends in [Option A](#option-a---same-tenant-recommended-for-customers). **Start at least three days before the demo.** Cost Management publishes each day's cost 24-48 h after the day ends, and the report needs a few days in which the capacity was switched on, used and paused.
+
+| When | What | Where | How |
+|---|---|---|---|
+| Day 1 (three days before the demo, or earlier) | Create an F2 capacity | Azure portal | [D1](#d1---create-a-fabric-capacity) |
+| Day 1 | Workspace, lakehouse and notebook on that capacity | Fabric portal | [D2](#d2---add-a-workspace-and-real-work) |
+| Day 1 | Create the SRE Agent | sre.azure.com | [D3](#d3---create-the-sre-agent) |
+| Day 1, after D2 and D3 | Read-only grants, then the tool, skill and subagent | PowerShell and sre.azure.com | [A1](#step-a1---get-the-uami-object-principal-id), [A2](#step-a2---run-the-grant-script-fabric-admin), [2b](#step-2b---optional-let-the-report-read-group-members-both-options) (optional), [steps 3-6](#step-3---configure-the-tool-the-constants) |
+| Days 1-3 | Use the capacity during the day and pause it every evening | Fabric and Azure portals | [D4](#d4---use-it-for-a-few-days) |
+| The day before the demo | Check every source and rehearse | Agent chat | [D5](#d5---rehearse-the-day-before) |
+
+In that tenant you need **Owner** on the subscription (it covers the capacity, the agent and the Azure role assignments), the **Fabric Administrator** role (Global Administrator also works) and permission to create security groups. Step 2b also needs **Global Administrator** or **Privileged Role Administrator**.
+
+### D1 - Create a Fabric capacity
+
+1. Register the `Microsoft.Fabric` resource provider once per subscription. It must be registered before the first capacity:
+
+   ```powershell
+   az provider register --namespace Microsoft.Fabric
+   az provider show --namespace Microsoft.Fabric --query registrationState -o tsv   # Registered
+   ```
+
+2. **Azure portal** > search **Microsoft Fabric** > **Create Fabric Capacity** ([Learn](https://learn.microsoft.com/fabric/enterprise/buy-capacity)):
+
+   | Field | Demo value |
+   |---|---|
+   | Subscription and Resource group | The subscription you will pass to the grant script in step A2, and a new group such as `rg-fabric-demo` |
+   | Capacity name | 3-63 characters: a lowercase letter, then lowercase letters or digits, e.g. `fabricdemo01` |
+   | Region | One near you where Fabric is available and the subscription has CU quota ([region availability](https://learn.microsoft.com/fabric/admin/region-availability)) |
+   | Size | **F2** (2 CU), the smallest |
+   | Fabric capacity administrator | You. It must be a member of this tenant, not a guest |
+   | Capacity overage | Turn it **off**, so the demo never costs more than the F2 price |
+
+   **Review + create** > **Create**.
+
+An F2 bills 2 CU for every hour it is switched on: **0.36 USD/h** in East US 2 and **0.44 USD/h** in West Europe (Azure retail prices, 10 December 2026), about 9-11 USD for a full day. A paused capacity bills nothing, apart from any smoothed usage still pending when you pause it ([Learn](https://learn.microsoft.com/fabric/enterprise/pause-resume)).
+
+> Do not use a **Fabric trial** capacity for this case. It is not an Azure resource, so it has no bill in Cost Management and no Activity Log. The report only lists it under governance.
+
+### D2 - Add a workspace and real work
+
+In the [Fabric portal](https://app.fabric.microsoft.com):
+
+1. **Workspaces** > **+ New workspace** > a name such as `finops-demo` > expand **Advanced** > the **Fabric** workspace type (*License mode: Fabric capacity* in some tenants) > **Capacity**: your F2 > **Apply**.
+2. In the workspace: **+ New item** > **Lakehouse** > `demo_lakehouse` > **Create**.
+3. In the lakehouse: **Open notebook** > **New notebook**. The notebook opens with the lakehouse attached. Paste this cell and select **Run all**:
+
+   ```python
+   from pyspark.sql import functions as F
+   df = spark.range(0, 5_000_000).withColumn("bucket", F.col("id") % 100)
+   df.groupBy("bucket").count().write.mode("overwrite").saveAsTable("demo_counts")
+   display(spark.table("demo_counts").orderBy("bucket").limit(10))
+   ```
+
+   Each run is a Spark session for the report and writes a Delta table to OneLake. Rename the notebook `demo_notebook`.
+4. Optional, for **Access and groups**: in **Entra ID**, create a security group such as `sg-finops-demo-readers` with one or two users. In the workspace, **Manage access** > **+ Add people or groups** > the group > **Viewer**. Ask one of those users to open and run the notebook, so the report shows a second person.
+
+If **+ New item** offers only Power BI items, a Fabric administrator turns on **Users can create Fabric items** in the tenant settings ([Learn](https://learn.microsoft.com/fabric/admin/fabric-switch)).
+
+### D3 - Create the SRE Agent
+
+1. [sre.azure.com](https://sre.azure.com) > **Create agent** > subscription, resource group, agent name, region and model provider > **Next** > **Create** ([Learn](https://learn.microsoft.com/azure/sre-agent/create-and-set-up)). You need **Owner**, or **Contributor** plus **User Access Administrator**, on that resource group. Deployment takes 2-5 minutes and creates the agent's user-assigned managed identity (UAMI).
+2. This case needs none of the **Set up your agent** cards: go straight to the agent with **Done and go to agent**. The tool reads Fabric with the grants of step A2. The **Azure resources** card would also give the identity **Monitoring Contributor**, which this read-only case does not use.
+
+Then follow [step A1](#step-a1---get-the-uami-object-principal-id) and [step A2](#step-a2---run-the-grant-script-fabric-admin). Run A2 **after D2**: it gives the group Viewer only on the workspaces that already exist. Add [step 2b](#step-2b---optional-let-the-report-read-group-members-both-options) if you want group members, then [steps 3-6](#step-3---configure-the-tool-the-constants). Wait 15 minutes after A2 before the first **Test**.
+
+### D4 - Use it for a few days
+
+The report measures what really happened, so give it a few ordinary working days:
+
+- **Morning:** **Azure portal** > the capacity > **Resume**. Run the notebook two or three times during the day.
+- **Evening:** leave the capacity on for a while after the last run, then **Pause**. The Activity Log records every resume and pause. The report turns them into hours on, idle time after the last job and a suggested pause time.
+- **One day:** keep it switched on without running anything, so the report has a day on without load.
+
+### D5 - Rehearse the day before
+
+1. **Resume** the capacity. Fabric only answers the Spark and OneLake sources while it runs.
+2. In the tool's **Test playground**, type `summary`, `last_7d` and `masked`, then **Test**. Check that `auth_mode` is `same_tenant` and that the sources are OK.
+3. In **New chat**, select `/agent fabric-chargeback-live` and ask: *Generate the Fabric FinOps report for the last 7 days.* Use 7 days with a new capacity. The report counts hours on from the moment the capacity was created, and the monthly trend has only the current month.
+4. In the HTML, open **Sources**: every source should be **OK**. The cost of the last day or two may still be missing, which is expected.
+
+After the demo, pause the capacity, or delete its resource group if you no longer need it.
+
 ## Prerequisites & Files to Download
 
 | You need | Where to find it |
@@ -145,7 +232,7 @@ In this case the grant scripts (steps A2, B1 and 2b) take the **Object (principa
 
 ### Step A2 - Run the grant script (Fabric admin)
 
-Run as the Fabric admin described in the prerequisites. Pass every subscription that contains a Fabric capacity (comma separated: `-SubscriptionId <SUB_1>,<SUB_2>`). The script signs in with `az login --tenant`; add `-SkipLogin` if you are already signed in to that tenant.
+Run as the Fabric admin described in the prerequisites. Pass every subscription that contains a Fabric capacity (comma separated: `-SubscriptionId <SUB_1>,<SUB_2>`). The script signs in with `az login --tenant`; add `-SkipLogin` if you are already signed in to that tenant. Create the workspaces first: the script gives the group **Viewer** only on the workspaces that exist when it runs. If you add a workspace later, run it again.
 
 ```powershell
 ./grant-fabric-finops-access.ps1 `
@@ -415,6 +502,8 @@ Genera el informe FinOps de Fabric de los últimos 30 días.
 Generate the Fabric FinOps report for the last 30 days.
 ```
 
+For a capacity created in the last few days, such as the [demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant), ask for the last 7 days instead.
+
 ![Chat: Agent chip, prompt and Send](images/newui-chat-ready.png)
 
 *(1) Chip **Agent: fabric-chargeback-live**; (2) prompt; (3) **Send**.*
@@ -544,7 +633,7 @@ Ready-made questions for the agent, and the [sources](#step-7---first-run-in-cha
 | Billed cost | Sum of ActualCost for meters of `Microsoft.Fabric/capacities` in the window | Cost Management |
 | On with no workload (idle) | The **Compute Pool** meter. Fabric bills the full capacity per hour; what no workload consumes appears as Compute Pool | Cost Management |
 | CU-h paid vs used | Paid = hours on × SKU CUs. Used = sum of CU-h of the meters other than Compute Pool | Cost Management |
-| Hours on | Intervals between `resume` and `suspend` in the Activity Log, cross-checked with billed hours (max. 0.8 % deviation) | Activity Log + Cost Management |
+| Hours on | Intervals between `resume` and `suspend` in the Activity Log. A capacity created during the period counts from its creation (ARM `systemData.createdAt`). With no resume or suspend in the period, a running capacity counts the whole period. Cross-checked with billed hours (max. 0.8 % deviation) | Activity Log + Cost Management |
 | Hours after last job | For each on-period, from the last activity (activity log or Spark) to the suspend | Activity Log + activity + Spark |
 | Pause saving | (hours after last job − 1 h margin) × cost per hour, projected to 30 days | Above + retail price |
 | Fixed-time pause | Hours saved and days on which work would be cut if paused at 17, 18 … 23 h UTC | Same |
@@ -562,6 +651,7 @@ Ready-made questions for the agent, and the [sources](#step-7---first-run-in-cha
 | Spark **403** | Tenant setting *call Fabric public APIs* missing for the group, or the identity is not on the workspace | Re-run the grant script, or add the group as Viewer in **Manage access** |
 | Cost **429** - banner *"Billed cost not available in this run"* | Cost Management throttles per subscription | Temporary. The tool honours `Retry-After`; ask again in a few minutes. Meanwhile hours, activity, pause saving (at retail price) and governance still show, and amounts are `null`, never an invented 0 |
 | Cost **403** | Missing **Cost Management Reader** | Re-run the grant script with that `-SubscriptionId` |
+| No cost for the last day or two, or none yet for a capacity created yesterday | Cost Management publishes each day 24-48 h after it ends | Expected. Hours on, activity and Spark already show; ask again the next day |
 | No hours on | Missing **Reader** on the subscription, or the capacity has had no state change for 90+ days | Re-run the grant script |
 | Spark or OneLake **partial** | Identity missing on some workspaces; OneLake needs Contributor (or Viewer + OneLake *ReadAll*) | `-WorkspaceRole Contributor` only if you need OneLake size; the report lists which workspaces are missing |
 | Activity **partial** | The activity API keeps about 30 days; the tool reads 27 | Expected with 30-day windows |
