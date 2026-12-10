@@ -32,7 +32,7 @@ Every figure comes from the tenant. **Nothing is simulated.**
 
 In the anonymized sample run below, the report found **472 USD/month** of direct savings from pausing the capacity after the last job, avoided **19,570 USD/year** of reservation overspend, flagged an **8,294 USD/month** risk (a paused, empty F64), and showed that the members of one group (*Finance Analysts*) generated **239 USD** on the items shared with that group. It runs every month with no human effort.
 
-**Contents:** [How it fits together](#how-the-pieces-fit-together) · [17 sources](#17-read-only-sources-and-the-permission-each-needs) · [Choose your option](#choose-your-option-same-tenant-or-cross-tenant) · [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant) · [Prerequisites](#prerequisites--files-to-download) · [Option A - same tenant](#option-a---same-tenant-recommended-for-customers) · [Option B - cross-tenant](#option-b---cross-tenant-sre-agent-in-tenant-a-fabric-in-tenant-b) · [Group members (optional)](#step-2b---optional-let-the-report-read-group-members-both-options) · [Build in SRE Agent](#step-3---configure-the-tool-the-constants) · [Report tour](#step-9---read-the-report-section-by-section) · [Formulas](#how-each-figure-is-calculated) · [Troubleshooting](#troubleshooting) · [Prompts](#copy-ready-bilingual-qa-prompt-pack-castellano--english)
+**Contents:** [How it fits together](#how-the-pieces-fit-together) · [17 sources](#17-read-only-sources-and-the-permission-each-needs) · [Choose your option](#choose-your-option-same-tenant-or-cross-tenant) · [One command (IaC)](#deploy-everything-with-one-command-iac) · [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant) · [Prerequisites](#prerequisites--files-to-download) · [Option A - same tenant](#option-a---same-tenant-recommended-for-customers) · [Option B - cross-tenant](#option-b---cross-tenant-sre-agent-in-tenant-a-fabric-in-tenant-b) · [Group members (optional)](#step-2b---optional-let-the-report-read-group-members-both-options) · [Build in SRE Agent](#step-3---configure-the-tool-the-constants) · [Report tour](#step-9---read-the-report-section-by-section) · [Formulas](#how-each-figure-is-calculated) · [Troubleshooting](#troubleshooting) · [Prompts](#copy-ready-bilingual-qa-prompt-pack-castellano--english)
 
 ## How the pieces fit together
 
@@ -100,7 +100,53 @@ The **identity** is the SRE Agent UAMI (Option A) or the multi-tenant app servic
 
 Steps 3 to 9 (configure the tool, Agent Canvas, first run, schedule, report) are **identical** for both options.
 
-**No SRE Agent and no Fabric capacity yet?** Start with [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant). It builds both in one tenant and then follows Option A.
+**No SRE Agent and no Fabric capacity yet?** Deploy everything with [one command](#deploy-everything-with-one-command-iac), or build it step by step with [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant). Both put the agent and Fabric in one tenant and follow Option A.
+
+## Deploy everything with one command (IaC)
+
+[`iac/deploy.ps1`](iac/deploy.ps1) builds the whole case in one tenant (Option A) in about 10 minutes, with no portal steps. It replaces D1-D3, A1-A2 and steps 3-6 and 8.
+
+| What | Created by |
+|---|---|
+| Resource group, F2 capacity with you as capacity administrator, Log Analytics and Application Insights | [`iac/main.bicep`](iac/main.bicep) |
+| The SRE Agent and its user-assigned managed identity, with **SRE Agent Administrator** for you | [`iac/main.bicep`](iac/main.bicep) |
+| The agent's **Limited** outbound access, with `prices.azure.com` and `onelake.dfs.fabric.microsoft.com` added to the allowed hosts | [`iac/main.bicep`](iac/main.bicep) |
+| **Reader** and **Cost Management Reader** for the identity on the subscription | [`iac/main.bicep`](iac/main.bicep) |
+| Workspace `finops-demo` on the capacity, with `demo_lakehouse` and `demo_notebook`, run once | `deploy.ps1`, Fabric REST API |
+| Security group, the two tenant settings and workspace **Viewer** ([step A2](#step-a2---run-the-grant-script-fabric-admin)) | [`grant-fabric-finops-access.ps1`](grant-fabric-finops-access.ps1), called by `deploy.ps1` |
+| The tool with the identity Client ID, the skill, the subagent and the monthly task | `deploy.ps1`, agent API |
+
+In that tenant you need:
+
+- **Owner** on the subscription.
+- The **Fabric Administrator** role, permission to create security groups in Microsoft Entra ID, and a Fabric license. The free license is enough: sign in once at [app.fabric.microsoft.com](https://app.fabric.microsoft.com). That first sign-in also signs the tenant up for Fabric, which a new capacity needs.
+- Fabric capacity quota in the region.
+
+Before it changes anything, the script checks the agent region, the Fabric quota, the Fabric license and the Fabric Administrator role, and says what is missing.
+
+Run it in [Azure Cloud Shell](https://shell.azure.com) with PowerShell. It already has Azure CLI, PowerShell 7 and Git:
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases.git
+cd sre-agent-use-cases/11-fabric-finops-chargeback
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # shows the plan and changes nothing
+./iac/deploy.ps1 -Location swedencentral
+```
+
+| Parameter | Default | Use |
+|---|---|---|
+| `-Location` | Required | Region of the agent and, unless you set `-CapacityLocation`, of the capacity. The script lists the regions of the agent if yours is not one |
+| `-CapacityLocation` | `-Location` | Another region for the capacity when yours has no Fabric quota. The script suggests regions that have it |
+| `-ResourceGroup` | `rg-fabric-finops-demo` | Resource group for everything |
+| `-AgentName` | `sre-fabric-finops` | Name of the agent |
+| `-CapacitySku` | `F2` | `F2` to `F64` |
+| `-TimeZone` | `Europe/Madrid` | IANA time zone of the pause recommendations |
+| `-SkipCapacity` | Off | For a tenant that already has Fabric capacities: no new capacity and no demo workspace. The report reads the capacities you have |
+| `-SkipFabric` | Off | Azure and the agent only. At the end it prints the grant command for a Fabric administrator |
+| `-IncludeGraphPermissions` | Off | Also runs [step 2b](#step-2b---optional-let-the-report-read-group-members-both-options). Needs Global Administrator or Privileged Role Administrator |
+| `-SkipScheduledTask` | Off | No monthly task |
+
+Run it again at any time: each step creates what is missing and updates the rest. When it finishes, wait 15 minutes for the tenant settings, then follow [D4](#d4---use-it-for-a-few-days) and [D5](#d5---rehearse-the-day-before). The script prints the commands to pause and resume the capacity, and to remove everything.
 
 ## Demo from scratch: SRE Agent and Fabric in one tenant
 
@@ -212,6 +258,7 @@ Download these files with **Raw > Download raw file** (an HTML page saved as `.p
 | [`setup-cross-tenant-app.ps1`](setup-cross-tenant-app.ps1) | Option B only: multi-tenant app + certificate in Key Vault in the SRE Agent tenant |
 | [`grant-graph-read-permissions.ps1`](grant-graph-read-permissions.ps1) | Optional, both options: Microsoft Graph read permissions to list group members |
 | [`requirements.txt`](requirements.txt) | Packages the tool imports (already present in the SRE Agent Python runtime) |
+| [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1), [`main.bicep`](iac/main.bicep) and [`resources.bicep`](iac/resources.bicep). See [Deploy everything with one command](#deploy-everything-with-one-command-iac) |
 | [`sample-run/`](sample-run/) | Anonymized real run (English): HTML, snapshot JSON and both CSVs |
 
 ---
@@ -448,6 +495,8 @@ In **Test playground** the three boxes start empty: type `summary` in **operatio
 
 *(1) **Test playground**; (2) **Test**; (3) `operation` = `summary`; (4) `period` = `last_30d`; (5) `identities` = `masked`; (6) **Create tool**, grey until the test has run. In the result, check `auth_mode` and that sources are OK; then **Create tool**.*
 
+> **Outbound access.** New agents can start in **Limited** outbound mode, which allows only a list of hosts. The tool also calls `prices.azure.com` (price per CU and reservations) and `onelake.dfs.fabric.microsoft.com` (OneLake size), and neither is in the default list. In the Azure portal, open the agent, then **Settings** > **Workspace configuration** > **Networking**. If the mode is **Limited**, add both hosts ([Learn](https://learn.microsoft.com/azure/sre-agent/configure-network-controls)). The [one-command deployment](#deploy-everything-with-one-command-iac) adds them for you.
+
 ## Step 5 - Create the skill
 
 **Build + configure → Agent Canvas → Create ▾ → Skill**. Paste [`SKILL.md`](skills/fabric-chargeback-live/SKILL.md) into the editor **first**: **Name** `fabric-chargeback-live` and **Description** are filled in from its front matter (the same values as [Skill settings](subagent-instructions-and-prompts.md#skill-settings)). This `SKILL.md` already lists the tool under `tools:`, so the tool chip appears as soon as you paste.
@@ -654,6 +703,7 @@ Ready-made questions for the agent, and the [sources](#step-7---first-run-in-cha
 | No cost for the last day or two, or none yet for a capacity created yesterday | Cost Management publishes each day 24-48 h after it ends | Expected. Hours on, activity and Spark already show; ask again the next day |
 | No hours on | Missing **Reader** on the subscription, or the capacity has had no state change for 90+ days | Re-run the grant script |
 | Spark or OneLake **partial** | Identity missing on some workspaces; OneLake needs Contributor (or Viewer + OneLake *ReadAll*) | `-WorkspaceRole Contributor` only if you need OneLake size; the report lists which workspaces are missing |
+| Retail prices or OneLake in **error** while the other sources are OK | The agent's outbound access is **Limited** and `prices.azure.com` or `onelake.dfs.fabric.microsoft.com` is not allowed | Add both hosts in **Settings** > **Workspace configuration** > **Networking** ([step 4](#step-4---create-the-python-tool)) |
 | Activity **partial** | The activity API keeps about 30 days; the tool reads 27 | Expected with 30-day windows |
 | Capacity Metrics *"not queryable"* | The app's RLS/SSO model does not allow service principals | Expected. Usage is computed from Cost Management CU-h, the same billing data at hourly grain |
 | Option B: every `token_*` source in error with `AADSTS5002723` | The certificate constants are empty, so the tool tried the federated credential, which the SRE Agent sandbox cannot use | Run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
