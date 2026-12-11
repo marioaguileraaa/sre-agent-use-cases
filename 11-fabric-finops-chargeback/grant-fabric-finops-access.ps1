@@ -44,30 +44,31 @@ param(
 $ErrorActionPreference = "Continue"
 $fab     = "https://api.fabric.microsoft.com"
 $pbi     = "https://analysis.windows.net/powerbi/api"
-$tmpDir  = [IO.Path]::GetTempPath()
+$tokens  = @{}
 $results = New-Object System.Collections.ArrayList
 
 function Note($step, $ok, $msg) {
     [void]$results.Add([pscustomobject]@{ Step = $step; Status = $(if ($ok) { "OK" } else { "CHECK" }); Detail = $msg })
     Write-Host ("[{0}] {1}: {2}" -f $(if ($ok) { "OK" } else { "!!" }), $step, $msg) -ForegroundColor $(if ($ok) { "Green" } else { "Yellow" })
 }
+# REST calls go through Invoke-WebRequest, not "az rest": on Windows az is a .cmd file and cmd.exe can cut a URL at '&'.
 function AzRest($method, $url, $resource, $body) {
-    $a = @("rest", "--method", $method, "--url", $url)
-    if ($resource) { $a += @("--resource", $resource) }
-    $tmp = $null
+    if (-not $tokens[$resource]) { $tokens[$resource] = az account get-access-token --resource $resource --query accessToken -o tsv 2>$null }
+    $req = @{ Method = $method; Uri = $url; Headers = @{ Authorization = "Bearer $($tokens[$resource])" }; UseBasicParsing = $true; ErrorAction = "Stop" }
     if ($body) {
-        $tmp = Join-Path $tmpDir ("sre-fabric-" + [guid]::NewGuid().ToString("N") + ".json")
-        [IO.File]::WriteAllText($tmp, ($body | ConvertTo-Json -Depth 8), (New-Object Text.UTF8Encoding($false)))
-        $a += @("--body", "@$tmp", "--headers", "Content-Type=application/json")
+        $req.Body = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 8))
+        $req.ContentType = "application/json"
     }
-    $errFile = Join-Path $tmpDir "sre-fabric-err.txt"
-    $out = & az @a 2> $errFile
-    $code = $LASTEXITCODE
-    if ($tmp) { Remove-Item $tmp -ErrorAction SilentlyContinue }
-    $txt = ($out -join "`n").Trim()
-    $obj = $null
-    if ($txt) { try { $obj = $txt | ConvertFrom-Json } catch { } }
-    [pscustomobject]@{ ok = ($code -eq 0); data = $obj; err = ((Get-Content $errFile -Raw -ErrorAction SilentlyContinue) -replace "\s+", " ") }
+    try {
+        $resp = Invoke-WebRequest @req
+        $obj = $null
+        if ($resp.Content) { try { $obj = $resp.Content | ConvertFrom-Json } catch { } }
+        [pscustomobject]@{ ok = $true; data = $obj; err = "" }
+    } catch {
+        $msg = $_.Exception.Message
+        if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $msg = "$msg $($_.ErrorDetails.Message)" }
+        [pscustomobject]@{ ok = $false; data = $null; err = ($msg -replace "\s+", " ").Trim() }
+    }
 }
 
 # ---------- 0. Sign in to the Fabric tenant ----------
@@ -115,8 +116,14 @@ if (-not $ts.ok) {
         $wholeOrg = $set.enabled -and $groups.Count -eq 0
         if ($wholeOrg -or ($set.enabled -and ($groups.graphId -contains $gid))) { Note $w.label $true "Already enabled (covers $GroupName)"; continue }
         if (-not ($groups.graphId -contains $gid)) { $groups += @{ graphId = $gid; name = $GroupName } }
-        $u = AzRest "post" "$fab/v1/admin/tenantsettings/$($set.settingName)/update" $fab @{ enabled = $true; enabledSecurityGroups = $groups }
-        if ($u.ok) { Note $w.label $true "Enabled for $GroupName" } else { Note $w.label $false "API update failed ($($u.err)). Enable it in the Admin portal for $GroupName" }
+        foreach ($attempt in 1..4) {
+            $u = AzRest "post" "$fab/v1/admin/tenantsettings/$($set.settingName)/update" $fab @{ enabled = $true; enabledSecurityGroups = $groups }
+            if ($u.ok -or $attempt -eq 4 -or $u.err -notmatch "400|Bad ?Request") { break }
+            # A group created a moment ago can take a minute or two to reach Fabric, which answers 400 Bad Request meanwhile.
+            Write-Host "    Fabric does not accept $GroupName yet; retrying in 30 seconds ($attempt/3)..." -ForegroundColor DarkGray
+            Start-Sleep -Seconds 30
+        }
+        if ($u.ok) { Note $w.label $true "Enabled for $GroupName" } else { Note $w.label $false "API update failed ($($u.err)). Run this script again in a few minutes, or enable it in Fabric > Admin portal > Tenant settings > Admin API settings for $GroupName" }
     }
 }
 
@@ -129,13 +136,20 @@ if ($SkipWorkspaces) {
         Note "Workspaces" $false "Could not list them ($($ws.err)). Add $GroupName as $WorkspaceRole in each workspace (Manage access)."
     } else {
         $list = @($ws.data.value)
-        $added = 0; $failed = @()
-        foreach ($w in $list) {
-            $r = AzRest "post" "https://api.powerbi.com/v1.0/myorg/admin/groups/$($w.id)/users" $pbi @{ identifier = $gid; principalType = "Group"; groupUserAccessRight = $WorkspaceRole }
-            if ($r.ok -or $r.err -match "already|exist|Duplicate") { $added++ } else { $failed += $w.name }
-            Start-Sleep -Milliseconds 300
+        $added = 0; $pending = $list
+        foreach ($pass in 1..2) {
+            $failed = @()
+            foreach ($w in $pending) {
+                $r = AzRest "post" "https://api.powerbi.com/v1.0/myorg/admin/groups/$($w.id)/users" $pbi @{ identifier = $gid; principalType = "Group"; groupUserAccessRight = $WorkspaceRole }
+                if ($r.ok -or $r.err -match "already|exist|Duplicate") { $added++ } else { $failed += $w }
+                Start-Sleep -Milliseconds 300
+            }
+            if ($failed.Count -eq 0 -or $pass -eq 2) { break }
+            Write-Host "    $($failed.Count) workspace(s) did not accept $GroupName yet; retrying in 60 seconds..." -ForegroundColor DarkGray
+            Start-Sleep -Seconds 60
+            $pending = $failed
         }
-        Note "Workspaces" ($failed.Count -eq 0) ("$added of $($list.Count) workspaces with $GroupName as $WorkspaceRole" + $(if ($failed) { "; failed: " + ($failed -join ", ") } else { "" }))
+        Note "Workspaces" ($failed.Count -eq 0) ("$added of $($list.Count) workspaces with $GroupName as $WorkspaceRole" + $(if ($failed) { "; failed: " + (($failed | ForEach-Object { $_.name }) -join ", ") } else { "" }))
         $metrics = $list | Where-Object { $_.name -match "Capacity Metrics" }
         Note "Capacity Metrics app" $true $(if ($metrics) { "Installed: $($metrics.name -join ', ')" } else { "Not installed (optional; the report still works)" })
     }
