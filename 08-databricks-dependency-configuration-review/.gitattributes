@@ -5,3 +5,4 @@ tool-parameters.schema.json text eol=lf
 visual-evidence.json text eol=lf
 native-readiness-validation.json -text whitespace=-blank-at-eol
 *.png binary
+*.bicep text eol=lf

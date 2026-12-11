@@ -110,12 +110,13 @@ reference proposal**.
 > an optional **Description** field.
 
 > [!TIP]
-> **Agent and workspaces in the same tenant?** Skip the cross-tenant sections:
-> read [Prerequisites](#prerequisites) and [Files to download](#files-to-download),
-> then follow Steps 0 to 5.
+> **Agent and workspaces in the same tenant?** [Deploy everything with one command](#deploy-everything-with-one-command-iac)
+> (about 5 minutes), or skip the cross-tenant sections: read [Prerequisites](#prerequisites) and
+> [Files to download](#files-to-download), then follow Steps 0 to 5.
 
 ## Contents
 
+- [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
 - [Brief and validation state](#brief-and-validation-state)
 - [How scope works: every readable workspace, selected from chat](#how-scope-works-every-readable-workspace-selected-from-chat)
 - [Cross-tenant feasibility: Tenant-A SRE Agent to Tenant-B Azure Databricks](#cross-tenant-feasibility-tenant-a-sre-agent-to-tenant-b-azure-databricks)
@@ -138,6 +139,55 @@ reference proposal**.
 - [Troubleshooting](#troubleshooting)
 - [Evidence, screenshot plan and release gates](#evidence-screenshot-plan-and-release-gates)
 - [Technical boundaries and maintainer checks](#technical-boundaries-and-maintainer-checks)
+
+## Deploy everything with one command (IaC)
+
+Same tenant only. Instead of Steps 0 to 4, one PowerShell script creates the agent and sets it up for this case. It
+does not create or change any Databricks workspace, cluster or SQL warehouse.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode, with `*.azuredatabricks.net` added), and SRE Agent Administrator for you | [`iac/main.bicep`](iac/main.bicep) |
+| Reader and Cost Management Reader for the identity; inside each workspace, the identity as a service principal that is never admin, `CAN_VIEW` on jobs, pipelines and SQL warehouses, and Unity Catalog `BROWSE`, `USE_CATALOG` and `USE_SCHEMA` | [`grant-databricks-permissions.ps1`](grant-databricks-permissions.ps1) ([Step 0](#step-0---identify-the-reporting-identity-and-grant-read-access)), run by the script |
+| The tool `databricks-dependency-report` with your tenant ID and the identity's client ID, the skill and the subagent `databricks-dependency-live` | [`iac/deploy.ps1`](iac/deploy.ps1), through the agent API (Steps 1 to 4) |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription (or the management group); **Workspace Admin** in the workspaces; and a
+region where Azure SRE Agent is available. The workspaces can be in any region.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/08-databricks-dependency-configuration-review
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan, your workspaces and your role in each; changes nothing in Azure
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-Location` | **Required.** Region of the agent. The script stops with the list of regions if the agent is not available there. |
+| `-ResourceGroup`, `-AgentName` | Default `rg-databricks-review-demo` and `sre-databricks-review`. |
+| `-ManagementGroupId` | Read access at the management group, inherited by its subscriptions, current and future. |
+| `-SubscriptionIds a,b` | Read access on these subscriptions. Default: the current `az` subscription. |
+| `-Workspaces "<sub>/<rg>/<name>"` | Only these workspaces. |
+| `-SkipCost` | No Cost Management Reader: the report has no cost figures (section 6). |
+| `-SkipGrant` | Azure and the agent only. A Workspace Admin runs the grant command the script prints. |
+| `-ModelProvider` | Default `OpenAI`. |
+| `-WhatIf` | Shows the plan and changes nothing in Azure. It reads your role in each workspace with your own sign-in. |
+
+Before it deploys, the script lists the workspaces in the scope and your role in each. A workspace where you are not
+Workspace Admin, that was never opened, or that sits on a private network still gets its Azure-side review; the grant
+summary (`databricks-access-summary.csv`, in this folder) says why it has no in-workspace access.
+
+When it finishes, wait about **15 minutes**: a new agent prepares its Python environment, and the permissions
+propagate. Then open **New chat**, type `/agent`, pick `databricks-dependency-live` and ask *List every Azure
+Databricks workspace you can see, grouped by subscription.* It is safe to run the script again, for example after you
+create jobs, pipelines or SQL warehouses: they get `CAN_VIEW` then. The script prints the commands that remove
+everything it created.
+
+Checked on 11 December 2026 in a same-tenant lab with an empty Premium workspace: `-WhatIf`, then a deployment in
+4 min 32 s with the grant summary `OK`, and a second run in 3 min 21 s that found everything already in place. With
+the tool exactly as the script saved it, `list_workspaces` found the workspace and a coverage query read 30 of 37
+sources (the two admin-only sources `denied`, as expected) through the agent's Limited outbound access.
 
 ## Brief and validation state
 
@@ -499,7 +549,8 @@ a demo.
 
 ## Prerequisites
 
-1. **Existing Azure SRE Agent** in your subscription/tenant (Tenant A).
+1. **Existing Azure SRE Agent** in your subscription/tenant (Tenant A), or let
+   the [one-command deployment](#deploy-everything-with-one-command-iac) create it.
 2. **Human SRE Agent roles on the SRE Agent resource (`Access control (IAM)`):**
    **SRE Agent Author + SRE Agent Standard User** (or **SRE Agent
    Administrator**). Azure `Owner`/`Contributor` does not replace SRE Agent
@@ -528,6 +579,7 @@ Markdown files (never an HTML sign-in wrapper):
 - Runtime skill: [`skills/databricks-dependency-live/SKILL.md`](skills/databricks-dependency-live/SKILL.md) (current LF SHA-256: `f7950c44080f4c9f55d2c8b0c6e61c94e6fc2495df82f14a5ba33dd270c768d3`)
 - Specialist instructions and chat prompts: [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) (current LF SHA-256: `b782ed04806a09db0011af23b5a2229753787181170bc1f3b72179dd1f88e145`; LF copy-ready instruction block SHA-256: `97f1e9f9e05e1f9a187ee6ca5528bd0145dfeef37b5858e469f1c27de2d3c5aa`)
 - One-time grant of read-only access to every workspace (same tenant; run by an administrator): [`grant-databricks-permissions.ps1`](grant-databricks-permissions.ps1) (see [Step 0](#step-0---identify-the-reporting-identity-and-grant-read-access))
+- One-command deployment (same tenant): [`iac/deploy.ps1`](iac/deploy.ps1), [`iac/main.bicep`](iac/main.bicep) and [`iac/resources.bicep`](iac/resources.bicep) (see [Deploy everything with one command](#deploy-everything-with-one-command-iac))
 - Pinned rule catalog (already embedded in the standalone tool): [`rules_catalog.json`](rules_catalog.json)
 - Public native-readiness validation receipt: [`native-readiness-validation.json`](native-readiness-validation.json)
 - Public visual evidence manifest (33 annotated PNGs: the 19 images of the October and November 2026 evidence, report images regenerated on 2026-11-17, plus 14 screenshots of today's portal, 12 of them recaptured on 2026-12-09): [`visual-evidence.json`](visual-evidence.json)
@@ -995,6 +1047,8 @@ playground and run reports from chat.
 | HTTP 504 after about 100 seconds in **Test playground** | The playground cuts long calls; a report can take longer (Cost Management throttling, several workspaces) | Test with `list_workspaces`; run reports from chat, where the tool has its 900 seconds. |
 | `configuration_required` | Committed `<PLACEHOLDER>` values are still present in `SRE_TENANT_ID`, `TARGET_TENANT_ID` or `MANAGED_IDENTITY_CLIENT_ID`, or an `APPROVED_WORKSPACES` entry is incomplete | Fill the required constants in your private deployment copy ([Step 1](#step-1---configure-the-private-standalone-file)); for cross-tenant workspaces, during the colleague session. |
 | `no_workspaces_visible` | Auto-discovery found no workspace the identity can read | Run `grant-databricks-permissions.ps1` (or assign Reader at the management group or subscriptions) and wait 5–10 minutes. |
+| `dependency_missing` (*Live reads require azure-identity*) in the first minutes after creating an agent | A new agent is still preparing its Python environment (about 15 minutes after it is created) | Wait and ask again; nothing needs to be installed. |
+| `iac/deploy.ps1`: *Could not read your user in Microsoft Entra ID* with `InteractionRequired` or `TokenCreatedWithOutdatedPolicies` | Continuous access evaluation revoked the Azure CLI sign-in; the script retries once with a new token | Run `az login` and the script again. |
 | A workspace is missing from `list_workspaces` | The identity cannot read its subscription, the role assignment is still propagating, or the workspace is in another tenant (skipped) | Re-run the grant script for that scope; put cross-tenant workspaces in `APPROVED_WORKSPACES`. |
 | `invalid_parameter` (unknown workspace or subscription) or `ambiguous_workspace_name` | A name or subscription that `list_workspaces` does not return, or a workspace name present in several subscriptions | Use the names exactly as `list_workspaces` returns them; for a repeated name, use its `<first 8 characters of the subscription ID>-<name>` key or add `subscription`. |
 | `too_many_workspaces` | More than 50 workspaces in a report, or more than 5 in a query | Filter with `subscription` or exact names: one report per subscription. |

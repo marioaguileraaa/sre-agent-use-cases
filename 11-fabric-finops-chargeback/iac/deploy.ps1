@@ -186,7 +186,12 @@ $tenantId = $account.tenantId
 $subscriptionId = $account.id
 if ($account.user.type -ne 'user') { Stop-Deploy "Signed in as a $($account.user.type). Run it as a user: the capacity administrator and the Fabric administrator APIs need one." }
 $me = Invoke-Az @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
-if (-not $me.Ok) { Stop-Deploy "Could not read your user in Microsoft Entra ID: $($me.Err)" }
+if (-not $me.Ok -and $me.Err -match 'InteractionRequired|TokenCreatedWithOutdatedPolicies|Continuous access') {
+    # Continuous access evaluation can revoke the cached Microsoft Graph token; asking for a new one usually renews it.
+    $null = Get-Token 'https://graph.microsoft.com'
+    $me = Invoke-Az @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
+}
+if (-not $me.Ok) { Stop-Deploy "Could not read your user in Microsoft Entra ID: $($me.Err) Run az login again, then this script." }
 $me = $me.Out | ConvertFrom-Json
 if ($me.upn -match '#EXT#') { Stop-Deploy "You are a guest in this tenant ($($me.upn)). Fabric capacity administrators must be members of the tenant." }
 Write-Ok "Subscription '$($account.name)' ($subscriptionId), tenant $tenantId, user $($me.upn)"
