@@ -662,7 +662,11 @@ function Invoke-SreCaseDeployment {
         Write-Host "   then in the agent open New chat, type /agent, pick $firstAgent and ask:"
     }
     Write-Host "   $($case.firstPrompt)"
-    Write-Host "`n   Remove everything:"
+    if ($existing) {
+        Write-Host "`n   Remove this case (the agent stays; keep a role if another case on this agent still uses it):"
+    } else {
+        Write-Host "`n   Remove everything:"
+    }
     if ($roles) { foreach ($scope in $roleScopes) { Write-Host "      az role assignment delete --assignee $principalId --scope $scope" } }
     if ($graphRoles) { Write-Host "      Microsoft Graph permissions: Entra ID > Enterprise applications > Managed identities > $AgentName-id > Permissions" }
     foreach ($note in @($case.removeNotes | Where-Object { $_ })) { Write-Host "      $note" }
