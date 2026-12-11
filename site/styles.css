@@ -963,6 +963,7 @@ a.sample-main { text-decoration: none; }
   background: var(--paper-shade);
   color: var(--ink);
   font: 500 0.8125rem/1 ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  white-space: nowrap;
 }
 @media (max-width: 520px) {
   .iac summary { gap: 12px; padding: 10px; }
