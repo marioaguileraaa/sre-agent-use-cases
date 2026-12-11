@@ -333,6 +333,14 @@ def validate_request(url, config):
 def next_link(link, initial, config):
     if not isinstance(link, str) or len(link) > 16_000:
         raise EvidenceError("invalid_pagination", "Continuation must be a bounded native URL.", "pagination")
+    try:
+        authority = urlsplit(link)
+        default_port = (authority.hostname or "") == "management.azure.com" and authority.port == 443
+    except ValueError as exc:
+        raise EvidenceError("invalid_pagination", "Continuation has an invalid authority.", "pagination") from exc
+    if default_port:
+        # Some providers write the default port :443 into nextLink; the request guard expects the bare origin.
+        link = urlunsplit((authority.scheme, "management.azure.com", authority.path, authority.query, authority.fragment))
     query, required = query_pairs(link, "pagination"), query_pairs(initial, "pagination")
     if query.get("api-version") != required["api-version"]:
         raise EvidenceError("invalid_pagination", "Continuation changed/omitted the fixed API version.", "pagination")

@@ -17,9 +17,10 @@ import time
 import warnings
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from html import unescape as html_unescape
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from uuid import UUID, uuid4
 
@@ -1169,6 +1170,25 @@ def text(value, source="normalization", maximum=8192):
     return value.strip()
 
 
+def clipped_text(value, source="normalization", maximum=8192):
+    """Free text (descriptions, summaries): clipped to maximum characters, never a reason to drop the record."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise EvidenceError("invalid_field", "Source text field has an invalid type.", source)
+    value = "".join(ch for ch in value if ord(ch) >= 32 or ch in ("\t", "\n", "\r")).strip()
+    return value if len(value) <= maximum else value[:maximum - 1].rstrip() + "\u2026"
+
+
+def plain_text(value, source="normalization", maximum=8192):
+    """Service Health summaries are HTML: keep the readable text, then clip it."""
+    value = clipped_text(value, source, 1_000_000)
+    if not value:
+        return value
+    value = re.sub(r"\s+", " ", html_unescape(re.sub(r"<[^>]*>", " ", value))).strip()
+    return value if len(value) <= maximum else value[:maximum - 1].rstrip() + "\u2026"
+
+
 def number(value, source="normalization"):
     if value is None:
         return None
@@ -1463,10 +1483,27 @@ def arm_resource_id(value, subscription_id=None, source="scope"):
     return cleaned
 
 
+def arm_scope_id(value, subscription_id=None, source="scope"):
+    """A resource ID, or the subscription itself: Advisor and some alerts target the whole subscription."""
+    raw = text(value, source, 2048)
+    match = re.fullmatch(r"/subscriptions/([0-9A-Fa-f-]{36})/?", raw or "")
+    if not match:
+        return arm_resource_id(raw, subscription_id, source)
+    try:
+        sub_guid = str(UUID(match.group(1))).lower()
+    except ValueError as exc:
+        raise EvidenceError("invalid_resource_id", "Resource ID subscription is not a valid GUID.", source) from exc
+    if subscription_id and sub_guid != subscription_id.lower():
+        raise EvidenceError("invalid_resource_id", "Resource ID belongs to a different subscription.", source)
+    return "/subscriptions/" + sub_guid
+
+
 def extract_rg_and_type(resource_id):
     if not isinstance(resource_id, str) or not resource_id.startswith("/"):
         return "subscription-scope", "microsoft.resources/subscriptions", resource_id or "subscription"
     parts = resource_id.rstrip("/").split("/")
+    if len(parts) == 3 and parts[1].lower() == "subscriptions":
+        return "subscription-scope", "microsoft.resources/subscriptions", parts[2]
     rg = "subscription-scope"
     if len(parts) >= 5 and parts[3].lower() == "resourcegroups":
         rg = parts[4]
@@ -1494,6 +1531,21 @@ def source_receipt(source_id, reference, status="complete", note="", window=None
         "window": window,
         **extra,
     }
+
+
+def reject_record(receipt, exc):
+    """One record the tool cannot read is counted and skipped; the rest of the source is still read."""
+    receipt["records_rejected"] = receipt.get("records_rejected", 0) + 1
+    if receipt["records_rejected"] <= 5:
+        receipt["errors"].append(exc.public())
+
+
+def finish_rejections(receipt):
+    if receipt.get("records_rejected"):
+        receipt["status"] = "partial"
+        receipt["note"] = (receipt.get("note") or "") + (" " if receipt.get("note") else "") + (
+            str(receipt["records_rejected"]) + " record(s) could not be read and were skipped; all pages were read."
+        )
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -1670,9 +1722,14 @@ def next_arm_link(link, initial):
     if not isinstance(link, str) or not link or len(link) > 16384:
         raise EvidenceError("invalid_pagination", "Invalid ARM continuation link.", "pagination")
     current, first = urlsplit(link), urlsplit(initial)
+    try:
+        ports = (current.port, first.port)
+    except ValueError as exc:
+        raise EvidenceError("invalid_pagination", "ARM continuation has an invalid port.", "pagination") from exc
     if (
         current.scheme != "https"
-        or current.netloc.lower() != first.netloc.lower()
+        or (current.hostname or "") != (first.hostname or "")
+        or any(port not in (None, 443) for port in ports)
         or unquote(current.path) != unquote(first.path)
         or current.fragment
         or current.username
@@ -1691,7 +1748,8 @@ def next_arm_link(link, initial):
         raise EvidenceError("invalid_pagination", "ARM continuation added an unapproved query parameter.", "pagination")
     if any(values.get(key) != value for key, value in original.items() if key not in paging):
         raise EvidenceError("invalid_pagination", "ARM continuation modified api-version or scope filter.", "pagination")
-    return link
+    # Some providers (Alerts Management, for one) write the default port :443 into nextLink; keep the first origin.
+    return urlunsplit((first.scheme, first.netloc, current.path, current.query, ""))
 
 
 def arg_alerts_query():
@@ -1786,7 +1844,11 @@ def read_arg_query(reader, subscription_id, query, source_id, reference, window,
             if len(rows) + len(data) > MAX_ROWS:
                 raise EvidenceError("row_cap", "Resource Graph row safety cap reached.", source_id)
             for raw in data:
-                normalized = normalize_fn(raw)
+                try:
+                    normalized = normalize_fn(raw)
+                except EvidenceError as exc:
+                    reject_record(receipt, exc)
+                    continue
                 if normalized is None:
                     continue
                 row_id = str(normalized.get("id") or normalized.get("resource_id") or "").lower()
@@ -1798,6 +1860,7 @@ def read_arg_query(reader, subscription_id, query, source_id, reference, window,
             next_token = payload.get("$skipToken")
             if not next_token:
                 receipt["pagination_complete"] = True
+                finish_rejections(receipt)
                 return rows, receipt
             next_token = text(next_token, source_id, 8192)
             if not next_token or next_token in seen_tokens:
@@ -1838,7 +1901,11 @@ def read_arm_pages(reader, url, source_id, reference, window, normalize_fn):
             if len(rows) + len(page) > MAX_ROWS:
                 raise EvidenceError("row_cap", "ARM list row safety cap reached.", source_id)
             for raw in page:
-                normalized = normalize_fn(raw)
+                try:
+                    normalized = normalize_fn(raw)
+                except EvidenceError as exc:
+                    reject_record(receipt, exc)
+                    continue
                 if normalized is None:
                     continue
                 row_id = str(normalized.get("id") or "").lower()
@@ -1850,6 +1917,7 @@ def read_arm_pages(reader, url, source_id, reference, window, normalize_fn):
             continuation = payload.get("nextLink")
             if not continuation:
                 receipt["pagination_complete"] = True
+                finish_rejections(receipt)
                 return rows, receipt
             current = next_arm_link(continuation, url)
         raise EvidenceError("page_cap", "ARM list page cap reached.", source_id)
@@ -1885,7 +1953,7 @@ def normalize_alert_row(raw, subscription_id, window, reference):
     monitor_service = text(raw.get("monitorService"), source_id, 128) or "Platform"
     target_res = text(raw.get("targetResource"), source_id, 2048)
     if target_res and target_res.lower().startswith("/subscriptions/"):
-        target_res = arm_resource_id(target_res, subscription_id, source_id)
+        target_res = arm_scope_id(target_res, subscription_id, source_id)
     rg, rtype, inferred_name = extract_rg_and_type(target_res or "")
     target_name = text(raw.get("targetResourceName"), source_id, 256) or inferred_name
     target_rg = text(raw.get("targetResourceGroup"), source_id, 128) or rg
@@ -1901,7 +1969,7 @@ def normalize_alert_row(raw, subscription_id, window, reference):
     in_window = (w_start <= start_dt <= w_end) or (w_start <= mod_dt <= w_end) or is_active
     if not in_window:
         return None
-    desc = text(raw.get("description"), source_id, 2048) or (
+    desc = clipped_text(raw.get("description"), source_id, 2048) or (
         "Native alert " + native_sev + " (" + monitor_cond + " / " + alert_state + ") on " + target_name + "."
     )
     short_hash = hashlib.sha256(alert_id.lower().encode("utf-8")).hexdigest()[:10]
@@ -1944,7 +2012,7 @@ def normalize_service_health_row(raw, subscription_id, window, reference):
     if event_type not in ("ServiceIssue", "PlannedMaintenance"):
         return None
     status = text(props.get("status"), source_id, 64) or "Active"
-    title = text(props.get("title"), source_id, 512) or ("Event " + event_type + " (" + tracking_id + ")")
+    title = clipped_text(props.get("title"), source_id, 512) or ("Event " + event_type + " (" + tracking_id + ")")
     level = (text(props.get("level"), source_id, 64) or "").lower()
     if event_type == "ServiceIssue":
         sev = "critical" if level == "critical" else "high"
@@ -1976,7 +2044,7 @@ def normalize_service_health_row(raw, subscription_id, window, reference):
                         regions.append(rname)
     service_label = ", ".join(services) if services else "Azure Platform"
     region_label = ", ".join(regions) if regions else "Global"
-    summary_text = text(props.get("summary"), source_id, 2048) or (
+    summary_text = plain_text(props.get("summary"), source_id, 2048) or (
         event_type + " " + tracking_id + " (" + status + ") affecting " + service_label + " [" + region_label + "]."
     )
     return {
@@ -2622,12 +2690,12 @@ def normalize_advisor_row(raw, subscription_id, reference):
     sev_map = {"high": "high", "medium": "medium", "low": "low"}
     sev = sev_map.get(impact.lower(), "medium")
     short_desc = obj(props.get("shortDescription", {}), source_id) if props.get("shortDescription") else {}
-    problem = text(short_desc.get("problem"), source_id, 1024) or ("Azure Advisor recommendation (" + adv_cat + ")")
-    solution = text(short_desc.get("solution"), source_id, 1024) or problem
+    problem = clipped_text(short_desc.get("problem"), source_id, 1024) or ("Azure Advisor recommendation (" + adv_cat + ")")
+    solution = clipped_text(short_desc.get("solution"), source_id, 1024) or problem
     res_meta = obj(props.get("resourceMetadata", {}), source_id) if props.get("resourceMetadata") else {}
     target_id = text(res_meta.get("resourceId"), source_id, 2048) or rec_id.split("/providers/Microsoft.Advisor/")[0]
     if target_id and target_id.lower().startswith("/subscriptions/"):
-        target_id = arm_resource_id(target_id, subscription_id, source_id)
+        target_id = arm_scope_id(target_id, subscription_id, source_id)
     rg, rtype, rname = extract_rg_and_type(target_id)
     impacted_val = text(props.get("impactedValue"), source_id, 256) or rname
     updated = text(props.get("lastUpdated"), source_id, 64) or reference

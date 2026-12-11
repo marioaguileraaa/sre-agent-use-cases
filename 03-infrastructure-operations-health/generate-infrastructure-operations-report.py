@@ -19,7 +19,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 SUBSCRIPTION_ID = "<YOUR_SUBSCRIPTION_ID>"
@@ -847,8 +847,12 @@ def _next_link(link, initial_url, source):
     if not isinstance(link, str) or not link or len(link) > 24000:
         raise EvidenceError("invalid_pagination", "Source returned an invalid nextLink.", source)
     parsed, initial = urlsplit(link), urlsplit(initial_url)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise EvidenceError("invalid_pagination", "nextLink has an invalid port.", source) from exc
     if (
-        parsed.scheme != "https" or parsed.netloc.casefold() != "management.azure.com"
+        parsed.scheme != "https" or (parsed.hostname or "") != "management.azure.com" or port not in (None, 443)
         or parsed.username or parsed.password or parsed.fragment
         or unquote(parsed.path).casefold() != unquote(initial.path).casefold()
         or "\\" in parsed.path or any(part in (".", "..") for part in unquote(parsed.path).split("/"))
@@ -859,22 +863,25 @@ def _next_link(link, initial_url, source):
     except ValueError as exc:
         raise EvidenceError("invalid_pagination", "nextLink has malformed query parameters.", source) from exc
     initial_pairs = dict(parse_qsl(initial.query))
+    # Alerts Management pages with ctoken; other ARM lists use $skipToken.
+    paging = ("$skiptoken", "skiptoken", "$skip", "$top", "ctoken")
     seen = set()
     for key, value in pairs:
         lower = key.casefold()
         if lower in seen:
             raise EvidenceError("invalid_pagination", "nextLink repeats a query parameter.", source)
         seen.add(lower)
-        if lower in ("$skiptoken", "skiptoken", "$skip", "$top"):
+        if lower in paging:
             continue
         if key not in initial_pairs or value != initial_pairs[key]:
             raise EvidenceError("invalid_pagination", "nextLink changed source query scope.", source)
     if dict(pairs).get("api-version") != initial_pairs.get("api-version"):
         raise EvidenceError("invalid_pagination", "nextLink changed the source API version.", source)
     for key, value in initial_pairs.items():
-        if key.casefold() not in ("$skiptoken", "skiptoken", "$skip", "$top") and dict(pairs).get(key) != value:
+        if key.casefold() not in paging and dict(pairs).get(key) != value:
             raise EvidenceError("invalid_pagination", "nextLink omitted a source scope parameter.", source)
-    return link
+    # Alerts Management also writes the default port :443 into nextLink; the endpoint guard expects the bare origin.
+    return urlunsplit(("https", "management.azure.com", parsed.path, parsed.query, ""))
 
 
 def _arm_list(client, url, source):

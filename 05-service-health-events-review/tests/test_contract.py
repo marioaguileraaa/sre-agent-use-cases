@@ -185,6 +185,7 @@ class SourceContractTests(unittest.TestCase):
         short_link = reader.event_url.split("&queryStartTime=")[0] + "&$skipToken=SIMULATED-page-2"
         reader.responses[reader.event_url]["payload"]["nextLink"] = short_link
         canonical = tool.next_link(short_link, reader.event_url, CONFIG)
+        self.assertEqual(tool.next_link(short_link.replace("management.azure.com", "management.azure.com:443"), reader.event_url, CONFIG), canonical)
         reader.responses[canonical] = reader.responses[reader.second_page]
         document = snapshot(reader)
         source = document["sources"][0]

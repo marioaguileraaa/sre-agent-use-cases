@@ -57,8 +57,9 @@ everything it created.
 Checked on 11 December 2026 in a lab: deployed in 2 min 53 s to an agent that already existed (about 4 minutes with a
 new agent); the script found the workspace of the lab's Azure Arc servers through their data collection rules. The
 saved tool answered a coverage query (`period="last_7d"`) in 8 seconds with live data from its six sources, the Log
-Analytics one complete with 20 rows from that workspace; Service Health and Advisor were `partial` for the reason in
-[Troubleshooting](#troubleshooting).
+Analytics one complete with 20 rows from that workspace. After the fix of the same day, the monthly report
+(`period="previous_month"`) read all six sources complete in 28 seconds: 52 native alerts, 4 Service Health events and
+537 Advisor recommendations.
 
 ## How the pieces fit together
 
@@ -226,7 +227,7 @@ In **Automation → Create ▾ → Scheduled task**, fill in **Task name** `Mont
 |---|---|
 | **Create tool** or **Save** stays grey | The dialog has not run a test yet: open **Test playground**, type the values of Step 2 and click **Test**. It is not a role problem. |
 | `invalid_parameter` in **Test playground** | A box was left empty or mistyped: type every default of the Step 2 table (only `resource_name` stays empty); `limit` and `offset` are numbers. |
-| `arm_service_health` or `arm_advisor_recommendations` is `partial`, with `invalid_field` or `invalid_resource_id` in its source receipt | The tool stops reading that source at the first record it does not accept: a Service Health event whose `summary` is longer than 2,048 characters, or an Advisor recommendation for the whole subscription (resource ID `/subscriptions/<id>`). Both were seen in a lab on 11 December 2026. The records read before it and the other sources stay in the report; it is not a permission problem. |
+| `arm_service_health` or `arm_advisor_recommendations` is `partial`, with `invalid_field` or `invalid_resource_id` in its source receipt | The tool was saved before 11 December 2026: those versions stopped reading the source at the first record they did not accept, such as a Service Health event whose `summary` is longer than 2,048 characters or an Advisor recommendation for the whole subscription (`/subscriptions/<id>`). Update the tool from this folder (run `./iac/deploy.ps1` again, or paste the current file). The current tool shortens long text, accepts subscription-level recommendations, and skips and counts any record it still cannot read (`records_rejected`), so the rest of the source is always read. It is not a permission problem. |
 
 ## Build & Maintainer Verification
 

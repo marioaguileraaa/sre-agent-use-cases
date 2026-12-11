@@ -307,6 +307,8 @@ class PaginationAndHttpTests(unittest.TestCase):
     def test_native_continuation_only_preserves_exact_scope_filter_and_version(self):
         valid = self.initial + "&%24skipToken=" + "%3CSIMULATED%3E"
         self.assertEqual(TOOL.next_link(valid, self.initial), valid)
+        # Some providers write the default port into nextLink; it is accepted and requested without it.
+        self.assertEqual(TOOL.next_link(valid.replace("management.azure.com", "management.azure.com:443"), self.initial), valid)
         bad = [
             valid.replace("management.azure.com", "evil.example"),
             valid.replace("https://", "http://"),

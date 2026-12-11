@@ -243,6 +243,14 @@ class GraphAndScopeTests(unittest.TestCase):
 
 
 class PostureAndTransportTests(unittest.TestCase):
+    def test_next_link_with_the_default_port_is_followed_without_it(self):
+        initial = f"https://management.azure.com/subscriptions/{SUB}/providers/Microsoft.Security/assessments?api-version=2021-06-01"
+        valid = initial + "&$skipToken=page2"
+        self.assertEqual(live._validated_next_link(valid.replace("azure.com/", "azure.com:443/", 1), initial, "test"), valid)
+        for wrong in ("azure.com:8443/", "azure.com.example.com/"):
+            with self.subTest(host=wrong), self.assertRaises(live.EvidenceError):
+                live._validated_next_link(valid.replace("azure.com/", wrong, 1), initial, "test")
+
     def test_classic_score_and_control_gain_are_observed_and_scoped(self):
         row = {
             "id": f"/subscriptions/{SUB}/providers/Microsoft.Security/secureScores/ascScore/controls/test",

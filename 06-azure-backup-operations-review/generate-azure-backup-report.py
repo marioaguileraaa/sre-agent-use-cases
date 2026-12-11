@@ -18,7 +18,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from uuid import UUID, uuid4
 
@@ -278,7 +278,7 @@ def next_link(link, initial):
     try:
         current, first = urlsplit(link), urlsplit(initial)
         if (
-            current.scheme != "https" or current.netloc.casefold() != "management.azure.com"
+            current.scheme != "https" or (current.hostname or "") != "management.azure.com"
             or current.username or current.password or current.fragment or current.port not in (None, 443)
             or unquote(current.path).casefold() != unquote(first.path).casefold()
             or "\\" in unquote(current.path)
@@ -300,7 +300,8 @@ def next_link(link, initial):
         raise EvidenceError("unsafe_pagination", "Continuation changed/omitted the API version or time filter.", "pagination")
     if not any(key.casefold() in allowed_paging and value for key, value in pairs):
         raise EvidenceError("unsafe_pagination", "Continuation omitted a nonempty native skip token.", "pagination")
-    return link
+    # Some providers write the default port :443 into nextLink; requests use the bare origin.
+    return urlunsplit(("https", "management.azure.com", current.path, current.query, ""))
 
 
 class HttpReader:

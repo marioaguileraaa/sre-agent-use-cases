@@ -151,6 +151,42 @@ class EngineTests(unittest.TestCase):
             with self.subTest(url=forbidden), self.assertRaises(self.e.EvidenceError):
                 arm_reader.allow(forbidden, "POST")
 
+    def test_records_that_used_to_stop_a_whole_source(self):
+        e, win = self.e, self.window
+        base = ("https://management.azure.com/subscriptions/" + SUBSCRIPTION
+                + "/providers/Microsoft.Advisor/recommendations?api-version=2023-01-01")
+        with_port = base.replace("management.azure.com", "management.azure.com:443") + "&$skiptoken=abc"
+        self.assertEqual(e.next_arm_link(with_port, base), base + "&$skiptoken=abc")
+        for wrong in ("management.azure.com:8443", "management.azure.com.example.com"):
+            with self.subTest(host=wrong), self.assertRaises(e.EvidenceError):
+                e.next_arm_link(base.replace("management.azure.com", wrong) + "&$skiptoken=abc", base)
+
+        event = {"id": "/subscriptions/" + SUBSCRIPTION + "/providers/Microsoft.ResourceHealth/events/ABC1-23D",
+                 "name": "ABC1-23D",
+                 "properties": {"eventType": "ServiceIssue", "status": "Active", "title": "Issue",
+                                "summary": "<p><strong>Impact</strong> &amp; " + "detail " * 900 + "</p>",
+                                "impactStartTime": win["start_utc"], "lastUpdateTime": win["start_utc"]}}
+        summary = e.normalize_service_health_row(event, SUBSCRIPTION, win, REFERENCE)["summary"]
+        self.assertLessEqual(len(summary), 2048)
+        self.assertTrue(summary.startswith("Impact & detail"))
+
+        advisor = {"id": "/subscriptions/" + SUBSCRIPTION + "/providers/Microsoft.Advisor/recommendations/r1", "name": "r1",
+                   "properties": {"category": "OperationalExcellence", "impact": "Low",
+                                  "shortDescription": {"problem": "Create Service Health alerts", "solution": "Add an alert"},
+                                  "resourceMetadata": {"resourceId": "/subscriptions/" + SUBSCRIPTION}}}
+        row = e.normalize_advisor_row(advisor, SUBSCRIPTION, REFERENCE)
+        self.assertEqual((row["resource_id"], row["resource_type"]),
+                         ("/subscriptions/" + SUBSCRIPTION.lower(), "microsoft.resources/subscriptions"))
+
+        reader = MagicMock()
+        second = copy.deepcopy(advisor)
+        second.update(id=advisor["id"][:-2] + "r2", name="r2")
+        reader.request.return_value = {"value": [advisor, {"id": "unreadable"}, second]}
+        rows, receipt = e.read_arm_pages(reader, base, "arm_advisor_recommendations", REFERENCE, win,
+                                         lambda raw: e.normalize_advisor_row(raw, SUBSCRIPTION, REFERENCE))
+        self.assertEqual([r["recommendation_id"] for r in rows], ["r1", "r2"])
+        self.assertEqual((receipt["status"], receipt["records_rejected"], receipt["pagination_complete"]), ("partial", 1, True))
+
     def test_collect_live_end_to_end_with_mocked_transports(self):
         fake_cred = MagicMock()
         fake_cred.get_token.side_effect = lambda scope: MagicMock(

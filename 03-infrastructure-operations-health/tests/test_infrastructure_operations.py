@@ -193,11 +193,16 @@ class ScopeTests(unittest.TestCase):
         initial = tool.ARM_ORIGIN + f"/subscriptions/{SUBSCRIPTION}/providers/Microsoft.AlertsManagement/alerts?api-version=2019-03-01&timeRange=30d"
         valid = initial + "&$skipToken=opaque"
         self.assertEqual(tool._next_link(valid, initial, "test"), valid)
+        # Alerts Management returns its nextLink with the default port written out and a ctoken continuation.
+        self.assertEqual(tool._next_link(valid.replace("management.azure.com", "management.azure.com:443"), initial, "test"), valid)
+        native = initial.replace("management.azure.com", "management.azure.com:443") + "&ctoken=opaque"
+        self.assertEqual(tool._next_link(native, initial, "test"), initial + "&ctoken=opaque")
         for invalid in (
             valid.replace("30d", "7d"),
             valid.replace("&timeRange=30d", ""),
             valid + "&api-version=2019-03-01",
             valid.replace("management.azure.com", "example.com"),
+            valid.replace("management.azure.com", "management.azure.com:8443"),
         ):
             with self.subTest(invalid=invalid), self.assertRaises(tool.EvidenceError):
                 tool._next_link(invalid, initial, "test")

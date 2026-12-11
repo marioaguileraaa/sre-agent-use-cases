@@ -101,8 +101,9 @@ remove everything it created.
 
 Checked on 11 December 2026 in a lab: deployed in 3 min 53 s, to the agent created a few minutes earlier for case 02;
 with the tool as the script saved it, a `coverage` query of the Arc resources over the last two hours read the
-inventory, Arc extensions, Resource Health and the workspace's InsightsMetrics and Heartbeat through Reader, while the
-alert history stopped with `invalid_pagination` ([troubleshooting](#verification-and-troubleshooting)).
+inventory, Arc extensions, Resource Health and the workspace's InsightsMetrics and Heartbeat through Reader. After the
+pagination fix of the same day, a seven-day report also read the native alert history across its two pages, with no
+source errors.
 
 ## Business value
 
@@ -1895,7 +1896,7 @@ download receipts.
 | One shared AKS resource ID has many Computer/agent rows | One resource association, not that many ARM VMs. |
 | Resource Health lists a continuation | Follow validated pages; the first page is not a whole-subscription count. |
 | No native alert history for early calendar-month dates | Source retention/lookback blind spot, not proof of no incidents. |
-| `monitor_alerts` is `error` with `invalid_pagination` (*nextLink changed resource path or origin*) | Seen on 11 December 2026 when the 30-day alert list had more than one page: Alerts Management returns the next page as `https://management.azure.com:443/...` and the tool's page check rejects the explicit port. Native alert history is Unknown in that report; the other sources are not affected. |
+| `monitor_alerts` is `error` with `invalid_pagination` (*nextLink changed resource path or origin* or *changed source query scope*) | The tool was saved before 11 December 2026. When the 30-day alert list has more than one page, Alerts Management returns the next page as `https://management.azure.com:443/...&ctoken=...`, and those versions rejected the explicit port and the `ctoken` parameter. Update the tool from this folder (run `./iac/deploy.ps1` again, or paste the current file) and the alert history reads all its pages. |
 | `scope_too_large` / source page or row cap | Inventory exceeds the fixed bound before local resource filters, or a source is incomplete. Escalate the source/implementation limit; a smaller query page cannot prove complete collection. |
 | Report size exceeds the limit | Preserve the failed requested scope/window and escalate for a validated lossless fix. A separately requested narrower report is different evidence, not successful delivery of the failed month. Never truncate, split Arc/Azure, drop series or ZIP. |
 | Python succeeds but downloads return an error | Publication failed. Verify runtime-owned paths and actual sharing; do not invent links or broaden permissions/storage. |

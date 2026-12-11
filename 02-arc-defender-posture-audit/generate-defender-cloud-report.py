@@ -13,7 +13,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import parse_qsl, quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
 SUBSCRIPTION_ID = "<YOUR_SUBSCRIPTION_ID>"
@@ -3311,8 +3311,12 @@ def _validated_next_link(link, initial_url, source):
     if not isinstance(link, str) or not link or len(link) > 16384:
         raise EvidenceError("invalid_pagination", "Invalid ARM nextLink.", source)
     parsed, initial = urlsplit(link), urlsplit(initial_url)
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise EvidenceError("invalid_pagination", "ARM nextLink has an invalid port.", source) from exc
     if (
-        parsed.scheme != "https" or parsed.netloc.casefold() != "management.azure.com"
+        parsed.scheme != "https" or (parsed.hostname or "") != "management.azure.com" or port not in (None, 443)
         or parsed.fragment or parsed.username or parsed.password
         or unquote(parsed.path).casefold() != unquote(initial.path).casefold()
         or "\\" in parsed.path or any(p in (".", "..") for p in unquote(parsed.path).split("/"))
@@ -3330,7 +3334,8 @@ def _validated_next_link(link, initial_url, source):
         or next((v for k, v in query if k.casefold() == "api-version"), None) != expected_version
     ):
         raise EvidenceError("invalid_pagination", "ARM nextLink changed API version or paging parameters.", source)
-    return link
+    # Some providers write the default port :443 into nextLink; the request guard expects the bare origin.
+    return urlunsplit(("https", "management.azure.com", parsed.path, parsed.query, ""))
 
 
 def _list_arm(client, url, source):
