@@ -1,3 +1,6 @@
 __pycache__/
 aks-waf-reports/
 .pytest_cache/
+# Written by grant-aks-permissions.ps1 (also when iac/deploy.ps1 runs it)
+aks-clusters.csv
+aks-auth-modes.csv

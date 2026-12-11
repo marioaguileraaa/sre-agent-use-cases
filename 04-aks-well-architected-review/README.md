@@ -69,6 +69,7 @@ evidence. See the [capture manifest](images/capture-manifest.json).
 
 ## Contents
 
+- [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
 - [Business value and workshop preparation](#business-value-and-workshop-preparation)
 - [Start here - from the LAB demo to your environment](#start-here---from-the-lab-demo-to-your-environment)
 - [How the pieces fit together](#how-the-pieces-fit-together)
@@ -88,6 +89,50 @@ evidence. See the [capture manifest](images/capture-manifest.json).
 - [Dated evidence and release state](#dated-evidence-and-release-state)
 - [Technical boundaries and development](#technical-boundaries-and-development)
 - [References and licensing](#references-and-licensing)
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of Steps 0 to 4
+below. It does not create, start or change any AKS cluster.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/agent.bicep) |
+| **Reader**, **Cost Management Reader**, **Azure Kubernetes Service Cluster User Role** and **Azure Kubernetes Service RBAC Reader** for the identity on the subscription (or the management group), and the list of the clusters found | [`grant-aks-permissions.ps1`](grant-aks-permissions.ps1) with `-AksRolesAtScope -IncludeCost` ([Step 0](#grant-the-read-only-roles-with-the-script)), run by [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-aks-waf-report` with your tenant, the identity's client ID and your subscription, the skill and the subagent `aks-waf-live`, and the monthly task `Monthly AKS configuration review` (the [Step 7 template](#optional-monthly-reporting-template---not-a-deployed-task), `0 9 1 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription (or the management group); and a region where Azure SRE Agent is available.
+The clusters can be in any region.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/04-aks-well-architected-review
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+`-ManagementGroupId` grants the read access at a management group, so the clusters of its current and future
+subscriptions are discovered; `-SubscriptionIds a,b` grants it on those subscriptions (default: the current `az`
+subscription). `-SkipScheduledTask` keeps reporting on demand, as [Step 7](#step-7---keep-reporting-cadence-optional)
+recommends. `-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant` and the other parameters are
+described in [shared/iac](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/README.md#parameters).
+The grant script writes the clusters it finds to `aks-clusters.csv` and `aks-auth-modes.csv` in this folder.
+
+The script uploads the published tool with only the tenant, the client ID and the subscription set: Kubernetes reads
+stay off and the other settings of [Step 1](#step-1---configure-the-private-standalone-file) (overrides, branding)
+keep their defaults. Change them in the saved tool afterwards; running the script again puts the published file back.
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `aks-waf-live` and ask *List every AKS cluster you can see,
+grouped by subscription, with resource group and region.* It is safe to run the script again; it prints the commands
+that remove everything it created.
+
+Checked on 11 December 2026 in a lab with two AKS clusters (one stopped): deployed in 3 min 44 s, and a second run in
+4 min 3 s found everything already in place. With the tool exactly as the script saved it, `list_clusters` found both
+clusters in 9 s through the agent's Limited outbound access, and a report for both wrote the four files in 63 s, with
+both clusters `partial` (Kubernetes reads off) and the actual cost of one of them; the other cost read failed while
+Cost Management was throttling the lab.
 
 ## Business value and workshop preparation
 
@@ -329,6 +374,7 @@ step repeats its relevant links so you do not have to scroll back here.
 | [`skills/aks-waf-live/SKILL.md`](skills/aks-waf-live/SKILL.md) | Separate SRE runtime skill, not the repository's authoring skill |
 | [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Restricted specialist instructions and copy-ready report/query prompts |
 | [`grant-aks-permissions.ps1`](grant-aks-permissions.ps1) | Grants the read-only roles to the reporting UAMI (management group recommended), lists the clusters it finds and writes `aks-clusters.csv` and `aks-auth-modes.csv`; nothing to paste into the tool. See [Grant the read-only roles](#grant-the-read-only-roles-with-the-script) |
+| [`iac/`](iac/) | One-command deployment of the agent and this case: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json). See [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac) |
 | [`report_template.html`](report_template.html) | Development source for the offline UI; **do not paste it as a Python tool** |
 | [`sample-run/`](sample-run/) | English sample run: the four files of one SIMULATED fleet report, seven clusters in three subscriptions (fictitious Contoso data) |
 | [`rules_catalog.json`](rules_catalog.json) and [`references/`](references/) | Source-qualified local-rule mappings, pinned checklist and licenses |
@@ -1163,6 +1209,8 @@ Only after an explicit customer request and an accepted ordinary-chat run:
 
 ### Optional monthly reporting template - not a deployed task
 
+[`iac/deploy.ps1`](iac/deploy.ps1) creates this task from the template below unless you add `-SkipScheduledTask`.
+
 The package defines **no mandatory Case04 cron or prior monthly-task
 receipt**. If the customer chooses a monthly **current configuration
 snapshot**, the following is a complete proposed template to approve:
@@ -1247,6 +1295,7 @@ New-cloud captures remain **Not collected** until that deployment happens.
 | A Kubernetes kind HTTP 403 | Preserve that blind spot; AKS RBAC Reader can exclude cluster-scoped kinds |
 | Kubernetes HTTP 502 / TLS / timeout | Inspect approved reachability, source and peer/FQDN validation; no insecure/proxy/endpoint workaround |
 | Cost HTTP 429 | At most two cost queries run at once and `Retry-After` is honoured within the time bound; then that cluster's cost source is `throttled` / Not evaluated and the cluster is partial. No zero cost or savings. |
+| Cost source `transport_failed` (no HTTP status) | Seen in a lab while Cost Management was throttling the tenant: the same read from the agent answered HTTP 429 with a retry-after hint, then HTTP 200, and a later report read the cost. Run the report again later; until then that cluster's cost is Not evaluated, not zero. |
 | A cluster shows `collection_timeout` | It did not finish within the shared fleet bound: unknown, not healthy. Report fewer clusters (one subscription) or that cluster alone. |
 | Every cluster is `partial` | Expected while Kubernetes reads are off (`kubernetes_enabled=False`) or a source such as cost is disabled: those sources are disclosed as not collected, not as failures. |
 | Partial list / continuation / cap error | Retain normalized rows with their partial receipt; do not call page one the whole estate |

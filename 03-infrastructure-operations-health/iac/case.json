@@ -1,0 +1,54 @@
+{
+  "title": "Infrastructure operations health",
+  "resourceGroup": "rg-sre-infra-ops",
+  "agentName": "sre-infra-ops",
+  "maxSubscriptions": 1,
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    { "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" },
+    { "name": "TENANT_ID", "value": "{tenantId}" },
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" },
+    { "name": "LOG_WORKSPACE_IDS", "value": "{logWorkspaceIds}", "type": "list" }
+  ],
+  "tools": [
+    {
+      "name": "infrastructure-operations-report",
+      "file": "generate-infrastructure-operations-report.py",
+      "timeoutSeconds": 900,
+      "description": "Collect read-only infrastructure evidence from the fixed approved Azure subscription and Log Analytics workspaces. Generate offline HTML, resource CSV, signal CSV and complete JSON, or answer bounded typed evidence queries. Preserve source status, UTC window, units, missing data and paging. No changes.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "infra-ops-live",
+      "file": "skills/infra-ops-live/SKILL.md",
+      "description": "Read-only, source-qualified infrastructure reports and bounded questions for the fixed approved Arc/Azure scope. No execution or remediation.",
+      "tools": [ "infrastructure-operations-report" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "infra-ops-live",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "`infra-ops-live`: copy-ready instructions" },
+      "tools": [ "infrastructure-operations-report" ],
+      "skills": [ "infra-ops-live" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly infrastructure operations review",
+      "agent": "infra-ops-live",
+      "cronExpression": "0 9 1 * *",
+      "description": "Monthly read-only infrastructure operations report of the previous UTC calendar month, Arc and Azure: HTML, resource CSV, signal CSV and JSON.",
+      "prompt": { "file": "monthly-task-prompt.md", "heading": "Monthly infrastructure operations review" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Generate the real read-only infrastructure report for the last 24 hours, covering both Arc and Azure, and deliver the actual HTML, resource CSV, signal CSV and complete JSON."
+}

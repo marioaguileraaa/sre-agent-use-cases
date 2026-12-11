@@ -12,6 +12,8 @@ The agent **never changes anything**. It proposes the cleanup; a person executes
 
 ## Contents
 
+- [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
+
 1. [The problem and the short answer](#1-the-problem-and-the-short-answer)
 2. [What it solves and business value](#2-what-it-solves-and-business-value)
 3. [How it works](#3-how-it-works)
@@ -26,6 +28,47 @@ The agent **never changes anything**. It proposes the cleanup; a person executes
 12. [Step 7 - Schedule the monthly review](#step-7---schedule-the-monthly-review)
 13. [Customize: organization name and logo](#customize-organization-name-and-logo)
 14. [Validation checklist](#validation-checklist) · [Troubleshooting](#troubleshooting) · [Security and limits](#security-and-limits) · [Copy-ready prompts](#copy-ready-prompts) · [References](#references)
+
+---
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the reviewed subscriptions (or on the management group), and the Microsoft Graph application permissions `User.Read.All`, `Application.Read.All`, `GroupMember.Read.All` and `AuditLog.Read.All` | [`grant-rbac-review-permissions.ps1`](grant-rbac-review-permissions.ps1) ([Step 3](#step-3---grant-the-read-only-permissions)), run by the script |
+| The tool `generate-rbac-privileged-review` with the identity's client ID and the reviewed subscriptions, the skill `rbac-privileged-access-review`, the subagent `rbac-access-reviewer` and the monthly task `Azure RBAC - Monthly privileged access review` (`0 8 1 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription and on the reviewed subscriptions (or the management group);
+**Privileged Role Administrator** or **Global Administrator** in Microsoft Entra ID for the Graph permissions; and a
+region where Azure SRE Agent is available. Without the Entra role, the script assigns Reader, deploys the rest and
+prints the grant command for an administrator; until it runs, the review reports partial coverage.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/13-rbac-privileged-access-review
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+The tool reviews the current `az` subscription, or the subscriptions you pass with `-SubscriptionIds a,b`.
+`-ManagementGroupId` assigns Reader on a management group instead; the tool still reviews the subscriptions of
+`-SubscriptionIds`. `-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`,
+`-SkipScheduledTask` and the other parameters are described in [shared/iac](../shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `rbac-access-reviewer` and ask *Run the Azure RBAC privileged
+access review and give me the report.* It is safe to run the script again; it prints the commands that remove
+everything it created.
+
+Checked on 11 December 2026 in a lab where the account running the script could not grant Microsoft Graph
+permissions: deployed in 3 min 15 s to a test agent that already existed, with Reader assigned and the Graph grant
+reported as missing. The saved tool ran in 15 seconds: it read the 216 role assignments of the subscription and
+returned the HTML, CSV and JSON files with partial coverage, the Microsoft Graph lookups denied as expected.
 
 ---
 
@@ -138,6 +181,7 @@ Roles are grouped by tier, calculated from the role definition (so custom roles 
 | [`tool-parameters.schema.json`](tool-parameters.schema.json) | Tool parameters (none: `{}`) |
 | [`deploy/deploy-sre-agent-components.py`](deploy/deploy-sre-agent-components.py) | Option B: creates the tool, skill, subagent and task with one command |
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
+| [`iac/deploy.ps1`](iac/deploy.ps1), [`iac/case.json`](iac/case.json) | [One-command deployment](#deploy-everything-with-one-command-iac) with the [shared engine](../shared/iac/README.md): the agent, the read-only access, and the tool, skill, subagent and monthly task |
 | [`sample-run/`](sample-run/) | Sanitized output of a real run |
 | [`images/`](images/) | Screenshots used in this guide |
 

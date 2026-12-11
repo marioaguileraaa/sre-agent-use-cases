@@ -1,0 +1,47 @@
+{
+  "title": "Weekly reliability review for Azure Functions and a Web App",
+  "resourceGroup": "rg-sre-app-reliability",
+  "agentName": "sre-app-reliability",
+  "extraAllowedHosts": [],
+  "grantScript": {
+    "file": "iac/grant-monitoring-reader.ps1",
+    "args": { "PrincipalId": "{identityPrincipalId}", "Scope": "{monitoringScopes}" }
+  },
+  "tools": [
+    {
+      "name": "weekly-app-reliability",
+      "file": "weekly.py",
+      "timeoutSeconds": 540,
+      "description": "Read-only weekly reliability review of the approved Azure Functions and Web App. operation=report reads the previous closed UTC week from Application Insights (requests, dependencies, exceptions) and Azure Monitor platform metrics; preview reads the current week, provisional. A second call in the same thread with code_context adds verified GitHub source citations to the same snapshot without reading Azure again. preflight checks the sources; self_test is synthetic and offline; execution_metrics and report_durable only on explicit request. Returns an HTML report and a JSON snapshot.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "interpret-weekly-app-evidence",
+      "file": "skills/interpret-weekly-app-evidence/SKILL.md",
+      "tools": [ "weekly-app-reliability" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "app-reliability-reviewer",
+      "instructions": { "file": "subagent-instructions.txt" },
+      "tools": [ "weekly-app-reliability" ],
+      "skills": [ "interpret-weekly-app-evidence" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Weekly Functions and Web App reliability review",
+      "agent": "app-reliability-reviewer",
+      "cronExpression": "0 8 * * 1",
+      "description": "Weekly read-only reliability review of the approved Azure Functions and Web App for the previous closed UTC week.",
+      "prompt": "Review the last closed UTC week. Follow the skill's two-pass code-access workflow and return the final HTML and JSON. Distinguish observation, hypothesis and unknown coverage.",
+      "agentMode": "Review"
+    }
+  ],
+  "firstPrompt": "Preview this week using Application Insights. Keep Functions and Web App results separate. Inspect the approved repository for the findings and return the enriched HTML and JSON."
+}

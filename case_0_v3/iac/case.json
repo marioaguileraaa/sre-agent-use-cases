@@ -1,0 +1,46 @@
+{
+  "title": "SRE use-case builder",
+  "resourceGroup": "rg-sre-usecase-builder",
+  "agentName": "sre-usecase-builder",
+  "extraAllowedHosts": [
+    "*.blob.core.windows.net",
+    "*.kusto.windows.net",
+    "*.sharepoint.com"
+  ],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [],
+  "tools": [
+    {
+      "name": "sre-usecase-builder-kit",
+      "file": "sre-usecase-builder-kit.py",
+      "timeoutSeconds": 300,
+      "description": "Builds working Azure SRE Agent use cases. operation=catalog returns a compact index of recipes, source types and spec fields (spec_json=<recipe or topic> returns its details); environment discovers what the agent identity can read (subscriptions, Log Analytics workspaces, storage, roles); brand reads a customer website and proposes the report identity (official logo, colours, font) with a sample branded report; probe reads a few live rows for a spec; scaffold generates, lints, self-tests and live-checks the Python tool, whose report is a branded interactive HTML plus a PDF of the same design; get returns the generated Builder blocks, code and guides page by page; lint checks tool code. Every result fits the tool-result size limit.",
+      "parameters": [
+        { "name": "operation", "type": "string", "description": "catalog | environment | brand | probe | scaffold | get | lint. Default: catalog", "required": false },
+        { "name": "spec_json", "type": "string", "description": "probe/scaffold: use-case spec as JSON (start from a catalog recipe). catalog: recipe name or topic (spec, operators, a source type). brand: {\"website\": \"https://www.customer.com\"}. get: '<name>/<part>[/<page>]', e.g. 'vm-heartbeat-gaps/answer'.", "required": false },
+        { "name": "code", "type": "string", "description": "Python tool code to lint (operation=lint only).", "required": false }
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "name": "sre-usecase-builder",
+      "file": "skills/sre-usecase-builder/SKILL.md",
+      "tools": [ "sre-usecase-builder-kit" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "sre-usecase-builder",
+      "instructions": { "file": "skills/subagent-instructions.md" },
+      "tools": [ "sre-usecase-builder-kit" ],
+      "skills": [ "sre-usecase-builder" ],
+      "handoffDescription": "Turns an operations idea into a working SRE Agent use case: tested Python tool plus Skill, Subagent and Scheduled task blocks ready for Builder. Asks almost nothing; verifies with live data when it can.",
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [],
+  "firstPrompt": "I need a weekly report of orphaned managed disks (not attached to any VM) across my subscriptions, with size and SKU, so we can clean up waste."
+}

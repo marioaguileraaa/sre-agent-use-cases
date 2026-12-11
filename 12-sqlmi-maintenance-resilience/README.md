@@ -21,19 +21,20 @@ The agent **never changes anything**. It hands the commands to a person.
 3. [How it works](#3-how-it-works)
 4. [Package contents](#4-package-contents)
 5. [Prerequisites](#5-prerequisites)
-6. [Fast path - demo mode in 10 minutes](#fast-path---demo-mode-in-10-minutes)
-7. [Step 1 - Check the SRE Agent and get its identity](#step-1---check-the-sre-agent-and-get-its-identity)
-8. [Step 2 - Download the package](#step-2---download-the-package)
-9. [Step 3 - Grant the read-only permissions](#step-3---grant-the-read-only-permissions)
-10. [Step 4 - Configure the tool code](#step-4---configure-the-tool-code)
-11. [Step 5 - Create the tool, the skill and the subagent](#step-5---create-the-tool-the-skill-and-the-subagent) (portal or script)
-12. [Step 6 - First run in the chat](#step-6---first-run-in-the-chat)
-13. [Step 7 - Schedule the weekly report](#step-7---schedule-the-weekly-report)
-14. [Step 8 - Apply the improvements](#step-8---apply-the-improvements)
-15. [Validation checklist](#validation-checklist)
-16. [Troubleshooting](#troubleshooting)
-17. [Security and limits](#security-and-limits)
-18. [Copy-ready prompts](#copy-ready-prompts)
+6. [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
+7. [Fast path - demo mode in 10 minutes](#fast-path---demo-mode-in-10-minutes)
+8. [Step 1 - Check the SRE Agent and get its identity](#step-1---check-the-sre-agent-and-get-its-identity)
+9. [Step 2 - Download the package](#step-2---download-the-package)
+10. [Step 3 - Grant the read-only permissions](#step-3---grant-the-read-only-permissions)
+11. [Step 4 - Configure the tool code](#step-4---configure-the-tool-code)
+12. [Step 5 - Create the tool, the skill and the subagent](#step-5---create-the-tool-the-skill-and-the-subagent) (portal or script)
+13. [Step 6 - First run in the chat](#step-6---first-run-in-the-chat)
+14. [Step 7 - Schedule the weekly report](#step-7---schedule-the-weekly-report)
+15. [Step 8 - Apply the improvements](#step-8---apply-the-improvements)
+16. [Validation checklist](#validation-checklist)
+17. [Troubleshooting](#troubleshooting)
+18. [Security and limits](#security-and-limits)
+19. [Copy-ready prompts](#copy-ready-prompts)
 
 ---
 
@@ -159,6 +160,7 @@ All the settings in one place: [`subagent-instructions-and-prompts.md`](subagent
 | [`sample-run/`](sample-run/) | The 4 files the tool writes in demo mode (simulated data). Download the [HTML report](sample-run/sqlmi-maintenance-20261030T094210Z.html) and open it in a browser. |
 | [`deploy/deploy-sre-agent-components.py`](deploy/deploy-sre-agent-components.py) | Automated deployment (alternative to the portal) of tool, skill, subagent and scheduled task. |
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Names, descriptions, parameters and scheduled task. |
+| [`iac/`](iac/) | One-command deployment of the agent and the whole case: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json) (see [Deploy everything with one command](#deploy-everything-with-one-command-iac)). |
 | [`images/`](images/) | Step-by-step screenshots of this guide. |
 
 ---
@@ -194,6 +196,52 @@ No write role is granted.
 - [ ] Sandbox egress allowed to `login.microsoftonline.com`, `management.azure.com` and `api.loganalytics.io` (unrestricted by default).
 - [ ] To measure impact per application: applications instrumented with **workspace-based Application Insights** with SQL dependency tracking on (the default for the .NET, Java and OpenTelemetry SDKs). Without it the report is still generated, but applications show as **No telemetry**.
 - [ ] **Azure Cloud Shell (PowerShell)** - recommended, it already has Azure CLI and Python - or a machine with Azure CLI 2.50+, PowerShell 7 and Python 3.9+.
+
+---
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case with real data, instead of
+steps 1 to 5 and 7 below. It changes nothing in the SQL Managed Instances or the applications.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** and **Monitoring Reader** for the identity on the subscriptions, and **Log Analytics Reader** on the workspaces of the applications' Application Insights | [`grant-sqlmi-permissions.ps1`](grant-sqlmi-permissions.ps1) ([step 3](#step-3---grant-the-read-only-permissions)), run by [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-sqlmi-maintenance-report` with the identity's client ID, the subscriptions, the workspace IDs and the time zone ([step 4](#step-4---configure-the-tool-code)), the skill, the subagent `sqlmi-maintenance-advisor` and the weekly task `SQL MI - Weekly maintenance resilience report` (`0 7 * * 1` UTC) | [`iac/case.json`](iac/case.json) and [`iac/deploy.ps1`](iac/deploy.ps1), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscriptions and the workspaces; and a region where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/12-sqlmi-maintenance-resilience
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-SubscriptionIds a,b` | Subscriptions with SQL Managed Instances. Default: the current `az` subscription. |
+| `-AppSubscriptionIds a,b` | Subscriptions of the applications' Application Insights, when they are not in `-SubscriptionIds`. |
+| `-WorkspaceResourceIds` | Resource IDs of the Log Analytics workspaces to read, instead of discovering them. |
+| `-TimeZone` | Business time zone used to read peak hours (`LOCAL_TIMEZONE`). Default `Europe/Madrid`. |
+
+`-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`, `-SkipScheduledTask` and the other
+parameters are described in [shared/iac](../shared/iac/README.md#parameters). The grant script writes
+`sqlmi-tool-config.txt` in this folder, as in [step 3.2](#32-run-the-script); the script reads the workspace IDs from it.
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `sqlmi-maintenance-advisor` and send the prompt of
+[step 6](#step-6---first-run-in-the-chat). Without any SQL Managed Instance in the subscriptions the tool answers
+`no_data`; add `Use demo data.` to see the report. It is safe to run the script again; it prints the commands that
+remove everything it created.
+
+Checked on 11 December 2026 in a lab with no SQL Managed Instance, adding the case to a test agent created minutes
+before by the same shared script, with `-WorkspaceResourceIds` set to that agent's own workspace: deployed in
+2 min 59 s. With the tool exactly as the script saved it, `operation=upcoming` answered `no_data` (live mode) in 7 s
+with its nine sources `ok`, the workspace query included, through the agent's Limited outbound access;
+`data_source=demo` returned the sample planned maintenance.
 
 ---
 
@@ -542,7 +590,7 @@ A complete example is in [`sample-run/`](sample-run/).
 
 ## Step 7 - Schedule the weekly report
 
-> If you used option B with `--schedule`, the task already exists: check it in **Automation** and go to step 8.
+> If you used option B with `--schedule`, or the [one-command deployment](#deploy-everything-with-one-command-iac), the task already exists: check it in **Automation** and go to step 8.
 
 **⑮ Automation → Create ▾ → Scheduled task** and fill in (the numbers match the boxes in the screenshot):
 

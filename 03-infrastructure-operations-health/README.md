@@ -37,6 +37,7 @@ UAMI reads and all four downloads in each approved customer environment.
 
 ## Contents
 
+- [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
 - [Business value](#business-value)
 - [Arc administration coverage](#arc-administration-coverage)
 - [From the lab to your environment](#from-the-lab-to-your-environment)
@@ -60,6 +61,48 @@ UAMI reads and all four downloads in each approved customer environment.
 - [Exports and transport limits](#exports-and-transport-limits)
 - [Verification and troubleshooting](#verification-and-troubleshooting)
 - [References](#references)
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below. The tool it configures only reads; the script does not change monitoring, alert rules or machines, and it
+does not deploy the operator-only [`controlled-cpu-load.py`](controlled-cpu-load.py).
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscription, which also covers the queries to a workspace in that subscription, and **Log Analytics Reader** on a workspace in another subscription ([Step 0](#step-0---fixed-scope-and-read-access)) | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `infrastructure-operations-report` with your subscription, tenant, the identity's client ID and `LOG_WORKSPACE_IDS`, the skill and the subagent `infra-ops-live`, and the monthly task `Monthly infrastructure operations review` | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription (and on a workspace in another subscription); and a region where Azure SRE
+Agent is available.
+
+`-LogWorkspaceIds` takes up to five **Workspace IDs**: the GUID on the Overview page of each Log Analytics workspace
+that receives the VM Insights, Perf or Heartbeat data of your machines. Without it the report has no guest telemetry
+(`guest_logs=not_configured`); you can run the script again later with it.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/03-infrastructure-operations-health
+./iac/deploy.ps1 -Location swedencentral -LogWorkspaceIds <workspace-id> -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral -LogWorkspaceIds <workspace-id>           # about 5 minutes
+```
+
+`-SkipScheduledTask` leaves out the monthly task, so you can create it in [Step 5](#step-5---monthly-task-and-run-now)
+after you accept a first report. `-SubscriptionIds` (one subscription), `-ExistingAgentId` (add the case to an agent
+you already have), `-SkipGrant` and the other parameters are described in
+[shared/iac](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `infra-ops-live` and paste the report prompt of
+[Step 4](#step-4---reports-and-fresh-questions). It is safe to run the script again; it prints the commands that
+remove everything it created.
+
+Checked on 11 December 2026 in a lab: deployed in 3 min 53 s, to the agent created a few minutes earlier for case 02;
+with the tool as the script saved it, a `coverage` query of the Arc resources over the last two hours read the
+inventory, Arc extensions, Resource Health and the workspace's InsightsMetrics and Heartbeat through Reader, while the
+alert history stopped with `invalid_pagination` ([troubleshooting](#verification-and-troubleshooting)).
 
 ## Business value
 
@@ -121,7 +164,7 @@ resource ID, baseline or old permission grant into a customer environment.
 
 | Component | What it is | What you create for this case |
 |---|---|---|
-| Azure SRE Agent | The existing Azure service hosting chat, tools, specialists and automation. It has its own resource, identity, permissions and cost. | Use an approved existing agent. This repository does not provision one. |
+| Azure SRE Agent | The existing Azure service hosting chat, tools, specialists and automation. It has its own resource, identity, permissions and cost. | Use an approved existing agent, or create one with the [one-command deployment](#deploy-everything-with-one-command-iac). |
 | Python tool | The executable read-only collector and report renderer. Its typed inputs control report/query behavior, not cloud scope or credentials. | `infrastructure-operations-report`, using the **whole** configured Python file and all 16 schema inputs. |
 | Runtime skill | Instructions telling the specialist which tool to use and how to interpret sources, missingness and files. It is not another Python program. | `infra-ops-live`, with this case's complete runtime `SKILL.md` and exactly one tool. |
 | Custom agent / specialist / subagent | The chat responder using that skill and explicitly selected tool. Portal terminology can vary. | `infra-ops-live`; verify one skill and one tool, without inherited execution tools. |
@@ -129,6 +172,7 @@ resource ID, baseline or old permission grant into a customer environment.
 
 If there is **no SRE Agent yet**, stop at this prerequisite. Ask the authorized
 platform owner to follow [Create and set up Azure SRE Agent](https://learn.microsoft.com/azure/sre-agent/create-and-set-up)
+(or to run the [one-command deployment](#deploy-everything-with-one-command-iac))
 and review [pricing and billing](https://learn.microsoft.com/azure/sre-agent/pricing-billing),
 region/model/data-residency requirements and the exact provisioning/access
 changes before creating it. Creation and onboarding can assign roles and
@@ -401,6 +445,7 @@ a local copy for configuration/pasting.
 | [`skills/infra-ops-live/SKILL.md`](skills/infra-ops-live/SKILL.md) | Source semantics, focused queries, incident procedure and safety. |
 | [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Restricted instructions, English and Spanish questions and JSON calls. |
 | [`monthly-task-prompt.md`](monthly-task-prompt.md) | Task name, responder, UTC cron, prompt and immediate acceptance gate. |
+| [`iac/`](iac/) | [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json): the [one-command deployment](#deploy-everything-with-one-command-iac), run by the shared engine in [`shared/iac`](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/README.md). It does not deploy `controlled-cpu-load.py`. |
 | [`controlled-cpu-load.py`](controlled-cpu-load.py) | **Operator-only** Linux host-confirmed CPU exercise: baseline/headroom checks, target <=82%, duty <=85%, sampled 85% stop ceiling, maximum 480 seconds/eight workers; never an agent tool. |
 | [`tests/`](tests/) | Offline synthetic contract tests and optional ignored real-source shape replays. |
 | [`tests/test_arc_administration.py`](tests/test_arc_administration.py) | Explicitly SIMULATED native envelopes, denials/partial pages, baseline/version boundaries, compatibility, cardinality/bytes and optional installed headless-Edge report checks; never a live collector invocation. |
@@ -544,7 +589,9 @@ only the latter is compared to an approved extension review version.
    grant Owner/Contributor, self-assign Administrator from a warning, transfer
    the role to the wrong identity or broaden access because a source is empty.
 
-No assignment is performed by these repository files. An existing
+Apart from [`iac/deploy.ps1`](iac/deploy.ps1), which assigns the read roles of the
+[one-command deployment](#deploy-everything-with-one-command-iac), no assignment
+is performed by these repository files. An existing
 workspace's access mode/table policy remains a customer decision; do not
 change it, a DCR or network policy from the reporting workflow.
 
@@ -1848,6 +1895,7 @@ download receipts.
 | One shared AKS resource ID has many Computer/agent rows | One resource association, not that many ARM VMs. |
 | Resource Health lists a continuation | Follow validated pages; the first page is not a whole-subscription count. |
 | No native alert history for early calendar-month dates | Source retention/lookback blind spot, not proof of no incidents. |
+| `monitor_alerts` is `error` with `invalid_pagination` (*nextLink changed resource path or origin*) | Seen on 11 December 2026 when the 30-day alert list had more than one page: Alerts Management returns the next page as `https://management.azure.com:443/...` and the tool's page check rejects the explicit port. Native alert history is Unknown in that report; the other sources are not affected. |
 | `scope_too_large` / source page or row cap | Inventory exceeds the fixed bound before local resource filters, or a source is incomplete. Escalate the source/implementation limit; a smaller query page cannot prove complete collection. |
 | Report size exceeds the limit | Preserve the failed requested scope/window and escalate for a validated lossless fix. A separately requested narrower report is different evidence, not successful delivery of the failed month. Never truncate, split Arc/Azure, drop series or ZIP. |
 | Python succeeds but downloads return an error | Publication failed. Verify runtime-owned paths and actual sharing; do not invent links or broaden permissions/storage. |

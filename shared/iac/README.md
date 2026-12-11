@@ -1,0 +1,90 @@
+# Shared one-command deployment (IaC)
+
+Every case folder with an `iac/` folder deploys with one command:
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/<case folder>
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+It runs in Azure Cloud Shell (PowerShell) or in PowerShell 7 with Azure CLI 2.60 or later, signed in with `az login`
+as a user of the tenant. Cases 08 and 11 have their own `iac/` scripts; the other cases use the engine in this folder.
+
+## What it does
+
+1. **Checks** your sign-in, that Azure SRE Agent is available in `-Location`, and the case's files: every constant
+   it fills, the subagent instructions and the task prompts are read before anything is created.
+2. **Deploys [`agent.bicep`](agent.bicep)**: a resource group with Log Analytics, Application Insights, a
+   user-assigned managed identity and the Azure SRE Agent (outbound access in **Limited** mode, with the hosts the
+   case's tool needs added), and **SRE Agent Administrator** on the agent for you. With `-ExistingAgentId` it skips
+   this step and uses the agent you already have.
+3. **Grants the read-only access** the case needs to the agent identity: Azure roles on the subscriptions (or the
+   management group), Microsoft Graph application permissions when the case reads Entra ID, and the case's own
+   grant script when it has one.
+4. **Uploads the case** through the agent API: the Python tool (with your tenant, subscription and the identity's
+   client ID written into its constants), the skill, the subagent and the scheduled task. It reads each one back.
+5. **Prints** the agent link, the first prompt to try and the commands that remove everything.
+
+It is safe to run again: each step creates what is missing and updates the rest.
+
+## Parameters
+
+| Parameter | Meaning |
+|---|---|
+| `-Location` | **Required.** Region of the agent. The script stops with the list of regions if the agent is not available there. |
+| `-ResourceGroup`, `-AgentName` | Defaults are in the case's `iac/case.json`. |
+| `-SubscriptionIds a,b` | Subscriptions the case reviews: the identity gets its roles there and the tool is configured for them. Default: the current `az` subscription. Some cases review one subscription. |
+| `-ManagementGroupId` | Roles at the management group, inherited by its subscriptions (cases that review several subscriptions). |
+| `-ExistingAgentId` | Add the case to an agent you already have (its resource ID). Nothing is created in Azure; the case uses the agent's user-assigned identity. If the agent's outbound access is Limited, the script lists the hosts to add. |
+| `-IdentityClientId` | With `-ExistingAgentId`, the client ID of the identity to use when the agent has more than one. |
+| `-ModelProvider` | Default `OpenAI`. |
+| `-SkipGrant` | Azure and the agent only. The script prints the grant commands for someone with the rights. |
+| `-SkipScheduledTask` | Do not create the case's scheduled task. |
+| `-WhatIf` | Shows the plan and the Azure changes (`az deployment sub what-if`) and changes nothing. |
+
+**You need** Owner, User Access Administrator or Role Based Access Control Administrator where the roles are assigned.
+Microsoft Graph application permissions need a Global Administrator or Privileged Role Administrator; without one, the
+script deploys the rest and prints what is missing.
+
+After it finishes, wait about **15 minutes**: a new agent prepares its Python environment and the permissions
+propagate. Then open **New chat**, type `/agent`, pick the case's subagent and send the prompt the script prints.
+
+## `iac/case.json`
+
+| Key | Meaning |
+|---|---|
+| `title` | Name of the case, shown in the output. |
+| `resourceGroup`, `agentName` | Defaults for `-ResourceGroup` and `-AgentName` (3 to 40 lowercase letters, digits or hyphens). |
+| `maxSubscriptions` | Optional. `1` when the tool reviews one subscription. |
+| `extraAllowedHosts` | Hosts the tool calls that are not in the agent's default outbound list ([`agent-resources.bicep`](agent-resources.bicep)). |
+| `roles` | Azure roles for the identity on every scope (names or role definition IDs). |
+| `graphAppRoles` | Microsoft Graph application permissions for the identity, for example `Application.Read.All`. |
+| `grantScript` | Optional `{ "file": "grant-x.ps1", "args": { "Name": "{identityClientId}", "Switch": true } }`: the case's own grant script, run from the case folder. |
+| `constants` | `{ "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" }` entries. The script writes the value into every tool file that assigns the constant once at the start of a line (indented inside a function too). `"type": "list"` writes a Python list; `"optional": true` skips it when the value is empty or the files do not assign it. |
+| `tools` | `name` (36 characters at most), `file`, `timeoutSeconds`, `description`, and `parameters`: `"main"` reads the inputs from `def main(...)` (descriptions from `schema` when given), or an explicit list. |
+| `skills` | `name`, `file` (the `SKILL.md`), the `tools` it may use and an optional `description` (otherwise the one in the file's front matter; a file without front matter gets one with its name and description). |
+| `agents` | `name`, `instructions` (`{ "file": ..., "heading": ... }` takes the first text code block under that heading; without `heading`, the whole file), `tools`, `skills`, `handoffDescription`, `allowParallelToolCalls`. |
+| `tasks` | `name`, `agent`, `cronExpression` (UTC), `description`, `prompt` (text, or `{ "file", "heading" }`) and `agentMode` (`Autonomous` by default). Each run of a task created this way opens a new chat thread. |
+| `firstPrompt` | The prompt the script suggests at the end. |
+| `removeNotes` | Extra clean-up lines printed with the removal commands. |
+
+Values: `{tenantId}`, `{subscriptionId}` (the first reviewed subscription), `{subscriptionIds}`, `{managementGroupId}`,
+`{agentSubscriptionId}`, `{identityClientId}`, `{identityPrincipalId}`, `{identityName}`, `{identityResourceGroup}`,
+`{identityResourceId}`, `{timeZone}`, `{location}`, `{agentName}`, `{resourceGroup}`, `{userObjectId}`, `{userUpn}`, and any
+key a case's `deploy.ps1` passes in `-Values`.
+
+A case's `iac/deploy.ps1` imports [`SreAgentCase.psm1`](SreAgentCase.psm1) and calls `Invoke-SreCaseDeployment`. It can
+add its own parameters and pass them in `-Values`, and it can pass `-Hooks` script blocks: `Validate` (before
+anything is created, also with `-WhatIf`), `BeforeGrantScript`, `ConfigureCode` (receives the context, the tool name
+and the code; returns the code) and `AfterUpload`. The context's `Case` is the loaded `case.json`: a hook can set
+values there, such as `firstPrompt` or `removeNotes`, or `Vars` for its own `{values}`.
+
+Several cases can share one agent: deploy the first one, then add the others with `-ExistingAgentId`. Running a
+second case with the same `-ResourceGroup` and `-AgentName` also works; the agent keeps the outbound hosts it already
+allows and the feature flags the service set on it (`experimentalSettings`).
+
+The agent definition is adapted from [microsoft/sre-agent](https://github.com/microsoft/sre-agent)
+(`sreagent-templates/bicep/agent-core.bicep`, MIT License). The tool, skill, subagent and task are uploaded through the
+agent API rather than Bicep: the tools are 50 to 600 KB, more than Bicep can load from a file.

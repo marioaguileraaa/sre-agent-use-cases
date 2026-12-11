@@ -1,0 +1,54 @@
+{
+  "title": "Azure Backup operations review",
+  "resourceGroup": "rg-sre-azure-backup",
+  "agentName": "sre-azure-backup",
+  "maxSubscriptions": 1,
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    { "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" },
+    { "name": "TENANT_ID", "value": "{tenantId}" },
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" },
+    { "name": "APPROVED_VAULT_IDS", "value": "{vaultIds}", "type": "list" }
+  ],
+  "tools": [
+    {
+      "name": "generate-azure-backup-report",
+      "file": "generate-azure-backup-report.py",
+      "timeoutSeconds": 900,
+      "description": "Read-only Azure Backup jobs, JobDetails, protected items and source/history coverage for fixed approved Recovery Services vaults. Produces complete HTML, JSON, jobs CSV and items/coverage CSV; no Azure or incident writes.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "azure-backup-live",
+      "file": "skills/azure-backup-live/SKILL.md",
+      "description": "Read-only Azure Backup operations evidence for fixed approved Recovery Services vaults, with native job details and honest source/history coverage.",
+      "tools": [ "generate-azure-backup-report" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "azure-backup-live",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "Copy-ready subagent instructions" },
+      "tools": [ "generate-azure-backup-report" ],
+      "skills": [ "azure-backup-live" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly Azure Backup operations review",
+      "agent": "azure-backup-live",
+      "cronExpression": "30 10 1 * *",
+      "description": "Monthly read-only review of the Azure Backup jobs, job details and protected items of the approved Recovery Services vaults, over the last 14 days.",
+      "prompt": { "file": "monthly-task-prompt.md", "heading": "Paste into Task details" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Generate exactly one read-only report with period=\"last_14d\" for the fixed approved vaults and deliver the HTML, JSON, jobs CSV and items/coverage CSV."
+}

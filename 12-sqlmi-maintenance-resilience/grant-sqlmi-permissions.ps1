@@ -99,9 +99,10 @@ Write-Host "   clientId    = $clientId"
 Write-Host "   principalId = $principalId"
 
 function Grant-Role([string] $Role, [string] $Scope) {
+  # No parentheses in --query: on Windows az is a .cmd file and cmd.exe stops at an unquoted "(".
   $existing = Invoke-Az @("role", "assignment", "list", "--assignee-object-id", $principalId, "--role", $Role,
-                          "--scope", $Scope, "--query", "length(@)", "-o", "tsv")
-  if ([int]$existing -gt 0) { Write-Host "   = $Role already assigned on $Scope"; return }
+                          "--scope", $Scope, "--query", "[].id", "-o", "tsv")
+  if (@($existing | Where-Object { "$_".Trim() }).Count -gt 0) { Write-Host "   = $Role already assigned on $Scope"; return }
   Invoke-Az @("role", "assignment", "create", "--assignee-object-id", $principalId,
               "--assignee-principal-type", "ServicePrincipal", "--role", $Role, "--scope", $Scope, "-o", "none") | Out-Null
   Write-Host "   + $Role on $Scope" -ForegroundColor Green

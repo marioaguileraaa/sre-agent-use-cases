@@ -4,6 +4,7 @@ param agentName string
 param deployerObjectId string
 param deployerPrincipalType string
 param modelProvider string
+param experimentalSettings object
 param tags object
 
 var suffix = uniqueString(resourceGroup().id, agentName)
@@ -80,7 +81,7 @@ resource agent 'Microsoft.App/agents@2026-07-01' = {
       '${identity.id}': {}
     }
   }
-  properties: {
+  properties: union({
     knowledgeGraphConfiguration: {
       identity: identity.id
       managedResources: []
@@ -121,7 +122,10 @@ resource agent 'Microsoft.App/agents@2026-07-01' = {
         allowHttpMcpServerNetworkAccess: true
       }
     }
-  }
+  }, empty(experimentalSettings) ? {} : {
+    // A second run on the same agent passes back the feature flags the service set, so they are not cleared.
+    experimentalSettings: experimentalSettings
+  })
 }
 
 // Lets the person who deploys upload the tool, skill and subagent, and use the agent.

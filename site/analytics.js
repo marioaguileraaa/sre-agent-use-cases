@@ -129,6 +129,7 @@
     node.closest(".plate-frame") ? "image" :
     node.closest("figcaption") ? "caption" :
     node.closest(".sample") ? "sample_card" :
+    node.closest(".iac") ? "iac_card" :
     node.closest("a.guide") ? "guide_button" :
     node.closest("dialog") ? "player" :
     node.closest(".compare") ? "compare" :
@@ -143,6 +144,11 @@
       if (target.matches("button[data-tutorial]")) {
         const c = caseOf(target.closest(".plate"));
         if (c) track("case_action", { ...c, action: "tutorial_open", ui: "tutorial_card" });
+        return;
+      }
+      if (target.matches("button[data-iac-copy]")) {
+        const c = caseOf(target.closest(".plate"));
+        if (c) track("case_action", { ...c, action: "iac_copy", ui: "iac_card" });
         return;
       }
       if (target.tagName !== "A") return;
@@ -177,6 +183,15 @@
   };
   document.addEventListener("click", onClick, true);
   document.addEventListener("auxclick", onClick, true);
+  // The IaC card is a <details>: count when someone opens it (toggle does not bubble, so listen while capturing).
+  document.addEventListener("toggle", (e) => {
+    try {
+      const card = e.target;
+      if (!(card instanceof Element) || !card.matches("details[data-iac]") || !card.open) return;
+      const c = caseOf(card.closest(".plate"));
+      if (c) track("case_action", { ...c, action: "iac_open", ui: "iac_card" });
+    } catch { /* ignore */ }
+  }, true);
 
   // A tutorial play counts once per page load.
   let played = false;

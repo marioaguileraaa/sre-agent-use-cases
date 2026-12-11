@@ -1,0 +1,61 @@
+{
+  "title": "AKS architecture, configuration and FinOps review",
+  "resourceGroup": "rg-sre-aks-review",
+  "agentName": "sre-aks-review",
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "grantScript": {
+    "file": "grant-aks-permissions.ps1",
+    "args": {
+      "IdentityClientId": "{identityClientId}",
+      "ManagementGroupId": "{managementGroupId}",
+      "SubscriptionIds": "{subscriptionIds}",
+      "IncludeCost": true,
+      "AksRolesAtScope": true
+    }
+  },
+  "constants": [
+    { "name": "TENANT_ID", "value": "{tenantId}" },
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" },
+    { "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" }
+  ],
+  "tools": [
+    {
+      "name": "generate-aks-waf-report",
+      "file": "generate-aks-waf-report.py",
+      "timeoutSeconds": 900,
+      "description": "Read-only AKS architecture/configuration review of the AKS clusters the agent identity can read (all, one subscription or named clusters) and their associated resources. Collect source-qualified ARM, Kubernetes and ActualCost evidence; return one offline HTML with fleet filters, complete JSON, failed-findings CSV and inventory CSV, or bounded typed queries. No remediation.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "aks-waf-live",
+      "file": "skills/aks-waf-live/SKILL.md",
+      "tools": [ "generate-aks-waf-report" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "aks-waf-live",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "Copy-ready instructions" },
+      "tools": [ "generate-aks-waf-report" ],
+      "skills": [ "aks-waf-live" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly AKS configuration review",
+      "agent": "aks-waf-live",
+      "cronExpression": "0 9 1 * *",
+      "description": "Monthly read-only AKS configuration review of every visible cluster (configuration at run time, not previous-month telemetry).",
+      "prompt": { "file": "README.md", "heading": "Optional monthly reporting template - not a deployed task" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "List every AKS cluster you can see, grouped by subscription, with resource group and region. Page with next_offset until it is null."
+}

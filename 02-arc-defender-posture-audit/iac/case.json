@@ -1,0 +1,74 @@
+{
+  "title": "Defender for Cloud posture review",
+  "resourceGroup": "rg-sre-defender-cloud",
+  "agentName": "sre-defender-cloud",
+  "maxSubscriptions": 1,
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    { "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" },
+    { "name": "TENANT_ID", "value": "{tenantId}" },
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" }
+  ],
+  "tools": [
+    {
+      "name": "generate-defender-cloud-report",
+      "file": "generate-defender-cloud-report.py",
+      "timeoutSeconds": 240,
+      "description": "Read-only general Defender for Cloud evidence for one configured subscription: inventory, native risk, posture, attack paths, resource details, software/CVEs and guarded artifact exports. Supports bounded deterministic questions.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    },
+    {
+      "name": "simulate-arc-defender-retail",
+      "file": "simulate-arc-defender-retail.py",
+      "timeoutSeconds": 120,
+      "description": "Offline SIMULATED 200-Arc on-premises/GCP report, illustrative chains, native-like risks and DEMO-VA evidence. No Azure or token acquisition.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "defender-cloud-live",
+      "file": "skills/defender-cloud-live/SKILL.md",
+      "description": "Read-only Defender for Cloud evidence for one configured subscription. Use for complete reports or bounded source-grounded questions, preserving native risk, source coverage and sensor-health limitations.",
+      "tools": [ "generate-defender-cloud-report" ]
+    },
+    {
+      "name": "arc-defender-retail",
+      "file": "skills/arc-defender-retail/SKILL.md",
+      "description": "Offline SIMULATED Arc on-premises/GCP evidence demo. All hosts, health, findings and illustrative chains are fictional; no Azure calls or tokens.",
+      "tools": [ "simulate-arc-defender-retail" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "defender-cloud-live",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "`defender-cloud-live`: instructions" },
+      "tools": [ "generate-defender-cloud-report" ],
+      "skills": [ "defender-cloud-live" ],
+      "allowParallelToolCalls": false
+    },
+    {
+      "name": "arc-defender-retail",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "`arc-defender-retail`: instructions" },
+      "tools": [ "simulate-arc-defender-retail" ],
+      "skills": [ "arc-defender-retail" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly Defender for Cloud live evidence audit",
+      "agent": "defender-cloud-live",
+      "cronExpression": "0 9 1 * *",
+      "description": "Monthly read-only Defender for Cloud evidence snapshot of the configured subscription: HTML, inventory CSV, finding CSV and JSON.",
+      "prompt": { "file": "monthly-task-prompt.md", "heading": "3. Copy-ready Task details" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Generate the complete LIVE Defender for Cloud report for the configured subscription and deliver the returned HTML, inventory CSV, finding CSV and JSON."
+}

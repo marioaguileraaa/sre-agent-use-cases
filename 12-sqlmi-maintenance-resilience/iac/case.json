@@ -1,0 +1,81 @@
+{
+  "title": "SQL Managed Instance maintenance windows and application resilience",
+  "resourceGroup": "rg-sre-sqlmi-maintenance",
+  "agentName": "sre-sqlmi-maintenance",
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader",
+    "Monitoring Reader"
+  ],
+  "grantScript": {
+    "file": "grant-sqlmi-permissions.ps1",
+    "args": {
+      "AgentIdentityName": "{identityName}",
+      "AgentIdentityResourceGroup": "{identityResourceGroup}",
+      "IdentitySubscriptionId": "{identitySubscriptionId}",
+      "SubscriptionIds": "{subscriptionIds}",
+      "AppSubscriptionIds": "{appSubscriptionIds}",
+      "WorkspaceResourceIds": "{workspaceResourceIds}"
+    }
+  },
+  "tools": [
+    {
+      "name": "generate-sqlmi-maintenance-report",
+      "file": "generate-sqlmi-maintenance-report.py",
+      "timeoutSeconds": 180,
+      "description": "Read-only Azure SQL Managed Instance maintenance resilience report: maintenance windows, connection type, failover groups, real reconfigurations (Resource Health, Activity Log), upcoming planned maintenance (Service Health), per-application user impact from Application Insights and recommended window from real load. HTML + JSON + 2 CSV. Never changes anything.",
+      "parameters": [
+        {
+          "name": "operation",
+          "type": "string",
+          "description": "report (HTML+JSON+2 CSV, default), summary (KPIs, findings, apps) or upcoming (next planned maintenance and at-risk apps).",
+          "required": false
+        },
+        {
+          "name": "period",
+          "type": "string",
+          "description": "History window: last_30d (default), last_14d or last_7d.",
+          "required": false
+        },
+        {
+          "name": "data_source",
+          "type": "string",
+          "description": "auto (default: live if configured, otherwise demo), live or demo (simulated data).",
+          "required": false
+        }
+      ]
+    }
+  ],
+  "skills": [
+    {
+      "name": "sqlmi-maintenance-resilience",
+      "file": "skills/sqlmi-maintenance-resilience/SKILL.md",
+      "tools": [ "generate-sqlmi-maintenance-report" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "sqlmi-maintenance-advisor",
+      "instructions": { "file": "subagent-instructions.txt" },
+      "tools": [ "generate-sqlmi-maintenance-report" ],
+      "skills": [ "sqlmi-maintenance-resilience" ],
+      "handoffDescription": "Read-only advisor for Azure SQL Managed Instance maintenance windows, reconfiguration impact on applications and retry readiness.",
+      "allowParallelToolCalls": false,
+      "disableDocumentRetrieval": true
+    }
+  ],
+  "tasks": [
+    {
+      "name": "SQL MI - Weekly maintenance resilience report",
+      "agent": "sqlmi-maintenance-advisor",
+      "cronExpression": "0 7 * * 1",
+      "description": "Every Monday: last week's SQL MI reconfigurations, user impact, applications without retries and upcoming maintenance (read-only).",
+      "prompt": { "file": "subagent-instructions-and-prompts.md", "heading": "Scheduled task prompt" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Users see errors when SQL Managed Instance maintenance happens. Generate the resilience report for the last 30 days: windows, reconfigurations, impact per application, next maintenance and recommended window.",
+  "removeNotes": [
+    "Log Analytics Reader on each workspace that grant-sqlmi-permissions.ps1 listed: az role assignment delete --assignee <object ID above> --role \"Log Analytics Reader\" --scope <workspace resource ID>"
+  ]
+}

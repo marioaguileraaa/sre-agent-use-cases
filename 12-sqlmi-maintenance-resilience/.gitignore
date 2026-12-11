@@ -1,0 +1,2 @@
+# Written by grant-sqlmi-permissions.ps1 (also when iac/deploy.ps1 runs it)
+sqlmi-tool-config.txt

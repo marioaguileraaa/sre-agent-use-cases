@@ -58,6 +58,7 @@
   ],
   "cases": {
     "01-entra-credential-expiration-audit": {
+      "iac": { "needs": "Owner on the subscription, and a Privileged Role Administrator or Global Administrator for the Microsoft Graph permission." },
       "family": "security",
       "name": "Expiring secrets and certificates",
       "latin": "credential-monitor-full",
@@ -76,6 +77,7 @@
       ]
     },
     "02-arc-defender-posture-audit": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "security",
       "name": "Security posture from Defender for Cloud",
       "latin": "defender-cloud-live",
@@ -94,6 +96,7 @@
       ]
     },
     "13-rbac-privileged-access-review": {
+      "iac": { "needs": "Owner on the subscription, and a Privileged Role Administrator or Global Administrator for the Microsoft Graph permissions." },
       "family": "security",
       "name": "Privileged access review",
       "latin": "rbac-access-reviewer",
@@ -113,6 +116,7 @@
       ]
     },
     "03-infrastructure-operations-health": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
       "name": "Server health and capacity",
       "latin": "infra-ops-live",
@@ -132,6 +136,7 @@
       ]
     },
     "05-service-health-events-review": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
       "name": "Azure incidents and planned maintenance",
       "latin": "service-health-live",
@@ -151,6 +156,7 @@
       ]
     },
     "06-azure-backup-operations-review": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
       "name": "Backup jobs review",
       "latin": "azure-backup-live",
@@ -169,6 +175,7 @@
       ]
     },
     "09-update-manager-patching-failure-investigation": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
       "name": "Patching results and failed machines",
       "latin": "patching-investigation-live",
@@ -187,6 +194,7 @@
       ]
     },
     "10-operations-incidents-anomalies-digest": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
       "name": "Monthly operations digest",
       "latin": "operations-digest-live",
@@ -206,6 +214,7 @@
       ]
     },
     "12-sqlmi-maintenance-resilience": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
       "name": "SQL Managed Instance maintenance",
       "latin": "sqlmi-maintenance-advisor",
@@ -224,6 +233,7 @@
       ]
     },
     "14-azure-relevant-changes-digest": {
+      "iac": { "needs": "Owner on the subscription or the management group." },
       "family": "operations",
       "name": "Daily relevant changes digest",
       "latin": "change-digest-reviewer",
@@ -243,6 +253,7 @@
       ]
     },
     "16-functions-webapp-weekly-reliability": {
+      "iac": { "needs": "Owner on the subscription and on the apps it reviews, and Python 3.9 or later." },
       "family": "operations",
       "name": "Weekly reliability of Functions and a Web App",
       "latin": "app-reliability-reviewer",
@@ -263,6 +274,7 @@
       ]
     },
     "04-aks-well-architected-review": {
+      "iac": { "needs": "Owner on the subscription." },
       "family": "platform",
       "name": "AKS cluster review",
       "latin": "aks-waf-live",
@@ -281,6 +293,7 @@
       ]
     },
     "08-databricks-dependency-configuration-review": {
+      "iac": { "needs": "Owner on the subscription and Workspace Admin in the Databricks workspaces." },
       "family": "platform",
       "name": "Databricks dependencies and configuration",
       "latin": "databricks-dependency-live",
@@ -300,6 +313,7 @@
       ]
     },
     "11-fabric-finops-chargeback": {
+      "iac": { "needs": "Owner on the subscription and the Fabric Administrator role." },
       "family": "cost",
       "name": "Microsoft Fabric costs and savings",
       "latin": "fabric-chargeback-live",
@@ -315,6 +329,7 @@
       "caption": "Sample report with anonymised data."
     },
     "15-azure-finops-monthly-review": {
+      "iac": { "needs": "Owner on the subscription or the management group." },
       "family": "cost",
       "name": "Monthly Azure FinOps review",
       "latin": "finops-reviewer",
@@ -350,6 +365,7 @@
       "compare": ["case_0_v3"]
     },
     "case_0_v3": {
+      "iac": { "what": "The agent and the use-case builder, in about 5 minutes.", "needs": "Owner on the subscription." },
       "family": "build",
       "name": "The use-case builder",
       "latin": "sre-usecase-builder",

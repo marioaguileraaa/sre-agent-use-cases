@@ -1,0 +1,51 @@
+{
+  "title": "Azure Update Manager patching and failure investigation",
+  "resourceGroup": "rg-sre-patching",
+  "agentName": "sre-patching",
+  "maxSubscriptions": 1,
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    { "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" },
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" }
+  ],
+  "tools": [
+    {
+      "name": "patching-investigation-report",
+      "file": "generate-patching-investigation-report.py",
+      "timeoutSeconds": 900,
+      "description": "Read-only Azure Update Manager post-patching cycle reporting and automated per-machine failure & blocker root-cause investigation across Azure VMs and Azure Arc servers. Delivers four native artifacts (HTML, snapshot JSON, machines CSV, patches CSV) or bounded query views.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "patching-investigation-live",
+      "file": "skills/patching-investigation-live/SKILL.md",
+      "tools": [ "patching-investigation-report" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "patching-investigation-live",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "Copy-ready specialist instructions" },
+      "tools": [ "patching-investigation-report" ],
+      "skills": [ "patching-investigation-live" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly Azure Update Manager patching & failure investigation",
+      "agent": "patching-investigation-live",
+      "cronExpression": "0 8 1 * *",
+      "description": "Monthly read-only Azure Update Manager post-patching report and per-machine failure investigation of the last 30 days, for Azure VMs and Azure Arc-enabled servers.",
+      "prompt": { "file": "subagent-instructions-and-prompts.md", "heading": "Scheduled task prompt" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Run the complete Azure Update Manager post-patching report and automated failure investigation for the last 30 days with operation=report and period=last_30d, and deliver the four files right away."
+}

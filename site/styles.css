@@ -812,6 +812,167 @@ a.sample-main { text-decoration: none; }
 }
 .sample-alt a { color: var(--ink); }
 
+/* One-command deployment: a card under the guide button with a cloth-bound "IaC" label. It opens on the exact
+   commands; the paper card never takes a shadow, only its rule darkens. */
+.iac {
+  margin-top: 16px;
+  max-width: 560px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  background: #fff;
+  interpolate-size: allow-keywords;
+  transition: border-color 0.3s var(--ease);
+}
+.iac:hover, .iac[open] { border-color: var(--ink-soft); }
+.iac summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 18px 10px 10px;
+  border-radius: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+.iac summary::-webkit-details-marker { display: none; }
+.iac summary:focus-visible { outline-offset: 2px; }
+.iac-stamp {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 3px;
+  width: 64px;
+  height: 64px;
+  border-radius: 4px;
+  background: var(--cloth);
+  /* Two inset rules, like a label stamped on the cloth binding. */
+  box-shadow: inset 0 0 0 1px rgba(201, 164, 76, 0.55), inset 0 0 0 4px var(--cloth), inset 0 0 0 5px rgba(201, 164, 76, 0.22);
+  color: var(--brass-soft);
+  font-family: var(--display);
+  font-size: 1.375rem;
+  font-weight: 800;
+  font-stretch: 75%;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+.iac-glyph {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.iac-text { display: grid; gap: 4px; }
+.iac-text b {
+  font-family: var(--display);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+.iac-text > span {
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+.iac summary:hover .iac-text b { text-decoration: underline; text-decoration-color: var(--brass); }
+.iac-chevron {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--ink-soft);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.35s var(--ease);
+}
+.iac[open] .iac-chevron { transform: rotate(180deg); }
+/* Browsers that can animate details open it in one smooth move; the rest simply show it. */
+.iac::details-content {
+  block-size: 0;
+  overflow: hidden;
+  transition: block-size 0.45s var(--ease), content-visibility 0.45s var(--ease) allow-discrete;
+}
+.iac[open]::details-content { block-size: auto; }
+.iac-body { padding: 0 10px 12px; }
+.iac-panel {
+  border-radius: 4px;
+  background: var(--cloth-deep);
+}
+.iac-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  border-bottom: 1px solid rgba(201, 164, 76, 0.22);
+  color: var(--cloth-soft);
+  font: 600 0.8125rem/1 var(--display);
+}
+.iac-code {
+  margin: 0;
+  padding: 12px 16px 14px;
+  overflow-x: auto;
+  color: var(--cloth-ink);
+  font: 500 0.8125rem/1.75 ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  white-space: pre;
+  tab-size: 2;
+  scrollbar-color: rgba(201, 164, 76, 0.55) transparent;
+}
+.iac-code::selection, .iac-code ::selection { background: var(--brass); color: var(--cloth-deep); }
+.iac-code:focus-visible { outline-color: var(--brass); outline-offset: -3px; }
+.iac-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(201, 164, 76, 0.55);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cloth-ink);
+  font: 650 0.8125rem/1 var(--display);
+  cursor: pointer;
+  transition: background-color 0.3s var(--ease), color 0.3s var(--ease), border-color 0.3s var(--ease);
+}
+.iac-copy:hover { background: var(--cloth); border-color: var(--brass); }
+.iac-copy:focus-visible { outline-color: var(--brass); }
+.iac-copy .icon { width: 15px; height: 15px; }
+.iac-copy .tick { display: none; }
+.iac-copy.is-done { color: var(--brass-soft); border-color: var(--brass); }
+.iac-copy.is-done .copy-glyph { display: none; }
+.iac-copy.is-done .tick { display: block; }
+.iac-note {
+  margin: 10px 4px 0;
+  font-family: var(--display);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+.iac-note a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration-color: var(--brass);
+}
+.iac-note code {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--paper-shade);
+  color: var(--ink);
+  font: 500 0.8125rem/1 ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (max-width: 520px) {
+  .iac summary { gap: 12px; padding: 10px; }
+  .iac-stamp { width: 52px; height: 52px; font-size: 1.125rem; }
+  .iac-glyph { width: 15px; height: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iac::details-content, .iac-chevron { transition: none; }
+}
+
 /* Plate 00: the report the builder hands back, presented by the mascot */
 .plate-fig.showcase .plate-frame { border: 0; padding: 0; background: transparent; }
 .plate-fig.showcase img {
@@ -910,7 +1071,8 @@ a.sample-main { text-decoration: none; }
 .plate-fig figcaption a { margin-left: 6px; color: var(--ink); white-space: nowrap; }
 
 @media (max-width: 959px) {
-  .spread, .plate, .family-head { grid-template-columns: 1fr; }
+  /* minmax(0, …): a long line of code in a plate scrolls inside its card instead of widening the page. */
+  .spread, .plate, .family-head { grid-template-columns: minmax(0, 1fr); }
   .spread { min-height: 0; }
   .plate-text { border-right: 0; padding-bottom: 8px; }
   .plate-fig { padding-top: 16px; }

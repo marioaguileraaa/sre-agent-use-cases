@@ -20,6 +20,46 @@ The tool wrote these four files offline from a synthetic dataset, with no Azure 
 > [!NOTE]
 > **Update 16 November 2026 — today's portal.** The portal screenshots of Steps 2 to 7 were recaptured in today's portal: **Build + configure → Agent Canvas**, **Create ▾**, a Python tool dialog with **Code / Test playground / Identity** tabs and no parameter editor, **Custom agents**, `/agent` in chat and **Automation → Create ▾ → Scheduled task**. The Step 5 evidence card comes from an earlier run. On 9 December 2026 the portal screenshots of Steps 2 to 5 and 7 were captured again: the custom agent form and its details panel now have a **Description** field; the scheduled task form has not changed.
 
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscription it reviews, and **Log Analytics Reader** on each workspace the tool reads | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-operations-digest-report` with your subscription, the identity's client ID and the workspaces (`APPROVED_LOG_WORKSPACES`), the skill and the subagent `operations-digest-live`, and the monthly task `Monthly Operations Incidents and Anomalies Digest` (`30 8 1 * *` UTC) | [`iac/case.json`](iac/case.json) and [`iac/deploy.ps1`](iac/deploy.ps1), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription and on the workspaces; and a region where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/10-operations-incidents-anomalies-digest
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan and the workspaces; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+The tool reviews one subscription: the current `az` subscription, or the one you pass with `-SubscriptionIds`. It
+reads the Log Analytics workspaces where the data collection rules of the subscription's virtual machines and Azure
+Arc-enabled servers send their data (ten at most), or the ones you pass with `-WorkspaceIds` (full resource IDs,
+separated by commas). With no workspace, the digest reports its Log Analytics source as not configured.
+`-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`, `-SkipScheduledTask` and the other
+parameters are described in [shared/iac](../shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `operations-digest-live` and ask *Generate the monthly
+operations report with incidents, anomalies, and recommended actions (operation="report", period="previous_month")
+and deliver the four files right away.* It is safe to run the script again; it prints the commands that remove
+everything it created.
+
+Checked on 11 December 2026 in a lab: deployed in 2 min 53 s to an agent that already existed (about 4 minutes with a
+new agent); the script found the workspace of the lab's Azure Arc servers through their data collection rules. The
+saved tool answered a coverage query (`period="last_7d"`) in 8 seconds with live data from its six sources, the Log
+Analytics one complete with 20 rows from that workspace; Service Health and Advisor were `partial` for the reason in
+[Troubleshooting](#troubleshooting).
+
 ## How the pieces fit together
 
 ```mermaid
@@ -186,6 +226,7 @@ In **Automation → Create ▾ → Scheduled task**, fill in **Task name** `Mont
 |---|---|
 | **Create tool** or **Save** stays grey | The dialog has not run a test yet: open **Test playground**, type the values of Step 2 and click **Test**. It is not a role problem. |
 | `invalid_parameter` in **Test playground** | A box was left empty or mistyped: type every default of the Step 2 table (only `resource_name` stays empty); `limit` and `offset` are numbers. |
+| `arm_service_health` or `arm_advisor_recommendations` is `partial`, with `invalid_field` or `invalid_resource_id` in its source receipt | The tool stops reading that source at the first record it does not accept: a Service Health event whose `summary` is longer than 2,048 characters, or an Advisor recommendation for the whole subscription (resource ID `/subscriptions/<id>`). Both were seen in a lab on 11 December 2026. The records read before it and the other sources stay in the report; it is not a permission problem. |
 
 ## Build & Maintainer Verification
 

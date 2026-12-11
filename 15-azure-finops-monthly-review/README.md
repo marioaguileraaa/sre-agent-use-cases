@@ -14,6 +14,8 @@ The agent **never changes anything**. It tells you where the money goes and what
 
 ## Contents
 
+- [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
+
 1. [The problem and the short answer](#1-the-problem-and-the-short-answer)
 2. [What it solves and business value](#2-what-it-solves-and-business-value)
 3. [How it works](#3-how-it-works)
@@ -29,6 +31,47 @@ The agent **never changes anything**. It tells you where the money goes and what
 13. [Choosing the cadence: monthly, weekly or daily](#choosing-the-cadence-monthly-weekly-or-daily)
 14. [How the numbers are calculated](#how-the-numbers-are-calculated)
 15. [Validation checklist](#validation-checklist) · [Troubleshooting](#troubleshooting) · [Security and limits](#security-and-limits) · [Copy-ready prompts](#copy-ready-prompts) · [References](#references)
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of steps 1 to 5
+and step 7 below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscriptions it reviews, or on the management group ([step 3](#step-3---grant-the-read-only-permissions)) | [`grant-finops-review-permissions.ps1`](grant-finops-review-permissions.ps1), run by [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-azure-finops-review` with the identity's client ID and your subscriptions (or management group), the skill `azure-finops-review`, the subagent `finops-reviewer`, and the monthly task `Azure FinOps - Monthly cost review` (`0 7 3 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscriptions to review (or on the management group); and a region where Azure SRE
+Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/15-azure-finops-monthly-review
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-SubscriptionIds a,b` | Subscriptions to review. Default: the current `az` subscription. |
+| `-ManagementGroupId` | Review every subscription under a management group instead (up to 25), with Reader on the management group. |
+| `-ClientName` | Organization name shown in the report header (`CLIENT_NAME`). Optional. |
+
+`-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`, `-SkipScheduledTask` and the other
+parameters are described in [shared/iac](../shared/iac/README.md#parameters). The other settings of
+[step 4](#step-4---configure-the-tool-code) keep their defaults (for example, the tool detects the project tag).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `finops-reviewer` and ask *Run the monthly Azure FinOps
+review and give me the report.* It is safe to run the script again; it prints the commands that remove everything it
+created.
+
+Checked on 11 December 2026 in a lab: deployed in 4 min 9 s; the saved tool answered a `query` / `summary` test with
+live cost data in 67 seconds (coverage `ok`, the `Project` tag detected), and a second run of the script took
+3 min 19 s and created no duplicates.
 
 ---
 
@@ -176,6 +219,7 @@ Cost Management can also copy resource group and subscription tags onto the cost
 | [`grant-finops-review-permissions.ps1`](grant-finops-review-permissions.ps1) | Grants Reader (and optionally Cost Management Reader) to the agent identity and prints the values for step 4 |
 | [`deploy/deploy-sre-agent-components.py`](deploy/deploy-sre-agent-components.py) | Option B: creates the tool, skill, subagent and monthly task with one command |
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
+| [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) ([Deploy everything with one command](#deploy-everything-with-one-command-iac)) |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
 | [`tests/`](tests/) | 47 offline unit tests with mocked HTTP: `python -m unittest discover -s tests` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run |
@@ -201,7 +245,7 @@ Billing notes:
 - Reservation and savings plan **utilization** needs tenant-level *Reservations Reader* and *Savings plan Reader*; this case does not use them and says so in the report.
 
 Technical requirements:
-- an existing **Azure SRE Agent** with its user-assigned managed identity;
+- an existing **Azure SRE Agent** with its user-assigned managed identity (or let the [one-command deployment](#deploy-everything-with-one-command-iac) create it);
 - **Azure CLI** (Azure Cloud Shell works) for the grant script;
 - **Python 3.9+**, only for the Option B deploy script and the tests.
 
@@ -644,6 +688,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | `configuration_required` | Placeholders not replaced | Step 4, or use Option B |
 | A subscription shows `denied` | The identity has no Reader on it | Step 3. The report lists it as a blind spot, never as zero cost |
 | Cost sources `error` with HTTP 429 | Cost Management throttling: a few queries per minute per scope, shared with other tools and users | The tool waits for `Retry-After` and retries; if the budget of 420 s runs out, it reports partial coverage. Run it again later, or schedule it at a quiet hour |
+| The **Test playground** stops with HTTP 504 after about 100 seconds | The playground ends a test at about 100 seconds, and the review can take longer, for example while it waits for Cost Management throttling. In the lab, the first test after the [one-command deployment](#deploy-everything-with-one-command-iac) stopped there and the next one answered in 67 seconds | Select **Test** again. The chat and the scheduled task use the tool timeout (600 s) |
 | No costs at all on an Enterprise Agreement | *AO view charges* is off in the enrollment | Ask the enterprise administrator to enable it |
 | Budget forecast empty | The budget is new or Azure has not computed the forecast yet | Expected; the report shows the tool's own forecast |
 | A subscription is missing from the totals | It is billed in another currency | Expected; it is listed in the coverage. Review it separately |

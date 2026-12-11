@@ -15,6 +15,40 @@ from `Microsoft.ResourceHealth/events`. Consolidation can reduce repeated portal
 inspection; no incident-prevention, outage, SLA, compliance or savings outcome
 is claimed.
 
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscription it reviews | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-service-health-report` with your subscription, tenant and the identity's client ID, the skill and the subagent `service-health-live`, and the monthly task `Monthly Service Health events review` (`0 10 1 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/05-service-health-events-review
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+The tool reviews one subscription: the current `az` subscription, or the one you pass with `-SubscriptionIds`.
+`-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`, `-SkipScheduledTask` and the other
+parameters are described in [shared/iac](../shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `service-health-live` and ask *Generate the Service Health
+report for the previous month and give me the four files.* It is safe to run the script again; it prints the
+commands that remove everything it created.
+
+Checked on 11 December 2026 in a lab: deployed in 5 min 13 s; the saved tool answered a coverage query with live
+Service Health data in 19 seconds, and adding the case again to the same agent with `-ExistingAgentId` took
+22 seconds and created no duplicates.
+
 ## Before the meeting: customer inputs and access
 
 | Bring or confirm privately | Ready when |
@@ -26,7 +60,8 @@ is claimed.
 | Deployment files and editor | Download the complete standalone Python file, parameter schema, runtime `SKILL.md`, specialist instructions and monthly prompt. Use private staging outside the generic Git checkout; cloning/building is optional. |
 | Branding and acceptance owner | Blank logo/`Customer` is acceptable. If desired, prepare an authorized small PNG/JPEG privately. Agree who may submit the first chat and, separately, one manual task acceptance, download the files and review blind spots. |
 
-**Walkthrough:** [1. Permissions](#1-confirm-scope-and-separate-permissions) |
+**Walkthrough:** [One command (IaC)](#deploy-everything-with-one-command-iac) |
+[1. Permissions](#1-confirm-scope-and-separate-permissions) |
 [2. Configure/create tool](#2-configure-a-private-copy-and-install-the-actual-tool) |
 [3. Create skill/specialist](#3-install-and-restrict-the-runtime-specialist) |
 [4. First chat](#4-generate-a-report-and-ask-grounded-questions) |
@@ -145,6 +180,7 @@ from the validated request and receipt, not a fabricated ID prefix.
 | [Tests](tests/test_contract.py), [browser check](tests/test_report_ui.py) | Permanently SIMULATED source-shaped checks and offline UI verification |
 | [Private replay helper](tests/private_replay.py) | Explicit opt-in operator-receipt replay/budget check; no source call or bundled private input |
 | [PRODUCT.md](PRODUCT.md), [SURFACE.md](SURFACE.md), [DESIGN.md](DESIGN.md) | Case-local product, surface and built design contracts |
+| [iac/deploy.ps1](iac/deploy.ps1), [iac/case.json](iac/case.json) | [One-command deployment](#deploy-everything-with-one-command-iac) with the [shared engine](../shared/iac/README.md) |
 
 No other case, root navigation, IAM or infrastructure is changed by this
 package. The authorized rollout created only this case's new tool, skill,

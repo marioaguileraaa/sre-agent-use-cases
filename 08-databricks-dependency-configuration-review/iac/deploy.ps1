@@ -220,6 +220,11 @@ if (-not $found) {
 }
 
 # ------------------------------------------------------------------ 2. Azure resources
+# A second run on the same agent passes back the feature flags the service set on it (experimentalSettings), which a
+# template without them would clear.
+$experimental = @{}
+$current = Invoke-Az @('resource', 'show', '-g', $ResourceGroup, '-n', $AgentName, '--resource-type', 'Microsoft.App/agents', '--api-version', '2026-07-01', '--query', 'properties.experimentalSettings', '-o', 'json')
+if ($current.Ok -and $current.Out -and $current.Out -ne 'null') { $experimental = $current.Out | ConvertFrom-Json -AsHashtable }
 $parametersFile = Join-Path ([IO.Path]::GetTempPath()) "databricks-review-$AgentName.parameters.json"
 [ordered]@{
     '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'
@@ -230,6 +235,7 @@ $parametersFile = Join-Path ([IO.Path]::GetTempPath()) "databricks-review-$Agent
         agentName         = @{ value = $AgentName }
         deployerObjectId  = @{ value = $me.id }
         modelProvider     = @{ value = $ModelProvider }
+        experimentalSettings = @{ value = $experimental }
     }
 } | ConvertTo-Json -Depth 6 | Set-Content $parametersFile -Encoding utf8
 $deployment = @('deployment', 'sub', '--name', "databricks-review-$AgentName", '--location', $Location,

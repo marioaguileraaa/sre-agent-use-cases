@@ -40,21 +40,66 @@ recorded again with kit 3.1, after updating the generated tool, to show the new 
 
 ## Contents
 
-1. [Business value](#business-value)
-2. [Why this design: lessons from the previous designer](#why-this-design-lessons-from-the-previous-designer)
-3. [How it works](#how-it-works)
-4. [Prerequisites](#prerequisites)
-5. [Install — option A: deploy script (5 minutes)](#install--option-a-deploy-script-5-minutes)
-6. [Install — option B: by hand in Builder, step by step](#install--option-b-by-hand-in-builder-step-by-step)
-7. [Use it: create a new use case from chat](#use-it-create-a-new-use-case-from-chat)
-8. [Deploy, run and schedule the generated use case](#deploy-run-and-schedule-the-generated-use-case)
-9. [Report design: branded HTML and PDF](#report-design-branded-html-and-pdf)
-10. [Permissions for the generated use cases](#permissions-for-the-generated-use-cases)
-11. [What it can build](#what-it-can-build)
-12. [Live evidence](#live-evidence)
-13. [Troubleshooting and Builder gotchas](#troubleshooting-and-builder-gotchas)
-14. [For maintainers: build and test the kit](#for-maintainers-build-and-test-the-kit)
-15. [Files in this folder](#files-in-this-folder)
+1. [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
+2. [Business value](#business-value)
+3. [Why this design: lessons from the previous designer](#why-this-design-lessons-from-the-previous-designer)
+4. [How it works](#how-it-works)
+5. [Prerequisites](#prerequisites)
+6. [Install — option A: deploy script (5 minutes)](#install--option-a-deploy-script-5-minutes)
+7. [Install — option B: by hand in Builder, step by step](#install--option-b-by-hand-in-builder-step-by-step)
+8. [Use it: create a new use case from chat](#use-it-create-a-new-use-case-from-chat)
+9. [Deploy, run and schedule the generated use case](#deploy-run-and-schedule-the-generated-use-case)
+10. [Report design: branded HTML and PDF](#report-design-branded-html-and-pdf)
+11. [Permissions for the generated use cases](#permissions-for-the-generated-use-cases)
+12. [What it can build](#what-it-can-build)
+13. [Live evidence](#live-evidence)
+14. [Troubleshooting and Builder gotchas](#troubleshooting-and-builder-gotchas)
+15. [For maintainers: build and test the kit](#for-maintainers-build-and-test-the-kit)
+16. [Files in this folder](#files-in-this-folder)
+
+---
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and installs the builder in it, instead of option A or
+B below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode, with `*.blob.core.windows.net`, `*.kusto.windows.net` and `*.sharepoint.com` added for the Blob, Azure Data Explorer and SharePoint sources), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscription, so the builder can check the tools it generates against live data. The builder itself needs no role | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `sre-usecase-builder-kit`, the skill and the subagent `sre-usecase-builder`. No scheduled task: each generated use case comes with its own | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/case_0_v3
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+`-SubscriptionIds a,b` or `-ManagementGroupId` (where the identity gets Reader), `-SkipGrant` (no role at all),
+`-ExistingAgentId` (add the builder to an agent you already have, like option A; if the agent's outbound access is
+Limited, the script lists the hosts to add) and the other parameters are described in
+[shared/iac](../shared/iac/README.md#parameters). The generated use cases need the roles in
+[Permissions](#permissions-for-the-generated-use-cases); Microsoft Graph permissions need an administrator.
+
+The agent's outbound access is **Limited**, so `brand` can only read websites in its allowed hosts. Before you ask for
+a report in a company's design, add the company's website (for example `www.contoso.com`) in **Settings** >
+**Workspace configuration** > **Networking**; otherwise the builder warns that the site is not readable and uses the
+default design.
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `sre-usecase-builder` and describe an idea, for example *I need
+a weekly report of orphaned managed disks (not attached to any VM) across my subscriptions, with size and SKU, so we
+can clean up waste.* It is safe to run the script again; it prints the commands that remove everything it created.
+
+Checked on 11 December 2026 in a lab, on an agent that the case 15 script had just created: the script added the
+builder in 2 min 48 s (26 seconds with `-ExistingAgentId`); the saved kit answered `catalog` (kit 3.1.2) in 2 seconds
+and `environment` in 6 seconds, finding the subscription, its Reader role and the Log Analytics workspaces through the
+agent identity, and `brand` reported a website outside the allowed hosts as not readable (HTTP 403).
 
 ---
 
@@ -128,7 +173,7 @@ To change a use case later, edit only `CONFIG` (queries, thresholds, rules, KPIs
 
 | Need | Detail |
 |---|---|
-| Azure SRE Agent | An existing agent and access to its portal |
+| Azure SRE Agent | An existing agent and access to its portal (or let the [one-command deployment](#deploy-everything-with-one-command-iac) create one) |
 | Your role on the SRE Agent resource | **SRE Agent Administrator**, or **SRE Agent Author** plus **SRE Agent Standard User** (Azure portal > the SRE Agent resource > Access control (IAM)) |
 | Option A only | Python 3.9+, `pip install requests`, Azure CLI signed in (`az login`) |
 | Agent managed identity | Nothing extra for the builder itself. For live checks, the generated use cases need read roles on their sources (see [Permissions](#permissions-for-the-generated-use-cases)) |
@@ -589,6 +634,7 @@ Verified on a lab Azure SRE Agent (identifiers removed). These runs used kit 3.1
 | A generated subagent uses other tools | Selecting tools and skills on a custom agent overrides the global defaults; select only the generated ones |
 | The report has no PDF (`pdf: skipped: ...`) | Headless Chromium was not available in that sandbox. The run still succeeds; open the HTML and use **Print / PDF** |
 | Wrong logo or colours | Say it in the same thread: *"use primary #0E5A5A and accent #FF7A59"* or *"use the logo at https://.../logo.svg"*. The builder regenerates and re-tests |
+| `brand: website not readable: HTTP 403` and the default design | The agent's outbound access is **Limited** and the website's host is not allowed (agents created by the [one-command deployment](#deploy-everything-with-one-command-iac) start that way). Add the host in **Settings** > **Workspace configuration** > **Networking** and ask again, or give the colours yourself |
 | You want no brand | Say *"use the default design"* |
 | The tool code is large (150–250 KB) | Normal: the fonts and the logo are embedded so the report works offline. Paste the whole file; do not remove the constants at the end |
 
@@ -627,6 +673,7 @@ and change the report look only in `usecase_tool_template.py` (the agent must ne
 | [`skills/sre-usecase-builder/SKILL.md`](skills/sre-usecase-builder/SKILL.md) | **The skill** |
 | [`skills/subagent-instructions.md`](skills/subagent-instructions.md) | **The subagent instructions** |
 | [`deploy-to-sre-agent.py`](deploy-to-sre-agent.py) | Installs the three objects with one command and smoke-tests them |
+| [`iac/`](iac/) | One-command deployment of a new agent with the builder: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) |
 | [`prompts.md`](prompts.md) | Ready-to-use prompts in English and Spanish |
 | [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/) | Full output for one idea: spec, generated tool, Builder blocks, setup guide, self-test report in HTML and PDF (default and branded design) |
 | `src/`, `tests/` | Kit source and tests |

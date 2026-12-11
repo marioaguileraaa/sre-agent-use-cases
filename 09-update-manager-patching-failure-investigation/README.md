@@ -14,6 +14,41 @@ Automate **post-patching cycle verification** and **per-machine root-cause failu
 > [!NOTE]
 > **Update 16 November 2026 — tool name and today's portal.** Today's portal limits **Tool Name** to 36 characters, so this guide's tool is now named `patching-investigation-report`; the file you paste keeps its name, `generate-patching-investigation-report.py`. The portal screenshots of Steps 2 to 7 were recaptured in today's portal (**Build + configure → Agent Canvas**, **Custom agents**, `/agent` in chat, **Automation**); the Step 5 evidence card comes from an earlier run and may show the previous name `generate-patching-investigation-report`, created through the API. If you already created the tool with a cut name, use exactly the saved name in the skill, the subagent instructions, **Choose tools** and the scheduled task prompt. On 9 December 2026 the portal screenshots of Steps 2 to 5 and 7 were captured again: the custom agent form and its details panel now have a **Description** field; the scheduled task form has not changed.
 
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscription it reviews, which covers the seven Azure Resource Graph sources | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `patching-investigation-report` (the file `generate-patching-investigation-report.py`) with your subscription and the identity's client ID, the skill and the subagent `patching-investigation-live`, and the monthly task `Monthly Azure Update Manager patching & failure investigation` (`0 8 1 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/09-update-manager-patching-failure-investigation
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+The tool reviews one subscription: the current `az` subscription, or the one you pass with `-SubscriptionIds`. It
+reads no Log Analytics workspace. `-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`,
+`-SkipScheduledTask` and the other parameters are described in [shared/iac](../shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `patching-investigation-live` and ask *Run the complete Azure
+Update Manager post-patching report and automated failure investigation for the last 30 days with operation=report
+and period=last_30d, and deliver the four files right away.* It is safe to run the script again; it prints the
+commands that remove everything it created.
+
+Checked on 11 December 2026 in a lab: deployed in 2 min 33 s to an agent that already existed (about 4 minutes with a
+new agent); the saved tool answered `operation="query"`, `view="coverage"`, `period="last_7d"` in 5 seconds with the
+seven Azure Resource Graph sources complete (29 machines, 277 pending patches, 60 installation runs).
+
 ## How the pieces fit together
 
 ```mermaid

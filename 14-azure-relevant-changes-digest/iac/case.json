@@ -1,0 +1,52 @@
+{
+  "title": "Daily relevant Azure changes digest",
+  "resourceGroup": "rg-sre-change-digest",
+  "agentName": "sre-change-digest",
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" },
+    { "name": "SUBSCRIPTION_IDS", "value": "{toolSubscriptionIds}", "type": "list" },
+    { "name": "MANAGEMENT_GROUP_ID", "value": "{managementGroupId}", "optional": true }
+  ],
+  "tools": [
+    {
+      "name": "generate-azure-change-digest",
+      "file": "generate-azure-change-digest.py",
+      "timeoutSeconds": 150,
+      "description": "Read-only daily digest of relevant Azure control-plane changes (Change Analysis in Azure Resource Graph, Reader): filters platform noise, scores deletes, exposure and security settings, SKU changes, new role assignments and Activity Log gap events (locks, diagnostic settings, policy, RBAC deletes), shows who / when / client and old -> new values, flags after-hours, first-time-actor and burst activity, and writes an offline HTML report, a JSON snapshot and two CSV files. Never changes anything.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "azure-change-digest",
+      "file": "skills/azure-change-digest/SKILL.md",
+      "tools": [ "generate-azure-change-digest" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "change-digest-reviewer",
+      "instructions": { "file": "subagent-instructions.txt" },
+      "tools": [ "generate-azure-change-digest" ],
+      "skills": [ "azure-change-digest" ],
+      "handoffDescription": "Read-only reviewer of relevant Azure changes (Change Analysis in Azure Resource Graph): daily digest, deletes, exposure and security changes, new role assignments, locks and diagnostic settings, who changed what and unusual activity.",
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Azure Changes - Daily relevant changes digest",
+      "agent": "change-digest-reviewer",
+      "cronExpression": "0 18 * * *",
+      "description": "Every day: read-only digest of the relevant Azure changes of the last 24 hours, with noise filtered out, deletes, security-relevant changes, new role assignments, Activity Log gap events and unusual activity.",
+      "prompt": { "file": "subagent-instructions-and-prompts.md", "heading": "Scheduled task prompt" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Run the daily relevant Azure changes digest for the last 24 hours and give me the report."
+}

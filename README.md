@@ -8,7 +8,7 @@ The workload guides preserve **real annotated screenshots** where collected: red
 
 **Browse the use cases visually:** [A field guide to Azure SRE Agent use cases](https://marioaguileraaa.github.io/sre-agent-use-cases/), a plain-language page for less technical readers that links to every guide below and updates itself when a new case is added to this table.
 
-**Quick navigation:** [Use cases](#use-cases) · [Platform note](#platform-note-november-2026-update-tools-deployed-before-this-date) · [Before the workshop](#before-the-workshop) · [Inputs and outputs](#inputs-and-outputs-at-a-glance) · [Permissions](#common-prerequisites) · [Acceptance](#implementation-and-acceptance-checkpoints).
+**Quick navigation:** [Use cases](#use-cases) · [Deploy with one command](#deploy-a-case-with-one-command) · [Platform note](#platform-note-november-2026-update-tools-deployed-before-this-date) · [Before the workshop](#before-the-workshop) · [Inputs and outputs](#inputs-and-outputs-at-a-glance) · [Permissions](#common-prerequisites) · [Acceptance](#implementation-and-acceptance-checkpoints).
 
 ## Use cases
 
@@ -37,6 +37,24 @@ The workload guides preserve **real annotated screenshots** where collected: red
 ### Ready-to-deploy kit (Spanish)
 
 [**`kit-aks-databricks-es/`**](kit-aks-databricks-es/) bundles cases 04 (AKS) and 08 (Databricks, single tenant) with the builder in one folder, using the same tools as those cases. It includes a Spanish step-by-step guide, Spanish chat prompts and one-command permission scripts (`grant-aks-permissions.ps1`, `grant-databricks-permissions.ps1`) that grant read access once at the management group; the tools then review every cluster and workspace the agent can read. Download it as a ZIP from the [Releases](https://github.com/marioaguileraaa/sre-agent-use-cases/releases/tag/kit-aks-databricks-es) page.
+
+## Deploy a case with one command
+
+Every implementation guide (cases 00 to 16) also deploys with one PowerShell command, in Azure Cloud Shell or in
+PowerShell 7 with Azure CLI. The script creates the Azure SRE Agent with its managed identity, grants the case's
+read-only access and uploads its Python tool, skill, subagent and scheduled task; it takes about 5 minutes. Each
+guide's section **Deploy everything with one command (IaC)** lists what the case needs.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/<case folder>
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral
+```
+
+`-ExistingAgentId` adds a case to an agent you already have. The shared engine, its parameters and the `iac/case.json`
+format are described in [shared/iac](shared/iac/README.md); cases 08 and 11 have their own scripts. The case 17
+briefs are prompts for the builder: deploy case 00, then follow a brief.
 
 ## Before the workshop
 

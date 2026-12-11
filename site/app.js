@@ -231,6 +231,7 @@
         compareWith.length ? el("div", { class: "compare" }, el("dt", {}, isBriefCollection ? "Build with" : "Compare with"),
           el("dd", {}, compareWith.map((o) => el("a", { href: `#plate-${o.no}` }, `No. ${o.no} ${o.name}`)))) : null),
       el("a", { class: "guide", href: guideUrl, rel: "noopener" }, isBriefCollection ? "Open the collection on GitHub" : "Open the step-by-step guide", icon()),
+      c.iac ? iacCard(c, guideUrl) : null,
       c.tutorial ? tutorialCard(c) : null,
       c.sample ? sampleCard(c) : null);
 
@@ -259,6 +260,52 @@
         el("span", {}, t.teaser)));
     card.addEventListener("click", () => openPlayer(c, card));
     return card;
+  }
+
+  // One-command deployment: a stamped card under the guide button that opens on the exact commands.
+  function iacCard(c, guideUrl) {
+    const repoName = repoUrl.split("/").pop();
+    const lines = [`git clone ${repoUrl}`, `cd ${repoName}/${c.folder}`, "./iac/deploy.ps1 -Location swedencentral"];
+    const text = lines.join("\n");
+    const code = el("pre", { class: "iac-code", tabindex: "0", "aria-label": "Deployment commands" }, el("code", {}, text));
+    const label = el("span", {}, "Copy");
+    const copy = el("button", { class: "iac-copy", type: "button", "data-iac-copy": "" },
+      svg('<rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 4.5h-10a1 1 0 0 0-1 1v10"/>', "icon copy-glyph"),
+      svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', "icon tick"),
+      label);
+    const status = el("span", { class: "vh", role: "status" });
+    let reset = 0;
+    copy.addEventListener("click", async () => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; } catch { /* selected instead */ }
+      if (!ok) {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      copy.classList.toggle("is-done", ok);
+      label.textContent = ok ? "Copied" : "Press Ctrl+C";
+      status.textContent = ok ? "Commands copied" : "Commands selected. Press Ctrl+C to copy them.";
+      clearTimeout(reset);
+      reset = setTimeout(() => { copy.classList.remove("is-done"); label.textContent = "Copy"; status.textContent = ""; }, 2400);
+    });
+    return el("details", { class: "iac", "data-iac": "" },
+      el("summary", {},
+        el("span", { class: "iac-stamp", "aria-hidden": "true" }, svg('<path d="M5 7.5l4.5 4.5L5 16.5M12 17h7"/>', "iac-glyph"), el("span", {}, "IaC")),
+        el("span", { class: "iac-text" },
+          el("b", {}, el("span", { class: "vh" }, "Infrastructure as code: "), "Deploy it with one command"),
+          el("span", {}, c.iac.what || "The agent, its read-only access and this case, in about 5 minutes.")),
+        svg('<path d="M6 9.5l6 6 6-6"/>', "iac-chevron")),
+      el("div", { class: "iac-body" },
+        el("div", { class: "iac-panel" },
+          el("div", { class: "iac-bar" }, el("span", {}, "PowerShell"), copy),
+          code, status),
+        el("p", { class: "iac-note" },
+          "Azure Cloud Shell, or PowerShell 7 with Azure CLI. Add ", el("code", {}, "-WhatIf"), " to see the plan first; it changes nothing.",
+          c.iac.needs ? ` You need ${c.iac.needs}` : null, " ",
+          el("a", { href: `${guideUrl}#deploy-everything-with-one-command-iac`, rel: "noopener" }, "How it works", icon()))));
   }
 
   // Sample report: same card shape as the tutorial, opens the report in a new tab.

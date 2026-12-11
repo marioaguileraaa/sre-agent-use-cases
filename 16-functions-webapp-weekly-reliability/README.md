@@ -2,13 +2,57 @@
 
 **A dependency can return 503 while the Function succeeds. A client timeout can fail a dependency without a 503. And a Function can fail after every dependency has succeeded.** This case starts in Application Insights, not with a platform counter. It reviews the Function requests, dependencies and exceptions, keeps the Web App's evidence separate, and uses read-only GitHub source citations to show an engineer where to look. A cited line is an investigation lead, not a root-cause verdict.
 
-[Open the weekly report](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/weekly-review.html) · [See a week with no telemetry](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/no-telemetry.html) · [Read the example Functions](example-functions/) · [Connect GitHub, screen by screen](connect-github-and-app-insights.md) · [Field guide entry](https://marioaguileraaa.github.io/sre-agent-use-cases/#plate-16)
+[Open the weekly report](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/weekly-review.html) · [See a week with no telemetry](https://marioaguileraaa.github.io/sre-agent-use-cases/16-functions-webapp-weekly-reliability/sample-run/no-telemetry.html) · [Read the example Functions](example-functions/) · [Deploy with one command](#deploy-everything-with-one-command-iac) · [Connect GitHub, screen by screen](connect-github-and-app-insights.md) · [Field guide entry](https://marioaguileraaa.github.io/sre-agent-use-cases/#plate-16)
 
 The public report opens in **English**, with Spanish and Catalan available. Its telemetry is **synthetic**, generated offline; the linked source files and commit are real. Opening the report makes no network requests. Its GitHub links open only when you follow them. Nothing in this case deploys an application, injects faults into Azure, changes monitoring, or writes to GitHub.
 
 ![Cover of the synthetic weekly report: 113 retained Function requests, three failed host requests, ten failed dependencies, three exception rows and seven independent Web App 5xx rows](images/insights-cover.png)
 
 In the example, **3 of 113 retained Function requests failed**. Six dependency calls returned 503 and four failed without a recorded HTTP status. Those ten dependency failures did **not** make their respective hosts fail. The three failed host requests and three exception rows belong to the separate validation scenario. The Web App has its own role: **7 HTTP 5xx rows out of 140 retained web requests**. No request/dependency cross-service join or affected-user count is implied.
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of steps 1, 3, 4 and 6 of [Configure the specialist](#configure-the-specialist). It reads your Application Insights component, Function App and Web App and changes nothing in them; the agent's identity only gets **Monitoring Reader** on them.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Monitoring Reader** for the identity on the Application Insights component, the Function App and the Web App, and nothing on their resource groups or the subscription ([Permissions and connections](#permissions-and-connections)) | [`iac/grant-monitoring-reader.ps1`](iac/grant-monitoring-reader.ps1), run by the script |
+| The tool `weekly-app-reliability`, built with [`build_tool.py`](build_tool.py) from a configuration made from your parameters and the identity's client ID; the skill and the subagent `app-reliability-reviewer`; and the weekly task `Weekly Functions and Web App reliability review` (`0 8 * * 1` UTC, **Review** mode) | [`iac/deploy.ps1`](iac/deploy.ps1) and [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later and Python 3.9 or later; **Owner** on the subscription where the agent goes; **Owner** or **User Access Administrator** on the component and the two apps (inherited from their resource group or subscription is enough); and a region where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/16-functions-webapp-weekly-reliability
+$app = @{
+    AppInsightsId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Insights/components/<component>'
+    FunctionAppId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Web/sites/<function app>'
+    WebAppId      = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Web/sites/<web app>'
+}
+./iac/deploy.ps1 -Location swedencentral @app -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral @app           # about 5 minutes
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-AppInsightsId` | **Required.** The Application Insights component that receives the Function App's telemetry. |
+| `-FunctionAppId` | **Required.** The Function App, or one of its slots. The review covers its enabled functions. |
+| `-WebAppId` | The Web App (or a slot), reviewed separately from the Functions. |
+| `-WebAppInsightsId` | The component that receives the Web App's telemetry, when it is not `-AppInsightsId`. |
+| `-Functions A,B` | Only these functions, 24 at most. |
+| `-FunctionRole`, `-WebRole` | The cloud role names in Application Insights. Default: the app's name, which Azure Functions and App Service send. |
+| `-Repository owner/name`, `-RepositoryRoots src/functions` | The approved GitHub repository and the folders with the Functions' source code (`.` for the whole repository), for the source citations. |
+
+`-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`, `-SkipScheduledTask` and the other parameters are described in [shared/iac](../shared/iac/README.md#parameters).
+
+Before it creates anything, the script reads the component and the apps, lists the Function App's functions, and checks with your account which cloud roles sent requests to the component in the last 30 days, so that a wrong role name shows up then and not as an empty report. It builds the tool as in step 3, with a configuration like [config.example.json](config.example.json), in the ignored `private/` folder, and deletes the build afterwards.
+
+**One step stays manual: Code access.** With `-Repository`, connect that repository in the agent under **Build + configure → Context → Code access**, read-only ([screen by screen](connect-github-and-app-insights.md)). The script cannot create that connection. Without it, or without `-Repository`, the tool still reviews the telemetry and the report has no source citations.
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions propagate). Then open **New chat**, type `/agent`, pick `app-reliability-reviewer` and ask *Preview this week using Application Insights. Keep Functions and Web App results separate. Inspect the approved repository for the findings and return the enriched HTML and JSON.* Without a repository, the script suggests the same request without the code step. The weekly task starts in **Review** mode; to create it only after you accept the first report (step 6), add `-SkipScheduledTask` and run the script again without it later. It is safe to run the script again; it prints the commands that remove everything it created, including the role assignments on your component and apps.
+
+Checked on 11 December 2026 in a lab with a Flex Consumption Function App, a Web App and their Application Insights component: deployed in 5 min 4 s; the saved tool's `preflight` and `report` read the previous closed week in 13 and 6 seconds, with Application Insights answering for all 12 functions and the Web App, and Azure Monitor returning the metrics both apps offer. With `-Repository` and no Code access connection yet, `report` also listed the four functions with failures to look up in the code. Running the script again took 3 min 26 s and created no duplicates.
 
 ## What the example deliberately breaks
 

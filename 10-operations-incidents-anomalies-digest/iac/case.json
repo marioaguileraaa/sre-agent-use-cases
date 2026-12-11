@@ -1,0 +1,51 @@
+{
+  "title": "Operations incidents, anomalies and recommended actions digest",
+  "resourceGroup": "rg-sre-operations-digest",
+  "agentName": "sre-operations-digest",
+  "maxSubscriptions": 1,
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    { "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" },
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" }
+  ],
+  "tools": [
+    {
+      "name": "generate-operations-digest-report",
+      "file": "generate-operations-digest-report.py",
+      "timeoutSeconds": 900,
+      "description": "Read-only Azure Operations Digest consolidating native Monitor alerts, Service Health events, control-plane & guest extension anomalies, Log Analytics telemetry anomalies, and prioritized Recommended Actions. Delivers four native artifacts (HTML, snapshot JSON, incidents CSV, actions CSV) or bounded query views.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "operations-digest-live",
+      "file": "skills/operations-digest-live/SKILL.md",
+      "tools": [ "generate-operations-digest-report" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "operations-digest-live",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "Copy-ready instructions" },
+      "tools": [ "generate-operations-digest-report" ],
+      "skills": [ "operations-digest-live" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly Operations Incidents and Anomalies Digest",
+      "agent": "operations-digest-live",
+      "cronExpression": "30 8 1 * *",
+      "description": "Monthly read-only operations digest of the previous month: alerts, Service Health events, control-plane and telemetry anomalies, and prioritized recommended actions.",
+      "prompt": { "file": "subagent-instructions-and-prompts.md", "heading": "Scheduled Task Prompt" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Generate the monthly operations report with incidents, anomalies, and recommended actions (operation=\"report\", period=\"previous_month\") and deliver the four files right away."
+}

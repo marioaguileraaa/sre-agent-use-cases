@@ -14,6 +14,8 @@ The agent **never changes anything**. It tells you what changed; a person decide
 
 ## Contents
 
+- [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
+
 1. [The problem and the short answer](#1-the-problem-and-the-short-answer)
 2. [What it solves and business value](#2-what-it-solves-and-business-value)
 3. [How it works](#3-how-it-works)
@@ -28,6 +30,45 @@ The agent **never changes anything**. It tells you what changed; a person decide
 12. [Step 7 - Schedule the daily digest](#step-7---schedule-the-daily-digest)
 13. [How changes are classified](#how-changes-are-classified)
 14. [Validation checklist](#validation-checklist) · [Troubleshooting](#troubleshooting) · [Security and limits](#security-and-limits) · [Copy-ready prompts](#copy-ready-prompts) · [References](#references)
+
+---
+
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the watched subscriptions (or on the management group) | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-azure-change-digest` with the identity's client ID and the watched subscriptions (or management group), the skill `azure-change-digest`, the subagent `change-digest-reviewer` and the daily task `Azure Changes - Daily relevant changes digest` (`0 18 * * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription and on the watched subscriptions (or the management group); and a region
+where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/14-azure-relevant-changes-digest
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+The tool watches the current `az` subscription, or the subscriptions you pass with `-SubscriptionIds a,b`. With
+`-ManagementGroupId` alone it watches the whole management group (`MANAGEMENT_GROUP_ID` set and `SUBSCRIPTION_IDS`
+empty, as in [Step 3](#step-3---configure-the-tool-code)). The other settings of Step 3 keep their defaults.
+`-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant`, `-SkipScheduledTask` and the other
+parameters are described in [shared/iac](../shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `change-digest-reviewer` and ask *Run the daily relevant
+Azure changes digest for the last 24 hours and give me the report.* It is safe to run the script again; it prints the
+commands that remove everything it created.
+
+Checked on 11 December 2026 in a lab: deployed in 2 min 37 s to a test agent that already existed. The saved tool
+answered `operation=query`, `view=summary` for the last 24 hours in 15 seconds, with 436 changes read, and its
+coverage view reported the Resource Graph sources and the Activity Log gap events as complete.
 
 ---
 
@@ -160,6 +201,7 @@ flowchart LR
 | [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | All the portal field values, copy-ready, plus the scheduled task and chat prompts |
 | [`deploy/deploy-sre-agent-components.py`](deploy/deploy-sre-agent-components.py) | Option B: creates the tool, skill, subagent and daily task with one command |
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
+| [`iac/deploy.ps1`](iac/deploy.ps1), [`iac/case.json`](iac/case.json) | [One-command deployment](#deploy-everything-with-one-command-iac) with the [shared engine](../shared/iac/README.md): the agent, Reader, and the tool, skill, subagent and daily task |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
 | [`tests/`](tests/) | 71 offline unit tests: `python -m unittest discover -s tests` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run |

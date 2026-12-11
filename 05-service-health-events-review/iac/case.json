@@ -1,0 +1,52 @@
+{
+  "title": "Service Health events review",
+  "resourceGroup": "rg-sre-service-health",
+  "agentName": "sre-service-health",
+  "maxSubscriptions": 1,
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    { "name": "SUBSCRIPTION_ID", "value": "{subscriptionId}" },
+    { "name": "TENANT_ID", "value": "{tenantId}" },
+    { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" }
+  ],
+  "tools": [
+    {
+      "name": "generate-service-health-report",
+      "file": "generate-service-health-report.py",
+      "timeoutSeconds": 900,
+      "description": "Read-only ServiceIssue and PlannedMaintenance review for the fixed approved subscription; complete HTML, JSON and two CSV files, or bounded source-qualified queries. No Azure writes.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "service-health-live",
+      "file": "skills/service-health-live/SKILL.md",
+      "tools": [ "generate-service-health-report" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "service-health-live",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "Copy-ready instructions" },
+      "tools": [ "generate-service-health-report" ],
+      "skills": [ "service-health-live" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly Service Health events review",
+      "agent": "service-health-live",
+      "cronExpression": "0 10 1 * *",
+      "description": "Monthly read-only review of the Service Health incidents and planned maintenance of the previous month.",
+      "prompt": { "file": "monthly-task-prompt.md", "heading": "Create or reuse the task" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Generate the Service Health report for the previous month and give me the four files."
+}

@@ -1,0 +1,48 @@
+{
+  "title": "Microsoft Entra credential expiration audit",
+  "resourceGroup": "rg-sre-entra-credentials",
+  "agentName": "sre-entra-credentials",
+  "extraAllowedHosts": [],
+  "roles": [],
+  "graphAppRoles": [
+    "Application.Read.All"
+  ],
+  "constants": [],
+  "tools": [
+    {
+      "name": "generate-entra-credential-expiration",
+      "file": "generate-entra-credential-expiration.py",
+      "timeoutSeconds": 120,
+      "description": "Use this tool to audit Microsoft Entra application and service principal credential expirations when you need to identify expiring secrets and certificates, exclude managed identity service principals, and generate a self-contained HTML report. Returns report path, scan coverage, and credential status counts.",
+      "parameters": "main"
+    }
+  ],
+  "skills": [
+    {
+      "name": "entra-full-credential-inventory",
+      "file": "SKILL.md",
+      "description": "Safe, read-only procedure to audit Microsoft Entra credential expiration for Applications and non-managed Service Principals.",
+      "tools": [ "generate-entra-credential-expiration" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "credential-monitor-full",
+      "instructions": { "file": "subagent-instructions-and-prompts.md", "heading": "Subagent instructions" },
+      "tools": [ "generate-entra-credential-expiration" ],
+      "skills": [ "entra-full-credential-inventory" ],
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Monthly Microsoft Entra credential expiration audit",
+      "agent": "credential-monitor-full",
+      "cronExpression": "0 9 1 * *",
+      "description": "Day 1 of every month: read-only audit of the expiration of Microsoft Entra application and service principal secrets and certificates.",
+      "prompt": { "file": "README.md", "heading": "6.2 Fill in the task" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Run the full Microsoft Entra credential expiration audit and deliver the HTML report with the coverage and risk summary."
+}

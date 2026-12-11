@@ -8,6 +8,7 @@ param capacityAdmins array
 param deployerObjectId string
 param deployerPrincipalType string
 param modelProvider string
+param experimentalSettings object
 param deployCapacity bool
 param tags object
 
@@ -101,7 +102,7 @@ resource agent 'Microsoft.App/agents@2026-07-01' = {
       '${identity.id}': {}
     }
   }
-  properties: {
+  properties: union({
     knowledgeGraphConfiguration: {
       identity: identity.id
       managedResources: []
@@ -142,7 +143,10 @@ resource agent 'Microsoft.App/agents@2026-07-01' = {
         allowHttpMcpServerNetworkAccess: true
       }
     }
-  }
+  }, empty(experimentalSettings) ? {} : {
+    // A second run on the same agent passes back the feature flags the service set, so they are not cleared.
+    experimentalSettings: experimentalSettings
+  })
 }
 
 // Lets the person who deploys upload the tool, skill, subagent and task, and use the agent.

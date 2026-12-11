@@ -39,6 +39,7 @@ not to any customer's estate. [Open full resolution](images/v2-live-overview.png
 
 ## Contents
 
+- [Deploy everything with one command (IaC)](#deploy-everything-with-one-command-iac)
 - [Demo quick start](#demo-quick-start)
 - [Business value](#business-value)
 - [How the richer report works](#how-the-richer-report-works)
@@ -60,12 +61,52 @@ not to any customer's estate. [Open full resolution](images/v2-live-overview.png
 - [Screenshot catalogue](#screenshot-catalogue)
 - [References](#references)
 
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below. The tool it configures only reads; the script does not enable Defender plans or change your existing
+resources.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscription ([Step 0](#step-0---configure-scope-and-read-permissions)) | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-defender-cloud-report` with your subscription, tenant and the identity's client ID, the skill and the subagent `defender-cloud-live`, and the monthly task `Monthly Defender for Cloud live evidence audit` | [`iac/case.json`](iac/case.json), through the agent API |
+| The offline SIMULATED demo: the tool `simulate-arc-defender-retail`, the skill and the subagent `arc-defender-retail` | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/02-arc-defender-posture-audit
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+`-SkipSimulation` leaves out the SIMULATED demo. `-SkipScheduledTask` leaves out the monthly task, so you can create it
+in [Step 5](#step-5---monthly-automation-and-run-now) after you accept a first report. `-SubscriptionIds` (one
+subscription), `-ExistingAgentId` (add the case to an agent you already have), `-SkipGrant` and the other parameters
+are described in [shared/iac](../shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `defender-cloud-live` and paste the
+[LIVE report prompt](#live-general-report). It is safe to run the script again; it prints the commands that remove
+everything it created.
+
+Checked on 11 December 2026 in a lab: deployed in 3 min 43 s and run again in 3 min 44 s without duplicates; with the
+tools as the script saved them, a LIVE `posture` query read the Secure Score, controls, attack paths and plans with no
+source errors (`partial` only because MDE sensor health is not collected), and the SIMULATED tool returned its 200
+fictional servers.
+
 ## Demo quick start
 
-**For a first customer installation, follow Steps 0-4 in order.** The files do
-not create objects in an agent. For a Defender for Cloud workshop, install the
-**LIVE column only**: one Python tool, one skill and one restricted specialist.
-The simulation and monthly schedule are independent, optional additions.
+**For a first customer installation, follow Steps 0-4 in order**, or use the
+[one-command deployment](#deploy-everything-with-one-command-iac). Apart from
+that script, the files do not create objects in an agent. For a Defender for
+Cloud workshop, install the **LIVE column only**: one Python tool, one skill and
+one restricted specialist. The simulation and monthly schedule are independent,
+optional additions.
 
 | Starting point | Go to |
 |---|---|
@@ -227,7 +268,7 @@ permission. Have their owners confirm them before the session.
 
 | Requirement | Who / scope | What must be ready |
 |---|---|---|
-| Existing agent and portal access | Customer's SRE Agent resource | A deployed, usable agent in the approved environment. This case does not deploy an agent or create an identity/connector. |
+| Existing agent and portal access | Customer's SRE Agent resource | A deployed, usable agent in the approved environment. The manual steps do not deploy an agent or create an identity/connector; the [one-command deployment](#deploy-everything-with-one-command-iac) creates the agent and its identity. |
 | Human customization | Engineer, on the **SRE Agent resource** | **SRE Agent Author** creates custom objects. Author alone cannot chat, upload knowledge or create scheduled tasks. |
 | Human chat and optional scheduling | Engineer/operator, on that same resource | **SRE Agent Standard User** chats and manages scheduled tasks. Standard User alone cannot create custom agents. Use **Author + Standard User** together for the end-to-end guide, or an already-approved **SRE Agent Administrator**. |
 | Runtime source access, LIVE only | Existing SRE Agent **user-assigned managed identity (UAMI)**, on the **monitored subscription** | Approved read access covering the entire fixed pipeline, not just the SRE host resource group. Step 0 explains Reader, identity discovery and scope checks. |
@@ -288,6 +329,7 @@ controlled installation instead of mixing files downloaded on different dates.
 | [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Copy-ready instructions, migration/alias rules and demo questions. |
 | [`monthly-task-prompt.md`](monthly-task-prompt.md) | Canonical task name, responder, cron and prompt. |
 | [`requirements.txt`](requirements.txt) | LIVE dependencies: requests and azure-identity. |
+| [`iac/`](iac/) | [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json): the [one-command deployment](#deploy-everything-with-one-command-iac), run by the shared engine in [`shared/iac`](../shared/iac/README.md). |
 | [`tests/`](tests/) | Offline source, schema, scope, risk, graph, encoding and exact transport-budget tests. |
 | [`images/`](images/) | 49 portal/report captures: 24 `newui-*` captures of today's portal (9 December 2026, read-only), 17 historical portal/chat captures with neutralized names and 8 sanitized report renders. The [catalogue](#screenshot-catalogue) identifies today's portal, general LIVE, older Arc-only LIVE and SIMULATED images separately. |
 | [`evidence/linux-mde-verification.json`](evidence/linux-mde-verification.json) | Historical supplementary checks of two lab Linux hosts, not a live fleet-health API. |
@@ -1535,8 +1577,9 @@ acceptance is claimed by reading this guide alone.
 
 This is optional and **customer-owned**. Do not schedule a reporter before
 Step 4 has established the correct responder, bounded read-only source,
-effective allowlists, honest partial coverage and native delivery. This guide
-does not create or run a task, and no email/Teams connector is needed.
+effective allowlists, honest partial coverage and native delivery. The manual
+steps do not create or run a task (the one-command deployment creates it unless
+you add `-SkipScheduledTask`), and no email/Teams connector is needed.
 
 ### 5.1 Search and reuse before creating
 

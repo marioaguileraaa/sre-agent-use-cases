@@ -1,0 +1,57 @@
+{
+  "title": "Azure RBAC privileged access review",
+  "resourceGroup": "rg-sre-rbac-review",
+  "agentName": "sre-rbac-review",
+  "extraAllowedHosts": [],
+  "roles": [],
+  "grantScript": {
+    "file": "grant-rbac-review-permissions.ps1",
+    "args": {
+      "IdentityClientId": "{identityClientId}",
+      "SubscriptionIds": "{subscriptionIds}",
+      "ManagementGroupId": "{managementGroupId}"
+    }
+  },
+  "constants": [],
+  "tools": [
+    {
+      "name": "generate-rbac-privileged-review",
+      "file": "generate-rbac-privileged-review.py",
+      "timeoutSeconds": 300,
+      "description": "Read-only Azure RBAC privileged access review (Reader + Microsoft Graph read) that classifies Owner, User Access Administrator, Contributor and administrative role assignments as orphaned, redundant, individual review or compliant, and writes an HTML report plus CSV and JSON. Never changes anything.",
+      "parameters": "main",
+      "schema": "tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "rbac-privileged-access-review",
+      "file": "skills/rbac-privileged-access-review/SKILL.md",
+      "tools": [ "generate-rbac-privileged-review" ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "rbac-access-reviewer",
+      "instructions": { "file": "subagent-instructions.txt" },
+      "tools": [ "generate-rbac-privileged-review" ],
+      "skills": [ "rbac-privileged-access-review" ],
+      "handoffDescription": "Read-only Azure RBAC privileged access reviewer (Owner, User Access Administrator, Contributor and administrative roles): orphaned, redundant and individual-review assignments.",
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "Azure RBAC - Monthly privileged access review",
+      "agent": "rbac-access-reviewer",
+      "cronExpression": "0 8 1 * *",
+      "description": "First day of every month: read-only review of privileged Azure RBAC role assignments with cleanup proposal (orphaned, redundant) and individual review list.",
+      "prompt": { "file": "subagent-instructions-and-prompts.md", "heading": "Prompts" },
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "Run the Azure RBAC privileged access review and give me the report.",
+  "removeNotes": [
+    "Microsoft Graph permissions granted by grant-rbac-review-permissions.ps1: Entra ID > Enterprise applications > Managed identities > the agent identity > Permissions"
+  ]
+}

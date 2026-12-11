@@ -20,6 +20,45 @@ private provenance and customer branding stay outside Git. Only flattened,
 privacy-masked actual captures are included. No full-month or recovery claim
 follows from these accepted execution/delivery gates.
 
+## Deploy everything with one command (IaC)
+
+Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
+steps below.
+
+| What | Created by |
+|---|---|
+| Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
+| **Reader** for the identity on the subscription it reviews, which covers the vault reads (no Backup Reader) | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `generate-azure-backup-report` with your subscription, tenant, the identity's client ID and the vault IDs, the skill and the subagent `azure-backup-live`, and the monthly task `Monthly Azure Backup operations review` (`30 10 1 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
+Access Administrator** on the subscription; at least one Recovery Services vault in it; and a region where Azure SRE
+Agent is available.
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases/06-azure-backup-operations-review
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan and the vaults; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+The tool reviews one subscription (the current `az` subscription, or the one you pass with `-SubscriptionIds`) and one
+to ten of its Recovery Services vaults: all of them when there are ten or fewer, or the ones you pass with
+`-VaultIds` (full resource IDs, separated by commas). The script keeps `CLIENT_NAME = "Customer"`, no logo and
+`VERIFIED_HISTORY = {}` ([step 2](#2-configure-a-private-standalone-copy)). `-ExistingAgentId` (add the case to an
+agent you already have), `-SkipGrant`, `-SkipScheduledTask` and the other parameters are described in
+[shared/iac](../shared/iac/README.md#parameters).
+
+When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
+propagate). Then open **New chat**, type `/agent`, pick `azure-backup-live` and ask *Generate exactly one read-only
+report with period="last_14d" for the fixed approved vaults and deliver the HTML, JSON, jobs CSV and items/coverage
+CSV.* It is safe to run the script again; it prints the commands that remove everything it created.
+
+Checked on 11 December 2026 in a lab: deployed in 4 min 6 s, and run again in 2 min 36 s without duplicates. The
+saved tool read the subscription and its three vaults with `period="last_24h"` in 13 seconds: four Completed Backup
+jobs, four protected items, no source issue and the four files written, with status `partial` only because the vault
+histories are not verified.
+
 ## Before the meeting: customer inputs and access
 
 | Bring or confirm privately | Ready when |
@@ -32,7 +71,8 @@ follows from these accepted execution/delivery gates.
 | Optional branding/history evidence | Blank logo/`Customer` and `VERIFIED_HISTORY = {}` are valid. Prepare a private authorized PNG/JPEG only if wanted; supply history intervals only with genuine receipts, never guessed retention. |
 | Acceptance owner | Agree who may run the first customer chat, download all four files, accept disclosed Unknown history and separately authorize one manual task acceptance if required. |
 
-**Walkthrough:** [1. Permissions](#1-confirm-scope-identity-and-operator-boundaries) |
+**Walkthrough:** [One command (IaC)](#deploy-everything-with-one-command-iac) |
+[1. Permissions](#1-confirm-scope-identity-and-operator-boundaries) |
 [2. Private configuration](#2-configure-a-private-standalone-copy) |
 [3. Create tool](#3-create-the-python-tool) |
 [4. Create skill/specialist](#4-attach-the-runtime-skill-and-restricted-subagent) |
@@ -97,6 +137,7 @@ is absent, disclose it instead of creating/protecting resources.
 | [skills/azure-backup-live/SKILL.md](skills/azure-backup-live/SKILL.md) | The one case-specific SRE runtime skill |
 | [subagent-instructions-and-prompts.md](subagent-instructions-and-prompts.md) | Single-tool responder fields, copy-ready instructions and grounded questions |
 | [monthly-task-prompt.md](monthly-task-prompt.md) | Verified lab task fields, reusable exact one-call prompt and manual-run acceptance |
+| [iac/case.json](iac/case.json), [iac/deploy.ps1](iac/deploy.ps1) | One-command deployment with the shared engine in [shared/iac](../shared/iac/README.md): the agent, Reader, the configured tool, the skill, the subagent and the monthly task |
 | [report-evidence.md](report-evidence.md) | Actual saved tool/skill/responder, normal report, monthly task and delivery captures with numbered English captions and separate dated receipts |
 | [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), [SURFACE.md](SURFACE.md) | Scoped product truth, implemented palette/components and surface behavior |
 | [tests/support.py](tests/support.py), [tests/test_report.py](tests/test_report.py), [tests/test_ui.py](tests/test_ui.py) | Labeled synthetic source responses, focused offline acceptance and browser checks |

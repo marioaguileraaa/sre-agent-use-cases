@@ -47,6 +47,9 @@ param deployerPrincipalType string = 'User'
 @description('Model provider of the agent. The providers available depend on the subscription and region.')
 param modelProvider string = 'OpenAI'
 
+@description('Feature flags the service set on an existing agent of the same name; deploy.ps1 passes them back so a second run keeps them.')
+param experimentalSettings object = {}
+
 @description('False to use the Fabric capacities you already have instead of creating one.')
 param deployCapacity bool = true
 
@@ -78,6 +81,7 @@ module workload 'resources.bicep' = {
     deployerObjectId: deployerObjectId
     deployerPrincipalType: deployerPrincipalType
     modelProvider: modelProvider
+    experimentalSettings: experimentalSettings
     deployCapacity: deployCapacity
     tags: tags
   }
