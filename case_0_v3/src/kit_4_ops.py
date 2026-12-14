@@ -436,7 +436,7 @@ Read access the script gives the agent identity:
 Then open **New chat**, type `/agent`, pick `{meta['agent']}` and ask: *{_test_prompts(config, meta)[2]}*
 
 The same objects can be created by hand in the portal with `{meta['name']}-BUILDER-BLOCKS.md` and `{meta['name']}-SETUP.md`.
-"""
+""" + (f"\n## Credits\n\n{config['credit']}\n" if config.get("credit") else "")
 
 
 def _write_case(folder, config, meta, code_name, code, pending, docs):
@@ -949,7 +949,10 @@ def _answer_md(full):
              "Identity tab: Enable Azure Identity Off. Run one Test in Test playground before Create tool",
              f"- Timeout (seconds): {b['python_tool']['timeout_seconds']}", f"- Code file: {b['python_tool']['code_file']}",
              "- Parameters (read from main(); type them in Test playground): " + "; ".join(f"`{p['name']}` ({p['type']}, default {p.get('value')!r}) {p['description']}" for p in b["python_tool"]["parameters"]),
-             "", "CONFIG section of the code (edit values here):", "```python", b["python_tool"]["config_section"], "```", "",
+             "", *(["CONFIG section of the code (edit values here):", "```python", b["python_tool"]["config_section"], "```", ""]
+                   if len(b["python_tool"]["config_section"]) <= 3000 else
+                   [f"CONFIG section: {len(b['python_tool']['config_section']):,}+ characters at the top of the code file; edit the values "
+                    f"there (`get {b['subagent']['name']}/config` shows it).", ""]),
              f"### Block 2 - Skill `{b['skill']['name']}` (tools: {', '.join(b['skill']['tools'])})",
              "Where: Create ▾ > Skill. Paste this SKILL.md first, then Choose tools > PythonFunctionTool > tick only the tool > Close panel", "```markdown", b["skill"]["skill_md"], "```", "",
              f"### Block 3 - Subagent `{agent}` (tools: {', '.join(b['subagent']['tools'])}; skills: {', '.join(b['subagent']['skills'])})",
@@ -1021,6 +1024,8 @@ def _kit_main(operation="catalog", spec_json="", code=""):
             return _fit(_brand_op(spec_json), "brand")
         if op in ("probe", "scaffold"):
             spec, error = _parse_spec(spec_json)
+            if not error:
+                spec, error = _expand_recipe(spec)
             if error:
                 return error
             return _fit(_probe(spec) if op == "probe" else _scaffold(spec), op)

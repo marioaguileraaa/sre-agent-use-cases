@@ -167,7 +167,7 @@ def _validate(spec):
         for group in meta.get("one_of", []):
             if not any(src.get(f) for f in group):
                 errors.append({"path": where, "error": f"{stype} needs one of {group}", "fix": meta["notes"]})
-        allowed = set(meta["required"]) | set(meta["optional"]) | {f for g in meta.get("one_of", []) for f in g} | {"id", "type"}
+        allowed = set(meta["required"]) | set(meta["optional"]) | {f for g in meta.get("one_of", []) for f in g} | {"id", "type", "only_findings"}
         for field in src:
             if field not in allowed:
                 warnings.append(f"{where}: field '{field}' is not used by {stype}.")
@@ -206,9 +206,18 @@ def _validate(spec):
         elif isinstance(r.get("action"), str) and len(r["action"]) > 240:
             warnings.append(f"rules[{i}].action is longer than 240 characters: the report shows the first 240.")
     review_by = spec.get("review_by")
-    if review_by is not None and not isinstance(review_by, (str, dict)):
-        errors.append({"path": "review_by", "error": "review_by must be a column name or {dataset: column}", "fix": '"Owner" or {"disks": "resourceGroup"}'})
+    column_list = lambda v: isinstance(v, str) or (isinstance(v, list) and v and all(isinstance(x, str) and x for x in v))
+    if review_by is not None and not (column_list(review_by) or (isinstance(review_by, dict) and all(column_list(v) for v in review_by.values()))):
+        errors.append({"path": "review_by", "error": "review_by must be a column, a fallback list of columns or {dataset: column}",
+                       "fix": '"Owner", ["Owner", "resourceGroup"] or {"disks": "resourceGroup"}'})
         review_by = None
+    flag = spec.get("flag")
+    if flag is not None:
+        if not (isinstance(flag, dict) and isinstance(flag.get("field"), str) and flag["field"]):
+            errors.append({"path": "flag", "error": "flag must be {field, value, label}", "fix": '{"field": "CostsMoney", "value": "yes", "label": "Costs money"}'})
+            flag = None
+        else:
+            flag = {"field": flag["field"], "value": str(flag.get("value", "yes")), "label": str(flag.get("label") or "")[:40]}
     kpis = spec.get("kpis") or []
     for i, k in enumerate(kpis):
         if not isinstance(k, dict):
@@ -323,6 +332,10 @@ def _validate(spec):
               "publish": publish, "history": history}
     if review_by:
         config["review_by"] = review_by
+    if flag:
+        config["flag"] = flag
+    if spec.get("credit"):
+        config["credit"] = str(spec["credit"])[:300]
     if series:
         config["series"] = series
     cadence = {v: k for k, v in CRON_PRESETS.items()}.get(cron, "scheduled")
@@ -408,6 +421,8 @@ def _build_code(config, meta, logo=""):
     code = code.replace('BRAND_LOGO = ""  # @logo', _literal_lines("BRAND_LOGO", logo or ""), 1)
     code = code.replace('FONT_CSS = ""  # @fonts', _literal_lines("FONT_CSS", _font_css((config.get("brand") or {}).get("font", "plex"))), 1)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    credit = str(config.get("credit") or "").replace('"""', "'").replace("\\", "/")
+    code = code.replace("__CREDIT__", f"\n{credit}" if credit else "", 1)
     return (code.replace("__TOOL_NAME__", config["tool_name"]).replace("__TITLE__", meta["title"])
             .replace("__KIT_VERSION__", KIT_VERSION).replace("__GENERATED_UTC__", stamp))
 

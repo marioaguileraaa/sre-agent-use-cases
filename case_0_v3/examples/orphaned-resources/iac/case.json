@@ -1,0 +1,61 @@
+{
+  "title": "Orphaned Azure resources",
+  "resourceGroup": "rg-sre-orphaned-resources",
+  "agentName": "sre-orphaned-resources",
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    {
+      "name": "IDENTITY_CLIENT_ID",
+      "value": "{identityClientId}"
+    }
+  ],
+  "tools": [
+    {
+      "name": "run-orphaned-resources",
+      "file": "run-orphaned-resources.py",
+      "timeoutSeconds": 300,
+      "description": "Find Azure resources that nothing uses any more (unattached disks, unused public IPs and network cards, empty App Service plans, old snapshots, idle gateways and more), flag the types that cost money and give each team its own list to clean up. Reads orphans (Azure Resource Graph) with the agent managed identity (read-only), evaluates 19 rules, compares with the previous run and writes a branded HTML report, its PDF and CSV + JSON to the thread.",
+      "parameters": "main",
+      "schema": "iac/tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "orphaned-resources",
+      "file": "skills/orphaned-resources/SKILL.md",
+      "tools": [
+        "run-orphaned-resources"
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "orphaned-resources",
+      "instructions": {
+        "file": "subagent-instructions.txt"
+      },
+      "tools": [
+        "run-orphaned-resources"
+      ],
+      "skills": [
+        "orphaned-resources"
+      ],
+      "handoffDescription": "Find Azure resources that nothing uses any more (unattached disks, unused public IPs and network cards, empty App Service plans, old snapshots, idle gateways and more), flag the types that cost money and give each team its own list to clean up.",
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "orphaned-resources-weekly",
+      "agent": "orphaned-resources",
+      "cronExpression": "0 7 * * 1",
+      "description": "Weekly run of Orphaned Azure resources (read-only).",
+      "prompt": "Run `run-orphaned-resources` with mode=report and publish=no. Then write a short executive summary in English: verdict, key indicators with change versus the previous report, new and resolved findings, the top 5 findings and the report links. If status is FAILED or PARTIAL, start the message with 'ACTION NEEDED' and say which source failed and the fix from the skill. Do not make any change in Azure.",
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "give me the orphaned azure resources report for the last 7 days"
+}

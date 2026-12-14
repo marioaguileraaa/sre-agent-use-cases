@@ -1,0 +1,777 @@
+{
+  "name": "orphaned-resources",
+  "title": "Orphaned Azure resources",
+  "language": "en",
+  "description": "Find Azure resources that nothing uses any more (unattached disks, unused public IPs and network cards, empty App Service plans, old snapshots, idle gateways and more), flag the types that cost money and give each team its own list to clean up.",
+  "sources": [
+    {
+      "id": "orphans",
+      "type": "resource_graph",
+      "only_findings": true,
+      "query": "resources\n| where type in~ ('microsoft.compute/disks', 'microsoft.compute/snapshots', 'microsoft.web/serverfarms', 'microsoft.sql/servers/elasticpools', 'microsoft.network/publicipaddresses', 'microsoft.network/loadbalancers', 'microsoft.network/natgateways', 'microsoft.network/applicationgateways', 'microsoft.network/virtualnetworkgateways', 'microsoft.network/privatednszones', 'microsoft.network/privateendpoints', 'microsoft.network/ddosprotectionplans', 'microsoft.network/networkinterfaces', 'microsoft.network/networksecuritygroups', 'microsoft.network/routetables', 'microsoft.network/virtualnetworks')\n| extend t = tolower(type), lid = tolower(id), tagText = tostring(tags)\n| where not(tagText contains 'aks-managed' or resourceGroup startswith 'mc_')\n| join kind=leftouter (resources | where type =~ 'microsoft.sql/servers/databases' | extend lid = tolower(tostring(properties.elasticPoolId)) | where isnotempty(lid) | summarize PoolDatabases = count() by lid) on lid\n| join kind=leftouter (resources | where type =~ 'microsoft.network/connections' | mv-expand gw = pack_array(tolower(tostring(properties.virtualNetworkGateway1.id)), tolower(tostring(properties.virtualNetworkGateway2.id))) to typeof(string) | where isnotempty(gw) | summarize GatewayConnections = count() by lid = gw) on lid\n| extend diskState = tostring(properties.diskState), pools = tostring(properties.backendAddressPools), natRules = tostring(properties.inboundNatRules), tier = tostring(sku.tier)\n| extend pec = iff(array_length(properties.manualPrivateLinkServiceConnections) > 0, properties.manualPrivateLinkServiceConnections[0], properties.privateLinkServiceConnections[0])\n| extend Evidence = case(\n    t == 'microsoft.compute/disks' and (diskState =~ 'Unattached' or (isempty(managedBy) and diskState !in~ ('ActiveSAS', 'ActiveSASFrozen'))) and not(name endswith '-ASRReplica' or name startswith 'ms-asr-' or name startswith 'asrseeddisk-') and tagText !contains 'kubernetes.io-created-for-pvc' and tagText !contains 'ASR-ReplicaDisk' and tagText !contains 'asrseeddisk' and tagText !contains 'RSVaultBackup', 'Not attached to any VM',\n    t == 'microsoft.compute/snapshots' and todatetime(properties.timeCreated) < ago(90d), 'Created more than 90 days ago',\n    t == 'microsoft.web/serverfarms' and toint(properties.numberOfSites) == 0, 'No apps in the plan',\n    t == 'microsoft.sql/servers/elasticpools' and isnull(PoolDatabases), 'No databases in the pool',\n    t == 'microsoft.network/publicipaddresses' and isempty(tostring(properties.ipConfiguration)) and isempty(tostring(properties.natGateway)) and isempty(tostring(properties.publicIPPrefix)), 'Not associated with any resource',\n    t == 'microsoft.network/loadbalancers' and countof(pools, '/ipConfigurations/') + countof(pools, '\"ipAddress\"') + countof(natRules, '/ipConfigurations/') == 0, 'No backend pool members or NAT rule targets',\n    t == 'microsoft.network/natgateways' and coalesce(array_length(properties.subnets), 0) == 0, 'Not attached to any subnet',\n    t == 'microsoft.network/applicationgateways' and countof(pools, '/ipConfigurations/') + countof(pools, '\"ipAddress\"') + countof(pools, '\"fqdn\"') == 0, 'No backend targets in its pools',\n    t == 'microsoft.network/virtualnetworkgateways' and isnull(GatewayConnections) and isempty(tostring(properties.vpnClientConfiguration)), 'No connections and no point-to-site configuration',\n    t == 'microsoft.network/privatednszones' and toint(properties.numberOfVirtualNetworkLinks) == 0, 'No virtual network links',\n    t == 'microsoft.network/privateendpoints' and tostring(pec.properties.privateLinkServiceConnectionState.status) =~ 'Disconnected', 'Connection to its service is disconnected',\n    t == 'microsoft.network/ddosprotectionplans' and coalesce(array_length(properties.virtualNetworks), 0) == 0, 'Protects no virtual network',\n    t == 'microsoft.network/networkinterfaces' and isnull(properties.privateEndpoint) and isnull(properties.privateLinkService) and coalesce(array_length(properties.hostedWorkloads), 0) == 0 and tostring(properties) !contains 'virtualMachine', 'Not attached to a VM or private endpoint',\n    t == 'microsoft.network/networksecuritygroups' and coalesce(array_length(properties.networkInterfaces), 0) == 0 and coalesce(array_length(properties.subnets), 0) == 0, 'Not associated with any subnet or network interface',\n    t == 'microsoft.network/routetables' and coalesce(array_length(properties.subnets), 0) == 0, 'Not associated with any subnet',\n    t == 'microsoft.network/virtualnetworks' and coalesce(array_length(properties.subnets), 0) == 0, 'No subnets',\n    '')\n| where isnotempty(Evidence)\n| extend Kind = case(t == 'microsoft.compute/disks', 'Managed disk', t == 'microsoft.compute/snapshots', 'Snapshot', t == 'microsoft.web/serverfarms', 'App Service plan', t == 'microsoft.sql/servers/elasticpools', 'SQL elastic pool', t == 'microsoft.network/publicipaddresses', 'Public IP address', t == 'microsoft.network/loadbalancers', 'Load balancer', t == 'microsoft.network/natgateways', 'NAT gateway', t == 'microsoft.network/applicationgateways', 'Application gateway', t == 'microsoft.network/virtualnetworkgateways', 'Virtual network gateway', t == 'microsoft.network/privatednszones', 'Private DNS zone', t == 'microsoft.network/privateendpoints', 'Private endpoint', t == 'microsoft.network/ddosprotectionplans', 'DDoS protection plan', t == 'microsoft.network/networkinterfaces', 'Network interface', t == 'microsoft.network/networksecuritygroups', 'Network security group', t == 'microsoft.network/routetables', 'Route table', 'Virtual network')\n| extend CostsMoney = iff(t in ('microsoft.network/networkinterfaces', 'microsoft.network/networksecuritygroups', 'microsoft.network/routetables', 'microsoft.network/virtualnetworks') or (t == 'microsoft.web/serverfarms' and tier in~ ('Free', 'Shared', 'Dynamic', 'FlexConsumption')), 'no', 'yes')\n| extend Sku = iff(t in ('microsoft.network/applicationgateways', 'microsoft.network/virtualnetworkgateways'), tostring(properties.sku.name), tostring(sku.name))\n| extend SizeGB = iff(t in ('microsoft.compute/disks', 'microsoft.compute/snapshots'), toint(properties.diskSizeGB), int(null))\n| extend Since = iff(t == 'microsoft.compute/disks', coalesce(todatetime(properties.LastOwnershipUpdateTime), todatetime(properties.timeCreated)), iff(t == 'microsoft.compute/snapshots', todatetime(properties.timeCreated), datetime(null)))\n| extend AgeDays = datetime_diff('day', now(), Since)\n| extend Owner = tostring(coalesce(tags.owner, tags.Owner, tags.OWNER))\n| join kind=leftouter (resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project subscriptionId, SubscriptionName = name) on subscriptionId\n| project id, ResourceName = name, Kind, CostsMoney, resourceGroup, SubscriptionName, subscriptionId, location, Sku, SizeGB, AgeDays, Owner, Evidence, ResourceType = t"
+    }
+  ],
+  "rules": [
+    {
+      "id": "disk_premium_30d",
+      "dataset": "orphans",
+      "severity": "high",
+      "title": "Premium or Ultra disk unattached for 30+ days",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Managed disk"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          },
+          {
+            "field": "Sku",
+            "op": "in",
+            "value": [
+              "Premium_LRS",
+              "Premium_ZRS",
+              "PremiumV2_LRS",
+              "UltraSSD_LRS"
+            ]
+          },
+          {
+            "field": "AgeDays",
+            "op": "gte",
+            "value": 30
+          }
+        ]
+      },
+      "message": "{ResourceName}: {Sku}, {SizeGB} GB, unattached for {AgeDays} days",
+      "action": "Confirm with the owner that no VM or restore needs it; snapshot it if in doubt, then delete it or move it to a Standard SKU."
+    },
+    {
+      "id": "plan_empty_paid",
+      "dataset": "orphans",
+      "severity": "high",
+      "title": "Paid App Service plan with no apps",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "App Service plan"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} ({Sku}) hosts no apps",
+      "action": "An empty paid plan is billed every hour: confirm with the owner that no deployment is pending, then scale it down or delete it."
+    },
+    {
+      "id": "elastic_pool_empty",
+      "dataset": "orphans",
+      "severity": "high",
+      "title": "SQL elastic pool with no databases",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "SQL elastic pool"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} ({Sku}) holds no databases",
+      "action": "The pool is billed for its capacity even when empty: confirm that no database will move in, then delete it."
+    },
+    {
+      "id": "app_gateway_no_backends",
+      "dataset": "orphans",
+      "severity": "high",
+      "title": "Application gateway with no backend targets",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Application gateway"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} ({Sku}) has no backend targets",
+      "action": "Confirm with the owner that the app behind it was retired; export the configuration if needed, then delete the gateway."
+    },
+    {
+      "id": "vnet_gateway_unused",
+      "dataset": "orphans",
+      "severity": "high",
+      "title": "Virtual network gateway with no connections",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Virtual network gateway"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} ({Sku}) has no connections and no point-to-site setup",
+      "action": "Confirm with the network team that no VPN or ExpressRoute connection is planned, then delete it and its public IP."
+    },
+    {
+      "id": "ddos_plan_unused",
+      "dataset": "orphans",
+      "severity": "high",
+      "title": "DDoS protection plan that protects no network",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "DDoS protection plan"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} protects no virtual network",
+      "action": "The plan has a fixed monthly charge: link the virtual networks that need it or ask the network team to remove it."
+    },
+    {
+      "id": "disk_unattached_30d",
+      "dataset": "orphans",
+      "severity": "medium",
+      "title": "Disk unattached for 30+ days",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Managed disk"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          },
+          {
+            "field": "Sku",
+            "op": "not_in",
+            "value": [
+              "Premium_LRS",
+              "Premium_ZRS",
+              "PremiumV2_LRS",
+              "UltraSSD_LRS"
+            ]
+          },
+          {
+            "field": "AgeDays",
+            "op": "gte",
+            "value": 30
+          }
+        ]
+      },
+      "message": "{ResourceName}: {Sku}, {SizeGB} GB, unattached for {AgeDays} days",
+      "action": "Confirm with the owner that no VM or restore needs it; snapshot it if in doubt, then delete it."
+    },
+    {
+      "id": "snapshot_old",
+      "dataset": "orphans",
+      "severity": "medium",
+      "title": "Snapshot older than 90 days",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Snapshot"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          },
+          {
+            "field": "AgeDays",
+            "op": "gt",
+            "value": 90
+          }
+        ]
+      },
+      "message": "{ResourceName}: {SizeGB} GB, taken {AgeDays} days ago",
+      "action": "Check whether it is still a needed restore point and whether Azure Backup already covers the disk; if not, delete it."
+    },
+    {
+      "id": "public_ip_unassociated",
+      "dataset": "orphans",
+      "severity": "medium",
+      "title": "Public IP address not associated",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Public IP address"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} ({Sku}) is not associated with any resource",
+      "action": "Check that no DNS record, firewall rule or partner allow-list still uses the address: a released address cannot be recovered."
+    },
+    {
+      "id": "load_balancer_idle",
+      "dataset": "orphans",
+      "severity": "medium",
+      "title": "Load balancer with no backends",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Load balancer"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} ({Sku}) has no backend pool members",
+      "action": "Check with the owner whether the backends were removed for good; if so, delete the load balancer and its public IP."
+    },
+    {
+      "id": "nat_gateway_unused",
+      "dataset": "orphans",
+      "severity": "medium",
+      "title": "NAT gateway not attached to a subnet",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "NAT gateway"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} is not attached to any subnet",
+      "action": "Confirm that no subnet should use it for outbound traffic, then delete it and release its public IPs."
+    },
+    {
+      "id": "private_endpoint_disconnected",
+      "dataset": "orphans",
+      "severity": "medium",
+      "title": "Private endpoint disconnected from its service",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Private endpoint"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName}: the connection to its service is disconnected",
+      "action": "The target service was probably deleted or the connection rejected: confirm with the owner, then delete the endpoint and its DNS record."
+    },
+    {
+      "id": "disk_unattached_recent",
+      "dataset": "orphans",
+      "severity": "low",
+      "title": "Disk unattached for less than 30 days",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Managed disk"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          },
+          {
+            "any": [
+              {
+                "field": "AgeDays",
+                "op": "lt",
+                "value": 30
+              },
+              {
+                "field": "AgeDays",
+                "op": "empty"
+              }
+            ]
+          }
+        ]
+      },
+      "message": "{ResourceName}: {Sku}, {SizeGB} GB, unattached for {AgeDays} days",
+      "action": "Ask the owner whether it is kept on purpose (VM rebuild, migration, restore test); review it again next week."
+    },
+    {
+      "id": "private_dns_unlinked",
+      "dataset": "orphans",
+      "severity": "low",
+      "title": "Private DNS zone with no virtual network links",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Private DNS zone"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "yes"
+          }
+        ]
+      },
+      "message": "{ResourceName} is linked to no virtual network",
+      "action": "Nothing resolves through an unlinked zone: link it to the right virtual network or delete it with the owner's agreement."
+    },
+    {
+      "id": "plan_empty_free",
+      "dataset": "orphans",
+      "severity": "low",
+      "title": "Free or consumption App Service plan with no apps",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "App Service plan"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "no"
+          }
+        ]
+      },
+      "message": "{ResourceName} ({Sku}) hosts no apps",
+      "action": "No cost, only clutter: delete it when the owner confirms it is not a placeholder."
+    },
+    {
+      "id": "nic_unattached",
+      "dataset": "orphans",
+      "severity": "low",
+      "title": "Network interface not attached",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Network interface"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "no"
+          }
+        ]
+      },
+      "message": "{ResourceName} is not attached to a VM or private endpoint",
+      "action": "No cost, but it holds a private IP address: delete it when the owner confirms no VM will reuse it."
+    },
+    {
+      "id": "nsg_unused",
+      "dataset": "orphans",
+      "severity": "low",
+      "title": "Network security group not associated",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Network security group"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "no"
+          }
+        ]
+      },
+      "message": "{ResourceName} is not associated with any subnet or network interface",
+      "action": "No cost, but unused rules confuse audits: delete it, or associate it where it was meant to apply."
+    },
+    {
+      "id": "route_table_unused",
+      "dataset": "orphans",
+      "severity": "low",
+      "title": "Route table not associated",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Route table"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "no"
+          }
+        ]
+      },
+      "message": "{ResourceName} is not associated with any subnet",
+      "action": "No cost: delete it, or associate it if a subnet was meant to use its routes."
+    },
+    {
+      "id": "vnet_no_subnets",
+      "dataset": "orphans",
+      "severity": "low",
+      "title": "Virtual network with no subnets",
+      "when": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Virtual network"
+          },
+          {
+            "field": "CostsMoney",
+            "op": "eq",
+            "value": "no"
+          }
+        ]
+      },
+      "message": "{ResourceName} has no subnets",
+      "action": "No cost, but it reserves an address range: delete it when the network team confirms the range is free."
+    }
+  ],
+  "kpis": [
+    {
+      "id": "total",
+      "label": "Orphaned resources",
+      "dataset": "orphans",
+      "good": "down"
+    },
+    {
+      "id": "paid",
+      "label": "Of types that cost money",
+      "dataset": "orphans",
+      "where": {
+        "field": "CostsMoney",
+        "op": "eq",
+        "value": "yes"
+      },
+      "good": "down"
+    },
+    {
+      "id": "disk_gb",
+      "label": "Unattached disk capacity",
+      "dataset": "orphans",
+      "agg": "sum",
+      "field": "SizeGB",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Managed disk"
+      },
+      "unit": "GB",
+      "good": "down"
+    },
+    {
+      "id": "standard_ips",
+      "label": "Standard public IPs",
+      "dataset": "orphans",
+      "good": "down",
+      "where": {
+        "all": [
+          {
+            "field": "Kind",
+            "op": "eq",
+            "value": "Public IP address"
+          },
+          {
+            "field": "Sku",
+            "op": "eq",
+            "value": "Standard"
+          }
+        ]
+      }
+    },
+    {
+      "id": "disks",
+      "label": "Managed disks",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Managed disk"
+      },
+      "good": "down"
+    },
+    {
+      "id": "snapshots",
+      "label": "Snapshots",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Snapshot"
+      },
+      "good": "down"
+    },
+    {
+      "id": "public_ips",
+      "label": "Public IP addresses",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Public IP address"
+      },
+      "good": "down"
+    },
+    {
+      "id": "plans",
+      "label": "App Service plans",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "App Service plan"
+      },
+      "good": "down"
+    },
+    {
+      "id": "load_balancers",
+      "label": "Load balancers",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Load balancer"
+      },
+      "good": "down"
+    },
+    {
+      "id": "nat_gateways",
+      "label": "NAT gateways",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "NAT gateway"
+      },
+      "good": "down"
+    },
+    {
+      "id": "app_gateways",
+      "label": "Application gateways",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Application gateway"
+      },
+      "good": "down"
+    },
+    {
+      "id": "vnet_gateways",
+      "label": "Virtual network gateways",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Virtual network gateway"
+      },
+      "good": "down"
+    },
+    {
+      "id": "elastic_pools",
+      "label": "SQL elastic pools",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "SQL elastic pool"
+      },
+      "good": "down"
+    },
+    {
+      "id": "private_endpoints",
+      "label": "Private endpoints",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Private endpoint"
+      },
+      "good": "down"
+    },
+    {
+      "id": "private_dns",
+      "label": "Private DNS zones",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Private DNS zone"
+      },
+      "good": "down"
+    },
+    {
+      "id": "ddos_plans",
+      "label": "DDoS protection plans",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "DDoS protection plan"
+      },
+      "good": "down"
+    },
+    {
+      "id": "nics",
+      "label": "Network interfaces",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Network interface"
+      },
+      "good": "down"
+    },
+    {
+      "id": "nsgs",
+      "label": "Network security groups",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Network security group"
+      },
+      "good": "down"
+    },
+    {
+      "id": "route_tables",
+      "label": "Route tables",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Route table"
+      },
+      "good": "down"
+    },
+    {
+      "id": "vnets",
+      "label": "Virtual networks",
+      "dataset": "orphans",
+      "where": {
+        "field": "Kind",
+        "op": "eq",
+        "value": "Virtual network"
+      },
+      "good": "down"
+    }
+  ],
+  "charts": [
+    {
+      "title": "Orphaned resources by type",
+      "dataset": "orphans",
+      "by": "Kind",
+      "limit": 16
+    },
+    {
+      "title": "Orphaned resources by resource group",
+      "dataset": "orphans",
+      "by": "resourceGroup",
+      "limit": 10
+    }
+  ],
+  "tables": [
+    {
+      "title": "Orphaned resources",
+      "dataset": "orphans",
+      "columns": [
+        "ResourceName",
+        "Kind",
+        "Sku",
+        "SizeGB",
+        "AgeDays",
+        "Owner",
+        "Evidence",
+        "CostsMoney",
+        "resourceGroup",
+        "SubscriptionName",
+        "location"
+      ],
+      "sort": "Kind",
+      "limit": 500
+    }
+  ],
+  "labels": {
+    "ResourceName": "Resource",
+    "Kind": "Type",
+    "CostsMoney": "Costs money",
+    "resourceGroup": "Resource group",
+    "SubscriptionName": "Subscription",
+    "location": "Location",
+    "Sku": "SKU",
+    "SizeGB": "Size (GB)",
+    "AgeDays": "Age (days)",
+    "Owner": "Owner tag",
+    "Evidence": "Why it is orphaned",
+    "ResourceType": "Resource type"
+  },
+  "review_by": [
+    "Owner",
+    "resourceGroup"
+  ],
+  "flag": {
+    "field": "CostsMoney",
+    "value": "yes",
+    "label": "Costs money"
+  },
+  "credit": "Detection logic adapted from dolevshor/azure-orphan-resources (Copyright (c) 2023 Dolev Shor, MIT License, https://github.com/dolevshor/azure-orphan-resources).",
+  "keys": {
+    "orphans": [
+      "id"
+    ]
+  },
+  "lookback_days": 7,
+  "schedule": "weekly"
+}

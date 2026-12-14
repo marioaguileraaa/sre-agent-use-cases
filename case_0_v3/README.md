@@ -2,7 +2,7 @@
 
 **Describe an operations idea in one sentence. Get back a working, tested Azure SRE Agent use case.**
 
-`/agent sre-usecase-builder` turns *"I need a weekly report of orphaned managed disks"* into a Python tool whose code was
+`/agent sre-usecase-builder` turns *"I need a weekly report of orphaned Azure resources"* into a Python tool whose code was
 generated, linted, self-tested with the network blocked and checked against your real data. It also gives you
 the Skill, Subagent and Scheduled task blocks to paste in Builder, the exact permissions the agent needs, a setup guide,
 and the same use case as a case folder that deploys with one command (IaC), like every case of this field guide.
@@ -37,6 +37,34 @@ recorded again with kit 3.1, after updating the generated tool, to show the new 
 
 *The video was recorded before the November 2026 portal update. The steps below show today's portal: **Build + configure > Agent Canvas**, **Custom agents** and `/agent` in the chat.
 It also shows the report of kit 3.1; kit 3.2 generates the report described in [Report design](#report-design-branded-html-and-pdf).*
+
+### What's new in kit 3.2.1 (14 December 2026)
+
+- **New recipe `orphaned-resources`: Azure waste, not only disks.** One read-only Azure Resource Graph scan (Reader is
+  enough) finds 16 types of resources that nothing uses any more: unattached managed disks, snapshots older than 90
+  days, empty App Service plans, empty SQL elastic pools, unassociated public IPs, load balancers without backends, NAT
+  gateways without subnets, application gateways without backend targets, virtual network gateways without connections,
+  private DNS zones without virtual network links, disconnected private endpoints, DDoS protection plans that protect
+  nothing, and unattached network interfaces, network security groups, route tables and virtual networks without
+  subnets. AKS-managed resources, Azure Site Recovery replica disks and backup disks are left out.
+- **Waste versus hygiene.** Each type carries a *Costs money* flag (yes for the types Azure bills while idle). The report
+  counts them in a KPI, filters them with a register chip, marks every paid item and ranks paid rules first in *Where to
+  start*. No prices or amounts are estimated.
+- **19 rules with a suggested check each**, by real waste: Premium or Ultra disks unattached for 30+ days, empty paid
+  App Service plans, empty elastic pools and idle gateways are high; free leftovers (network interfaces, NSGs, route
+  tables, empty virtual networks, free or consumption plans) are low. The report reviews by the `owner` tag and falls
+  back to the resource group when a resource has none. The report stays read-only: a person decides.
+- **The builder picks it from one plain sentence.** `catalog` now accepts the user's idea and returns the matching
+  recipes; a large recipe is scaffolded by reference (`{"recipe": "orphaned-resources"}`, plus only what changes, for
+  example the brand). New spec fields: `recipe`, `flag`, `review_by` as a fallback list, `only_findings` on a source and
+  `credit`.
+- **Report polish for many indicators**: past six KPIs, the first four stay as tiles and the rest become a compact board
+  (zeros dimmed and listed last); the chat answer lists the non-zero KPIs and names the zero ones in one line;
+  register columns share the width by their content; self-test data now keeps names, resource groups and
+  subscriptions consistent, and gives each resource type its own names, SKUs and sizes.
+- The example is now [`examples/orphaned-resources/`](examples/orphaned-resources/) (it replaces
+  `examples/orphaned-managed-disks/`). Detection logic adapted from
+  [dolevshor/azure-orphan-resources](https://github.com/dolevshor/azure-orphan-resources) (MIT); see [Credits](#credits).
 
 ### What's new in kit 3.2.0 (14 December 2026)
 
@@ -75,6 +103,7 @@ It also shows the report of kit 3.1; kit 3.2 generates the report described in [
 14. [Troubleshooting and Builder gotchas](#troubleshooting-and-builder-gotchas)
 15. [For maintainers: build and test the kit](#for-maintainers-build-and-test-the-kit)
 16. [Files in this folder](#files-in-this-folder)
+17. [Credits](#credits)
 
 ---
 
@@ -111,9 +140,7 @@ a report in a company's design, add the company's website (for example `www.cont
 default design.
 
 When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
-propagate). Then open **New chat**, type `/agent`, pick `sre-usecase-builder` and describe an idea, for example *I need
-a weekly report of orphaned managed disks (not attached to any VM) across my subscriptions, with size and SKU, so we
-can clean up waste.* It is safe to run the script again; it prints the commands that remove everything it created.
+propagate). Then open **New chat**, type `/agent`, pick `sre-usecase-builder` and describe an idea, for example *I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service plans and old snapshots, so each team can clean up what it no longer uses.* It is safe to run the script again; it prints the commands that remove everything it created.
 Each use case the builder generates then deploys the same way, with its own `iac/deploy.ps1`
 ([details](#deploy-a-generated-use-case-with-one-command-iac)).
 
@@ -150,7 +177,7 @@ more parameters and we don't know how to continue."* Reviewing it against the li
 | 1 | **Question-driven.** It interviewed the user, and any unknown value blocked delivery | Acts on the first message. It picks defaults, says which ones it chose, and turns unknown values into `<placeholders>` (status `READY_WITH_INPUTS`) instead of more questions. At most one message with 3 questions, and only when the data source itself is unknown |
 | 2 | **Contradictory instructions** between the skill, the subagent and the blueprint | One short skill, one short subagent prompt and a single workflow table |
 | 3 | **The LLM wrote the Python by hand.** The code was untested and had placeholders, so it broke on the first run | The LLM writes only a **JSON spec**. A fixed, tested engine generates the code, then lints it, self-tests it and live-checks it |
-| 4 | **Closed catalog** of 6 hard-coded scenarios | 8 generic source types plus 6 recipes as templates. Any KQL, Resource Graph, Graph, ARM, Cost Management, ADX, SharePoint Excel/CSV or Blob file source works |
+| 4 | **Closed catalog** of 6 hard-coded scenarios | 8 generic source types plus 7 recipes as templates. Any KQL, Resource Graph, Graph, ARM, Cost Management, ADX, SharePoint Excel/CSV or Blob file source works |
 | 5 | **A 128 KB blueprint** returned to the model | Compact results, always under the platform's ~4,000-character tool-result limit, with paged `get` for long parts |
 | 6 | **Tool results over 4 KB were silently truncated** by the platform, so the model invented the missing code | A budget and paging system (`get <name>/<part>/<page>`): nothing is ever cut |
 | 7 | **The Builder Test playground did not detect `main()` parameters** in long files | `main()` sits at the top of every generated file; the build asserts it |
@@ -172,7 +199,7 @@ flowchart LR
     Z --> U
 ```
 
-1. **catalog**: the subagent reads the compact list of recipes, source types and spec fields, and picks the closest recipe.
+1. **catalog**: the subagent sends the user's idea and gets the matching recipes (or reads the compact list of recipes, source types and spec fields) and picks the closest one. A large recipe such as `orphaned-resources` is used by reference, as is.
 2. **environment**: the kit discovers what the agent managed identity can see: subscriptions, Log Analytics workspaces (real `customerId`), storage accounts, and the Azure roles and Graph app roles already granted.
 3. **brand** (only when the idea names a company or a website): the kit reads the public website once and returns the official logo (SVG when the site has one), the primary and accent colours and the closest font preset. The logo is cached and embedded by the kit; it never passes through the chat.
 4. **spec**: the subagent writes a declarative JSON spec with sources, rules, KPIs, tables, charts, labels and schedule.
@@ -227,13 +254,13 @@ The agent URL is the address in your browser when the SRE Agent portal is open, 
 The script:
 
 1. Creates or updates the Python tool `sre-usecase-builder-kit` (timeout 300 s), the skill `sre-usecase-builder`, and the subagent `sre-usecase-builder` with the skill and tool linked.
-2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.2.0` and the 6 recipes.
+2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.2.1` and the 7 recipes.
 
 ```text
 OK  tools/sre-usecase-builder-kit  (202)
 OK  skills/sre-usecase-builder  (202)
 OK  agents/sre-usecase-builder  (202)
-Sandbox smoke test: {'status': 'OK', 'kit_version': '3.2.0', 'recipes': ['vm-heartbeat-gaps', ...]}
+Sandbox smoke test: {'status': 'OK', 'kit_version': '3.2.1', 'recipes': ['vm-heartbeat-gaps', ...]}
 Done. In the agent chat run:  /agent sre-usecase-builder  and describe your use case.
 ```
 
@@ -289,7 +316,7 @@ On the **Identity** tab, leave **Enable Azure Identity OFF**. The kit uses the a
 **1** Test playground tab · **2** **Test** · **3** `operation` = `catalog` (the boxes start empty) ·
 **4** *Create tool*, still grey.
 
-Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.2.0` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
+Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.2.1` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
 
 ![Function test succeeded](docs/images/04b-python-tool-test-result.png)
 
@@ -395,7 +422,10 @@ name, not the specialist: type `/agent` first.
 Describe the idea in one or two sentences, in any language. Mention the data if you know where it is (workspace,
 SharePoint site, storage account); if you don't, the builder discovers it or leaves a placeholder.
 
-> I need a weekly report of orphaned managed disks (not attached to any VM) across my subscriptions, with size and SKU, so we can clean up waste.
+> I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service plans and old snapshots, so each team can clean up what it no longer uses.
+
+This sentence matches the `orphaned-resources` recipe on the first `catalog` call, so the builder scaffolds it as is
+(16 resource types, 19 rules) without questions.
 
 ![Describe the idea](docs/images/newui-chat-ready.png)
 
@@ -467,8 +497,8 @@ Unzip it inside a clone of this repository and run the script, as for any case:
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases
-Expand-Archive ~/Downloads/orphaned-managed-disks-case.zip -DestinationPath generated
-cd generated/orphaned-managed-disks
+Expand-Archive ~/Downloads/orphaned-resources-case.zip -DestinationPath generated
+cd generated/orphaned-resources
 ./iac/deploy.ps1 -Location swedencentral -WhatIf                                  # the plan; changes nothing
 ./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID> -WhatIf
 ./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID>     # adds it to your agent
@@ -477,8 +507,8 @@ cd generated/orphaned-managed-disks
 Without `-ExistingAgentId` it creates a new agent (`sre-<name>` in `rg-sre-<name>`); with it, the use case joins the
 agent you already have (`-IdentityClientId` picks the identity when the agent has several). The other parameters
 (`-SubscriptionIds`, `-ManagementGroupId`, `-SkipGrant`, `-SkipScheduledTask`) are those of every case. The example in
-[`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/) is such a folder, so it deploys straight from the
-clone: `cd case_0_v3/examples/orphaned-managed-disks` and the same commands.
+[`examples/orphaned-resources/`](examples/orphaned-resources/) is such a folder, so it deploys straight from the
+clone: `cd case_0_v3/examples/orphaned-resources` and the same commands.
 
 `-WhatIf` on an existing lab agent (identifiers replaced):
 
@@ -486,15 +516,15 @@ clone: `cd case_0_v3/examples/orphaned-managed-disks` and the same commands.
 == Checking prerequisites
    OK  Subscription '<subscription>' (<subscription id>), tenant <tenant id>, user <user>
    OK  Existing agent <agent> in <resource group>
-   OK  Case orphaned-managed-disks: 1 tool(s) run-orphaned-managed-disks [3 inputs]; skill(s) orphaned-managed-disks; subagent(s) orphaned-managed-disks
-       Instructions of orphaned-managed-disks: 1070 characters, starting 'You are the Orphaned managed disks (not attached to any VM) assistant.'
-       Prompt of task 'orphaned-managed-disks-weekly': 406 characters, starting 'Run `run-orphaned-managed-disks` with mode=report and publish=no. Then'
+   OK  Case orphaned-resources: 1 tool(s) run-orphaned-resources [3 inputs]; skill(s) orphaned-resources; subagent(s) orphaned-resources
+       Instructions of orphaned-resources: 1136 characters, starting 'You are the Orphaned Azure resources assistant. Find Azure resources t'
+       Prompt of task 'orphaned-resources-weekly': 402 characters, starting 'Run `run-orphaned-resources` with mode=report and publish=no. Then wri'
    OK  Agent identity: client ID <client id>, object ID <object id>
    !!  Existing agent: nothing is deployed in Azure; the plan follows.
 
 == Then, without -WhatIf
        Azure roles for the agent identity on the subscription '<subscription>': Reader
-       Agent: tool(s) run-orphaned-managed-disks; skill(s) orphaned-managed-disks; subagent(s) orphaned-managed-disks; task(s) 'orphaned-managed-disks-weekly' (0 7 * * 1 UTC)
+       Agent: tool(s) run-orphaned-resources; skill(s) orphaned-resources; subagent(s) orphaned-resources; task(s) 'orphaned-resources-weekly' (0 7 * * 1 UTC)
 ```
 
 Values the builder could not discover (`<placeholders>`) must be filled in `CONFIG` of the tool file first; the script
@@ -517,10 +547,11 @@ The answer and the downloadable `<name>-SETUP.md` contain the exact steps. In sh
 The generated `SETUP.md` and `BUILDER-BLOCKS.md` use these same paths, and send you to the Azure portal for the Client ID
 (see [Prerequisites](#prerequisites)).
 
-A complete example of every generated file, including the IaC case folder, is in [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/).
+A complete example of every generated file, including the IaC case folder, is in [`examples/orphaned-resources/`](examples/orphaned-resources/).
 
-**Run the generated subagent.** In a new chat, type `/agent`, pick the generated subagent (`orphaned-managed-disks` in this example) and ask for the report.
-The generated skill has the same name, so here too type `/agent` first: `/orphaned-managed-disks` on its own offers the skill, not the specialist.
+**Run the generated subagent.** In a new chat, type `/agent`, pick the generated subagent (`orphaned-resources` in this example) and ask for the report.
+The generated skill has the same name, so here too type `/agent` first: `/orphaned-resources` on its own offers the skill, not the specialist.
+The two captures below come from an earlier generated case, `orphaned-managed-disks`; the steps are the same.
 
 ![Pick the generated subagent](docs/images/newui-chat-pick-orphaned-managed-disks.png)
 
@@ -566,18 +597,18 @@ writes report code**. Every generated tool embeds the same tested design engine,
 looks exactly like the demo did. The LLM only chooses *what* to show (charts, column titles, brand), in the spec.
 
 **Default design** (no company named), on synthetic `self_test` data:
-[open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/case_0_v3/examples/orphaned-managed-disks/selftest-report.html) · [open the PDF](examples/orphaned-managed-disks/selftest-report.pdf)
+[open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/case_0_v3/examples/orphaned-resources/selftest-report.html) · [open the PDF](examples/orphaned-resources/selftest-report.pdf)
 
 ![Generated HTML report, default design (self-test data)](docs/images/27-generated-report-selftest.png)
 
 **Branded design**, the same use case for a fictional company, Contoso (logo, colours and font preset):
-[open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/case_0_v3/examples/orphaned-managed-disks/selftest-report-branded.html) · [open the PDF](examples/orphaned-managed-disks/selftest-report-branded.pdf)
+[open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/case_0_v3/examples/orphaned-resources/selftest-report-branded.html) · [open the PDF](examples/orphaned-resources/selftest-report-branded.pdf)
 
 ![Generated HTML report with a customer brand](docs/images/28-generated-report-branded.png)
 
 **Work from it**: every count filters the register, and each row opens a record with what to review, most urgent
-first, the suggested check of each rule and the item's data. Here *Premium/Ultra orphaned* (8) filters the register and
-the first disk is open:
+first, the suggested check of each rule and the item's data. Here *Of types that cost money* (37) filters the register,
+the *Costs money* chip is on, and the first item, an application gateway with no backend targets, is open:
 
 ![KPI filter and item record](docs/images/31-generated-report-inspector.png)
 
@@ -689,6 +720,7 @@ The generated SETUP.md contains the exact commands.
 | `sharepoint-excel-register` | "Read our server register Excel in SharePoint and flag rows without owner or past end of support" |
 | `cost-by-resource-group` | "Weekly cost by resource group with the biggest increases" |
 | `activity-deletes` | "Who deleted resources in the last 7 days?" |
+| `orphaned-resources` | "Weekly report of orphaned Azure resources so each team can clean up what it no longer uses" (16 types, used as is by reference) |
 
 **Rules and KPIs** are declarative: `eq`, `ne`, `gt/gte/lt/lte`, `in/not_in`, `contains`, `empty/not_empty`,
 `expired`, `expires_within_days`, `older_than_days`, `newer_than_days`, combined with `all`, `any` and `not`.
@@ -701,8 +733,22 @@ tools that delete, restart, change configuration or grant permissions.
 
 ## Live evidence
 
-Verified on a lab Azure SRE Agent (identifiers removed). Kit 3.2.0 (14 December 2026) was checked locally and against
+Verified on a lab Azure SRE Agent (identifiers removed). Kit 3.2.1 (14 December 2026) was checked locally and against
 the lab, read-only:
+
+| Check, kit 3.2.1 | Result |
+|---|---|
+| `catalog` with the sentence *I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service plans and old snapshots, so each team can clean up what it no longer uses.* | `orphaned-resources` suggested first (8 matching words); also from a Spanish sentence |
+| `scaffold` of `{"recipe": "orphaned-resources"}` | lint PASS, self-test **19/19 rules fired** on 59 synthetic resources of 16 types, 20 KPIs, HTML and PDF |
+| Every Resource Graph query of the recipe, live on the lab subscription | Runs read-only in one scan; 34 orphaned resources of 7 types (11 disks, 8 network interfaces, 6 NSGs, 3 public IPs, 3 route tables, 2 virtual networks, 1 free App Service plan); AKS-managed resources excluded; the private DNS zones, private endpoints, NAT gateway, application gateway and load balancers in use were not flagged |
+| The generated tool, `mode=report` on the lab, with the signed-in user instead of the agent identity | `OK`: 34 items, 4 medium and 30 low, 14 of types that cost money; 2,909 characters to the chat; no overflow at 1920 and 1280 pixels, usable at 390; no script errors and no network requests from the report |
+| `./iac/deploy.ps1 -WhatIf` of the generated case on an existing lab agent | Plan OK through the unchanged `shared/iac` engine: Reader, tool, skill, subagent and weekly task |
+| Kit test suites | `tests/test_kit.py` (with the recipe, the idea match, recipe references, the flag and the review fallback) and `tests/test_report_mocked.py`: **0 failures** |
+
+Snapshots, SQL elastic pools, virtual network gateways and DDoS protection plans had no instance in the lab: their
+queries run, and the self-test covers their rules.
+
+Kit 3.2.0 (14 December 2026), checked locally and against the lab, read-only:
 
 | Check, kit 3.2.0 | Result |
 |---|---|
@@ -761,7 +807,7 @@ The kit is a single file built from modules:
 python src\build_kit.py            # writes sre-usecase-builder-kit.py and prints size + sha256
 python tests\test_kit.py           # catalog, spec validation, scaffold, lint, self_test, paging, budget, report design, IaC, series, size
 python tests\test_report_mocked.py # every source type with mocked HTTP, report, PDF, publish, comparison
-python src\make_example.py         # regenerates examples/orphaned-managed-disks (default and Contoso designs, IaC case folder)
+python src\make_example.py         # regenerates examples/orphaned-resources (default and Contoso designs, IaC case folder)
 ```
 
 | Module | Content |
@@ -790,6 +836,17 @@ and change the report look only in `usecase_tool_template.py` (the agent must ne
 | [`deploy-to-sre-agent.py`](deploy-to-sre-agent.py) | Installs the three objects with one command and smoke-tests them |
 | [`iac/`](iac/) | One-command deployment of a new agent with the builder: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) |
 | [`prompts.md`](prompts.md) | Ready-to-use prompts in English and Spanish |
-| [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/) | Full output for one idea: spec, generated tool, Builder blocks, setup guide, the IaC case folder (`iac/`, `skills/`, instructions, README) and the self-test report in HTML and PDF (default and branded design) |
+| [`examples/orphaned-resources/`](examples/orphaned-resources/) | Full output for one idea (the `orphaned-resources` recipe): spec, generated tool, Builder blocks, setup guide, the IaC case folder (`iac/`, `skills/`, instructions, README) and the self-test report in HTML and PDF (default and branded design) |
+| [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | License of the adapted orphaned-resources detection logic (MIT) |
 | `src/`, `tests/` | Kit source and tests |
 | `docs/images/` | Screenshots used in this guide |
+
+---
+
+## Credits
+
+The detection logic of the `orphaned-resources` recipe is adapted from
+[dolevshor/azure-orphan-resources](https://github.com/dolevshor/azure-orphan-resources) (Azure Orphaned Resources
+Workbook, Copyright (c) 2023 Dolev Shor, MIT License; the license text is in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)).
+Every adapted query was checked live, read-only, before it was kept. The workbook offers a delete action; this recipe
+stays read-only and only suggests a check.

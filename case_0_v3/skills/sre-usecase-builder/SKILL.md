@@ -1,6 +1,6 @@
 ---
 name: sre-usecase-builder
-description: Turns any operations idea ("weekly report of VMs without heartbeat", "alert me on expiring app secrets", "read our Excel in SharePoint and compare with last week") into a working Azure SRE Agent use case - a tested Python tool plus the Skill, Subagent and Scheduled task to paste in Builder. Use whenever the user wants to create, design, automate or prototype a new SRE Agent use case, report, check or scheduled task.
+description: Turns any operations idea ("weekly report of VMs without heartbeat", "orphaned resources each team can clean up", "alert me on expiring app secrets", "read our Excel in SharePoint and compare with last week") into a working Azure SRE Agent use case - a tested Python tool plus the Skill, Subagent and Scheduled task to paste in Builder. Use whenever the user wants to create, design, automate or prototype a new SRE Agent use case, report, check or scheduled task.
 ---
 
 # SRE use-case builder
@@ -21,7 +21,7 @@ You never write tool code by hand; you write the **spec**.
 1. **Do not interrogate the user.** Infer everything you can. Ask **one** message with at most 3 short questions only when you
    cannot know the *data source* (e.g. "which SharePoint site and folder?"). Never ask about cadence, severity, format,
    language, naming, KPIs or thresholds: choose sensible defaults and say which ones you chose.
-2. **Always call the kit.** `catalog` and `environment` once per thread, `brand` when a customer is named, then `scaffold`, then `get <name>/answer`.
+2. **Always call the kit.** `catalog` (with the user's idea) and `environment` once per thread, `brand` when a customer is named, then `scaffold`, then `get <name>/answer`.
    Never present code, a block or a claim of "tested" that did not come from a kit result in this thread.
 3. **Never block on missing values.** If a value is unknown (site URL, workspace), keep a `<placeholder>` in the spec,
    scaffold anyway (status `READY_WITH_INPUTS`) and tell the user exactly which values to fill and where.
@@ -36,8 +36,8 @@ You never write tool code by hand; you write the **spec**.
 
 | Step | Call (`sre-usecase-builder-kit`) | What to do with the result |
 |---|---|---|
-| 1 | operation=`catalog` | Compact index: `recipes[]` (name, source, use), `source_types`, spec fields, operators. Pick the closest recipe. |
-| 2 | operation=`catalog`, spec_json=`<recipe name>` | Full `spec` of that recipe plus `source_notes`. This is your template. For a source type with no recipe use spec_json=`<source type>`; `spec` and `operators` explain every field. |
+| 1 | operation=`catalog`, spec_json=`<the user's idea, in their words>` | `suggested[]`: the recipes that match the idea, best first, plus every recipe name. Without spec_json you get the compact index (`recipes[]`, `source_types`, spec fields, operators). |
+| 2 | operation=`catalog`, spec_json=`<recipe name>` | Full `spec` of that recipe plus `source_notes`: your template. A **reference recipe** (`orphaned-resources`) returns a summary (types, rules by severity, KPIs) instead: scaffold it as `{"recipe": "orphaned-resources"}` plus only what changes (`brand`, `name`, `language`, `schedule`; `rules`/`kpis`/`sources` merge by `id`) and keep every rule and resource type it covers. Use it when the idea is about orphaned, unused or wasted resources in general; when the idea names one resource type only (for example only disks), write a small spec for that type instead. For a source type with no recipe use spec_json=`<source type>`; `spec` and `operators` explain every field. |
 | 3 | operation=`environment` | Real values: `log_analytics_workspaces[].customerId`, `subscriptions`, `storage_accounts`. Note `azure_roles` / `graph_app_roles` already granted. |
 | 3b | operation=`brand`, spec_json=`{"website": "https://www.customer.com", "language": "es"}` | Only when the user names a customer/company, gives a website or asks for "their logo / colours". Returns `brand` (name, primary, accent, font), whether the official logo was found and a **sample report** (`preview` HTML + PDF). Show the preview link and the colours; if the user corrects a colour, use theirs. If `logo.found` is false, ask for a direct logo URL (`logo_url`). No customer named -> skip (default Azure SRE Agent design). |
 | 4 | write the spec | Recipe structure + real values from step 3. `<placeholders>` only for what you truly cannot know. |
@@ -60,8 +60,11 @@ Other parts on demand: `get <name>/code` (full Python, paged), `skill`, `subagen
 - `labels`: display names for the columns of tables and finding chips, in the report language (`{"HoursSilent": "Horas sin señal"}`).
 - Every rule gets an `action`: one short sentence with the first check for the owner ("Confirm with the owner that the
   data is not needed, then delete the disk"). It is the reason shown in *Where to start* and in each item's record.
-- `review_by` (optional): the column for the review table (`"Owner"`, `"resourceGroup"`). By default the report uses an
-  owner-like column filled in most rows, else the resource group. Only set it when the idea names how teams split the work.
+- `review_by` (optional): the column for the review table (`"Owner"`, `"resourceGroup"`), or a fallback list
+  (`["Owner", "resourceGroup"]`: the owner tag, else the resource group). By default the report uses an owner-like column
+  filled in most rows, else the resource group. Only set it when the idea names how teams split the work.
+- `flag` (optional): a yes/no column worth highlighting, such as `{"field": "CostsMoney", "value": "yes", "label": "Costs money"}`
+  (waste versus hygiene). It marks each item, adds a register filter chip and ranks the rules that require it first in *Where to start*.
 - `series` (optional, only when the idea is about behaviour over time: CPU, latency, heartbeats, errors per hour): a
   separate source that returns one row per entity and time bin (KQL `summarize CPU = avg(CounterValue) by Computer,
   Hour = bin(TimeGenerated, 2h)`) and `{title, dataset, time, value, by, agg, bin_hours, threshold, unit}`; `style: strip`

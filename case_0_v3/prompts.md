@@ -27,6 +27,7 @@ in Spanish and are shown here in English: the builder answers in the language yo
 
 ### Azure Resource Graph / ARM
 
+- I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service plans and old snapshots, so each team can clean up what it no longer uses. *(Matches the `orphaned-resources` recipe on the first message: 16 resource types, waste versus hygiene, by owner tag.)*
 - Monthly list of high-impact Azure Advisor recommendations per subscription, with what changed since last month.
 - Weekly report of public IPs not associated with any resource, and network interfaces not attached to any VM.
 - Monthly report of the machines without backup configured in Recovery Services, per subscription.
@@ -84,8 +85,8 @@ The builder regenerates and re-tests after each change.
 
 ## 4. Prompts for the generated subagent
 
-After you create the generated tool, skill and subagent (for example `orphaned-managed-disks`), open a new chat, type `/agent`,
-pick the subagent (the chip **Agent: orphaned-managed-disks** appears) and send one of these prompts:
+After you create the generated tool, skill and subagent (for example `orphaned-resources`), open a new chat, type `/agent`,
+pick the subagent (the chip **Agent: orphaned-resources** appears) and send one of these prompts:
 
 - `run the self test of the tool and tell me if it works`
 - `check the live data sources and show me the columns you see`

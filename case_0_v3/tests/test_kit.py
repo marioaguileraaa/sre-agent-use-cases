@@ -344,6 +344,38 @@ checks = {"status PARTIAL with the failed source named": partial_result["status"
 for label, cond in checks.items():
     failures += not cond
     print(f"{'PASS' if cond else 'FAIL'} coverage {label}")
+# ---------- orphaned resources: the idea picks the recipe, references merge by id, the flag and the review fallback reach the report
+idea = ("I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service "
+        "plans and old snapshots, so each team can clean up what it no longer uses.")
+suggested = kit.main("catalog", idea)
+merged, _ = kit._expand_recipe({"recipe": "orphaned-resources", "name": "waste-check", "rules": [{"id": "snapshot_old", "severity": "low"}, {"id": "vnet_no_subnets", "drop": True}],
+                                "labels": {"Owner": "Team"}})
+orphan_ids = [r["id"] for r in merged["rules"]]
+cfg, meta, errs, _ = kit._validate(merged)
+orphans = {"__name__": "orphans"}
+exec(compile(kit._build_code(cfg, meta, ""), "orphans.py", "exec"), orphans)
+orphan_rows = [{"id": f"/subscriptions/00000000-0000-0000-0000-000000000003/resourceGroups/rg-{n}/providers/x/{n}", "ResourceName": n, "Kind": kind, "CostsMoney": paid,
+                "resourceGroup": f"rg-{n}", "Sku": sku, "SizeGB": size, "AgeDays": age, "Owner": owner, "Evidence": "Not attached"}
+               for n, kind, paid, sku, size, age, owner in [("d1", "Managed disk", "yes", "Premium_LRS", 256, 45, "data-team"), ("d2", "Managed disk", "yes", "Standard_LRS", 64, 3, ""),
+                                                            ("n1", "Network interface", "no", "", None, None, "web-team"), ("p1", "App Service plan", "no", "F1", None, None, "")]]
+orphans["_client_id"] = lambda: "00000000-0000-0000-0000-0000000000c2"
+orphans["source_resource_graph"] = lambda src, limit, days: ([dict(r) for r in orphan_rows], {})
+orphan_result = orphans["main"](mode="report")
+orphan_page = next(Path.cwd().glob("run-waste-check/waste-check-*.html")).read_text(encoding="utf-8")
+review_part = orphan_page.split("id='review'", 1)[1][:4000] if "id='review'" in orphan_page else ""
+checks = {"the video sentence suggests orphaned-resources first": suggested.get("suggested", [{}])[0].get("recipe") == "orphaned-resources",
+          "a Spanish idea finds it too": kit.main("catalog", "informe semanal de recursos huérfanos y discos sin usar").get("suggested", [{}])[0].get("recipe") == "orphaned-resources",
+          "recipe reference: rules merge by id and drop": "vnet_no_subnets" not in orphan_ids and next(r for r in merged["rules"] if r["id"] == "snapshot_old")["severity"] == "low",
+          "recipe reference: labels merge, name overrides": merged["labels"]["Owner"] == "Team" and merged["labels"]["Kind"] == "Type" and not errs and meta["tool"] == "run-waste-check",
+          "flag chip and markers in the register": '"flag":"Costs money"' in orphan_page and '"f":1' in orphan_page,
+          "flagged rules carry the pill in Where to start": orphan_page.count("class='fpill'") >= 2,
+          "review falls back to the resource group without owner tag": "rg-d2 (resource group)" in review_part and "rg-p1 (resource group)" in review_part,
+          "many KPIs: the chat lists the non-zero ones and names the zero ones": isinstance(orphan_result["kpis"], dict) and "Snapshots" in orphan_result.get("kpis_zero", "")
+                                                                                  and len(json.dumps(orphan_result, ensure_ascii=False)) <= 3000,
+          "credit for the adapted detection logic": "dolevshor/azure-orphan-resources" in orphan_page}
+for label, cond in checks.items():
+    failures += not cond
+    print(f"{'PASS' if cond else 'FAIL'} orphans {label}")
 # ---------- environment: principal (object) id of the agent identity with and without the oid claim
 # Since November 2026 the sandbox sidecar hands out placeholder tokens without oid; the id is looked up instead.
 import base64

@@ -1,9 +1,10 @@
-"""Regenerate examples/orphaned-managed-disks: the files the builder hands back for one idea, in the default and a branded design.
+"""Regenerate examples/orphaned-resources: the files the builder hands back for one idea, in the default and a branded design.
 
 python src/make_example.py
 
-Runs scaffold offline (no managed identity, so status READY), then the same tool with a fictional brand (Contoso) for the
-branded report, and copies the results with stable names. Everything comes from the self-test: synthetic data, no network.
+Runs scaffold offline on the orphaned-resources recipe (no managed identity, so status READY), then the same tool with a
+fictional brand (Contoso) for the branded report, and copies the results with stable names. Everything comes from the
+self-test: synthetic data, no network.
 """
 import base64
 import importlib.util
@@ -15,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE = ROOT / "examples" / "orphaned-managed-disks"
+EXAMPLE = ROOT / "examples" / "orphaned-resources"
 LOGO = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 40" width="168" height="40">
 <rect x="0" y="2" width="36" height="36" rx="10" fill="#0E5A5A"/>
 <path d="M25.5 13.2a9.2 9.2 0 1 0 0 13.6" fill="none" stroke="#FF7A59" stroke-width="4.6" stroke-linecap="round"/>
@@ -27,7 +28,7 @@ spec_ = importlib.util.spec_from_file_location("kit", ROOT / "sre-usecase-builde
 kit = importlib.util.module_from_spec(spec_)
 spec_.loader.exec_module(kit)
 os.environ.pop("AZURE_CLIENT_ID", None)
-spec = json.loads((EXAMPLE / "orphaned-managed-disks-spec.json").read_text(encoding="utf-8"))
+spec, _ = kit._expand_recipe({"recipe": "orphaned-resources"})
 work = Path(tempfile.mkdtemp(prefix="example-"))
 os.chdir(work)
 result = kit.main("scaffold", json.dumps(spec))
