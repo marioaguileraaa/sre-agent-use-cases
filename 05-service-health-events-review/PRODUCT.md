@@ -32,8 +32,9 @@ observation times, source retention qualification and pagination receipts.
   `ServiceIssue` and `PlannedMaintenance`, with per-event `impactedResources`.
 - Fixed administrator configuration and explicit user-assigned managed identity;
   no arbitrary subscription, URL, token, query, directory or identity inputs.
-- Offline filters, event/resource detail, source ledger, print and full and
-  filtered exports; no external libraries, fonts, images or live polling.
+- Offline filters, event/resource detail with the update history, source
+  ledger, print and filtered exports; the complete JSON is its own file. No
+  external libraries, fonts, images or live polling.
 - A Tracking ID is not a Microsoft support-case number. Published potential
   impact is not observed workload downtime.
 - No historical daily as-of reconstruction, new/changed claim without a
@@ -63,8 +64,8 @@ normal/default and manual-monthly native downloads were verified in the
 approved lab on 2026-10-14 UTC. The README records their distinct 22:14:58Z and
 22:21:09Z references, complete returned-page qualification, actual monthly
 10:00 UTC recurrence and real masked setup/task screenshots; its report
-pictures are SIMULATED renders of the current design from sanitized sample
-data. Raw private configuration,
+pictures are SIMULATED renders of the current design from the offline demo
+fixtures (`tests/offline_demo.py`). Raw private configuration,
 exports, credentials, receipts and unmasked captures remain outside Git.
 The generic tool source is frozen. The generic package and masked lab captures
 are published in this repository; customer deployment/acceptance and

@@ -58,7 +58,7 @@ def replay(document):
         "report", "previous_month", "", "", "summary", "all", "all", "all", "", 10, 0, reference,
     )
     request_params["source_query_start_utc"] = tool.iso(tool.parse_utc(original["parameters"]["queryStartTime"], "recorded queryStartTime"))
-    result = tool.collect(PrivateReplayReader(document, config), config, request_params, reference, provenance="PRIVATE_REPLAY")
+    result = tool.collect(PrivateReplayReader(document, config), config, request_params, reference, provenance="PRIVATE_REPLAY", upstream_filter=False)
     result["replay_context"] = {
         "fresh_live_validation": False, "identity_reauthenticated": False,
         "input_first_page_probe_only": bool(document.get("first_page_probe_not_complete_collection", True)),
@@ -73,7 +73,7 @@ def replay(document):
         if isinstance(row, dict) and isinstance(row.get("properties"), dict)
         and row["properties"].get("eventType") in tool.EVENT_TYPES
     ]
-    actual = [tool.source_record(result, row["source_ref"]) for row in result["events"]]
+    actual = [tool.restored_source_record(result, row["source_ref"]) for row in result["events"]]
     if actual != eligible:
         raise AssertionError("Private replay did not preserve every in-scope original record/field.")
     return result, {

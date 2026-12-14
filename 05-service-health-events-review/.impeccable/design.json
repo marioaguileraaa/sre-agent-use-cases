@@ -57,7 +57,7 @@
       "kind": "button",
       "refersTo": "download-action",
       "description": "A bordered toolbar link; the specimen has an empty data URL and contains no report evidence.",
-      "html": "<a class=\"ds-download\" href=\"data:application/json;base64,\" download=\"service-health-complete.json\">Full source JSON</a>",
+      "html": "<a class=\"ds-download\" href=\"data:application/json;base64,\" download=\"service-health-filtered.json\">Filtered JSON</a>",
       "css": ".ds-download { display: inline-flex; align-items: center; font: 13px/1.5 \"Segoe UI\", system-ui, sans-serif; color: var(--ink, #252722); background: var(--sheet, #ffffff); min-height: 42px; border: 1px solid #858d94; border-radius: 3px; padding: 8px 12px; text-decoration: none; cursor: pointer; } .ds-download:hover { background: var(--quiet, #e8ebed); } .ds-download:focus-visible { outline: 3px solid var(--focus, #155da4); outline-offset: 3px; } @media (max-width: 620px) { .ds-download { min-height: 44px; } }"
     },
     {

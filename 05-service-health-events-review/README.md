@@ -8,6 +8,16 @@ are reference evidence, not a deployment into your subscription or proof of
 complete historical coverage. Follow the customer setup below in your own
 approved SRE Agent.
 
+**Report size fix, validated live on 14 December 2026.** A default run in the
+lab had failed with `artifact_size_exceeded` (JSON 3,629,089 bytes, HTML
+5,148,263 bytes for 23 events): the feed repeats each event's update history
+for every impacted region. The JSON now writes a value repeated inside a record
+once, and the HTML no longer embeds the JSON. The same default run then wrote
+the report: HTML 651,203, JSON 482,539 and events CSV 476,308 bytes. The events
+request now also asks the source to leave out HealthAdvisory, which cut the
+native page from 11.4 MB to 3.5 MB. See
+[the dated note](#14-december-2026-report-size-fix).
+
 This case gives operators one source-qualified review of Microsoft-published
 service incidents and planned maintenance for a fixed approved subscription.
 It complements resource availability/alert reviews: those are different sources
@@ -76,21 +86,25 @@ taken read-only on the lab agent: the creation forms show this guide's names,
 values and files typed or pasted but nothing saved, tested, sent or run, and
 the readback panels show the **actual saved lab objects** under this guide's
 names. They are not customer-specific values to copy. The annotated report
-pictures are **SIMULATED renders of the current report design** from sanitized
-sample data; they contain no customer, tenant or lab identifiers. Earlier
+pictures are **SIMULATED renders of the current report design** from the
+offline demo fixtures (`tests/offline_demo.py`, re-rendered on 14 December
+2026); they contain no customer, tenant or lab identifiers. Earlier
 portal releases called the authoring area **Builder** or **Build + setup**
 (today: **Build + configure**), and **Skills** or **Skill builder**. Use the
 named object/field and saved readback when a label differs; do not infer
 access or successful deployment from a visible button.
 
-![Simulated Service Health report overview rendered from sanitized sample data](images/report-01-overview.png)
+![Simulated Service Health report overview rendered from the offline demo fixtures](images/report-01-overview.png)
 
-**SIMULATED sample render.** The hero names the fictitious client `Contoso`;
-the tool default is `Customer`. Callout **1** keeps the dated reference, the
-requested last-update window, the retained lookback and the coverage state in
+**SIMULATED offline-demo render.** The hero names the fictitious client
+`Contoso`; the tool default is `Customer`. Callout **1** keeps the dated
+reference, the requested last-update window, the retained lookback and the
+coverage state (here **Partial coverage**, two incomplete resource reads) in
 view. Callout **2** shows the separate review counts; the temporal views overlap
 and are not additive. The hero's review status, the "Review next" steps and the
 type/state bar summarise the same evidence; none is a workload-health verdict.
+The bar's note also says that HealthAdvisory records were excluded upstream and
+are not counted.
 
 ## Source and evidence contract
 
@@ -105,7 +119,7 @@ flowchart LR
         TOOL["generate-service-health-report<br/>11 typed params (limit/offset = int)<br/>ManagedIdentityCredential(client_id=...)"]
     end
     subgraph AzureARM["3. Fixed Subscription Native GETs (2025-05-01)"]
-        EVENTS["GET .../providers/Microsoft.ResourceHealth/events<br/>No eventType OData filter · 365d queryStartTime"]
+        EVENTS["GET .../providers/Microsoft.ResourceHealth/events<br/>$filter excludes HealthAdvisory · 365d queryStartTime"]
         IMPACT["GET .../events/{id}/impactedResources<br/>Per-event potential resource associations"]
     end
     subgraph Processing["4. Local Selection & 3 Overlapping Views"]
@@ -136,9 +150,9 @@ flowchart LR
 
 | Source | Read contract and scope | Time and completeness |
 |---|---|---|
-| Native subscription events | HTTPS GET `https://management.azure.com/subscriptions/{configured-id}/providers/Microsoft.ResourceHealth/events`, API `2025-05-01`, **no OData filter**; fixed local selection of `ServiceIssue` and `PlannedMaintenance` | Explicit ISO UTC `queryStartTime` uses **lastUpdateTime**, not impact start. A retention-qualified lookback also keeps returned older Active events and future maintenance visible. |
+| Native subscription events | HTTPS GET `https://management.azure.com/subscriptions/{configured-id}/providers/Microsoft.ResourceHealth/events`, API `2025-05-01`, with the fixed `$filter=properties/eventType ne 'HealthAdvisory'` (the unfiltered feed if the source rejects it); fixed local selection of `ServiceIssue` and `PlannedMaintenance` | Explicit ISO UTC `queryStartTime` uses **lastUpdateTime**, not impact start. A retention-qualified lookback also keeps returned older Active events and future maintenance visible. |
 | Per-event impacted resources | GET the same subscription/event path plus `/impactedResources`, API `2025-05-01`; event identifiers come from validated source records | Published potential association, not workload outage. Missing, denied, partial and successful-empty receipts remain distinct. |
-| Complete JSON | Every accepted in-scope response field, page, record, native ID and original timestamp, plus derived views and source request/status receipts | No auth headers/tokens. Declared other event categories are counted and excluded without retaining advisory bodies. Unexpected sensitive/invalid/cross-subscription business records cause explicit redaction and partial coverage. |
+| Complete JSON | Every accepted in-scope response field, page, record, native ID and original timestamp, plus derived views and source request/status receipts. A value repeated inside one record (the feed repeats each update history for every impacted region) is written once; later copies are `{"$same_as": "<JSON Pointer>"}` and restore exactly | No auth headers/tokens. Declared other event categories are counted and excluded without retaining advisory bodies. Unexpected sensitive/invalid/cross-subscription business records cause explicit redaction and partial coverage. |
 
 The REST reference does not guarantee a complete monthly history. Current
 [Health history documentation](https://learn.microsoft.com/azure/service-health/health-history-overview)
@@ -154,10 +168,25 @@ reads/writes, Jira, alerts, workload telemetry and remediation are excluded.
 An event name/Tracking ID and `externalIncidentId` are **not** Microsoft support
 case references. No support integration is included.
 
-The no-filter native feed is intentional: the `eventType` OData-filter variant
-was rejected with `400 InvalidODataQueryOptions` in source preflight. That is
-not `403` or a reason to grant broader permissions. Other categories can arrive
-in the same subscription response. The ledger records received, in-scope and
+The source leaves out HealthAdvisory before sending the feed: the request
+carries `$filter=properties/eventType ne 'HealthAdvisory'`. On 14 December
+2026 the lab API accepted that exact form (also on API versions `2024-02-01`
+and `2026-07-01`) and rejected every other eventType form tried with
+`400 InvalidODataQueryOptions`: without the `properties/` prefix, other casing,
+an unquoted value, and even the documented `service eq '…'` example. Two
+filtered and unfiltered reads returned the same 24 in-scope records, same IDs
+in the same order and byte-identical JSON after the local selection, and the
+same SecurityAdvisory record, while the page shrank from 11,388,980 to
+3,522,699 bytes. HealthAdvisory records are then neither received nor counted:
+the events receipt (`upstream_filter`), `coverage.upstream_excluded_event_types`
+and the page say so, and that count stays unknown, not zero. If the source
+rejects the filter with HTTP 400, the tool reads the unfiltered feed as before,
+keeps the rejected attempt in the receipt and counts every category locally;
+a 400 is a query problem, not `403` or a reason to grant broader permissions.
+If the source answers 200 but still returns HealthAdvisory records, the receipt
+says `not_honoured_by_source`, no upstream exclusion is claimed, and the
+received ones are counted locally.
+Other categories can still arrive. The ledger records received, in-scope and
 excluded-category counts separately; exclusion by declared business scope is
 not hidden size truncation. No sensitive-event detail endpoint is called.
 
@@ -556,8 +585,11 @@ listed above. The October readback that showed `main()` and all 11 rows is
 ### Bounded native reads
 
 - HTTPS GET only, fixed ARM origin/subscription and API `2025-05-01`.
-- One native event feed with explicit ISO queryStartTime; local category
-  selection; per-event impactedResources from validated source names.
+- One native event feed with explicit ISO queryStartTime and the fixed
+  HealthAdvisory exclusion filter (the unfiltered feed only if the source
+  rejects it); local category selection; per-event impactedResources from
+  validated source names. A continuation that omits queryStartTime or `$filter`
+  gets the fixed value back, recorded in `continuation_restored_parameters`.
 - No redirects, custom requests, user-supplied URL/path/token/KQL or source
   scope overrides. No tenant/sensitive detail APIs or writes.
 - At most 25 pages per list, 500 accepted event records, 5,000 accepted
@@ -565,8 +597,11 @@ listed above. The October readback that showed `main()` and all 11 rows is
   180-second collection deadline is checked between bounded acquisition/read
   steps; it is not a claim of process preemption during a blocking I/O step.
 - One bounded retry for 429/500/502/503/504; at most 20 seconds per HTTPS read;
-  response body bound 20,000,000 bytes so an unrelated advisory-rich native
-  page can be read and excluded honestly rather than clipped.
+  response body bound 20,000,000 bytes so an advisory-rich native page can be
+  read and excluded honestly rather than clipped. On 14 December 2026 the lab
+  feed was one page of 11,388,980 bytes for 45 records without the filter, 7.9
+  MB of it HealthAdvisory bodies; with the filter it is 3,522,699 bytes for 25
+  records, and the run's peak working set fell from 124 MB to 80 MB.
 - Managed-identity transport uses 5-second connection / 10-second read timeouts
   and no SDK retries. Deadline expiry during token acquisition cannot start an
   ARM read. Native response streaming checks the deadline between buffered
@@ -579,9 +614,10 @@ listed above. The October readback that showed `main()` and all 11 rows is
   rejected. Original returned nextLink and effective page request both remain.
 - Ambiguous duplicate JSON keys, nonfinite values, invalid JSON and nesting
   beyond 50 levels fail explicitly rather than become plausible data.
-- A shared accepted-evidence byte guard stops collection if its retained pages
-  alone cannot fit the complete JSON limit. Unrelated excluded-category bodies
-  do not consume that retained-evidence budget; no eligible fields are dropped.
+- A shared accepted-evidence byte guard stops collection if its retained pages,
+  with repeated values already written once, cannot fit the complete JSON
+  limit. Unrelated excluded-category bodies do not consume that
+  retained-evidence budget; no eligible fields are dropped.
 
 No cloud infrastructure is needed by the adapter. Existing SRE/runtime/AI costs,
 requests and operational review effort still exist; read-only does not mean
@@ -825,33 +861,57 @@ child of the actual guarded runtime cwd:
 
 | File | Contract |
 |---|---|
-| HTML | Self-contained offline report: review status and counts, prioritised review steps, filters, sortable register, complete filtered exports, event/resource detail, source ledger and A4 print; no network, CDN, fonts or live polling |
-| Complete JSON | All accepted in-scope fields/records, source envelopes, original timestamps/IDs, partial pages, source status/request/attempts and uncertainty |
-| Events CSV | One row per accepted event observation, ordinary columns and complete `details_json` |
+| HTML | Self-contained offline report: review status and counts, prioritised review steps, filters, sortable register, filtered exports of every selected record, event/resource detail with the update history, source ledger and A4 print; no network, CDN, fonts or live polling. It names the JSON file that holds the complete evidence |
+| Complete JSON | All accepted in-scope fields/records, every update text, source envelopes, original timestamps/IDs, partial pages, source status/request/attempts and uncertainty; `record_encoding` explains repeated values written once and `report_html` lists what the HTML left out |
+| Events CSV | One row per accepted event observation, ordinary columns and complete `details_json` (the source record as written in the JSON) |
 | Impacted-resources CSV | One row per accepted association record, ordinary columns and complete `details_json`; absent target IDs remain explicit |
 
 JSON/HTML are UTF-8; CSV is UTF-8 with BOM and CRLF. CSV formula-leading values
 receive an apostrophe safety prefix; original values remain in `details_json`
 and complete JSON. Each CSV also retains subscription, API version and the
 event-feed lower bound so provider-relative IDs stay source-qualified.
-Full JSON download in HTML uses the **original embedded bytes**, not a
-JavaScript reserialization. The raw JSON is embedded once. Record details and
-complete filtered event/resource JSON and CSV details use validated **UTF-8
-byte references** into those original bytes; only small CSV cells and receipt
-metadata remain in the display manifest. Neither JS number conversion nor
-UTF-16 character indexing can round numeric values or split Unicode source
-text. The JSON display formatter changes whitespace only, not numeric
-lexemes. Receipt exports retain their Python-produced exact JSON strings.
-No codec or source/export-format change is required. Filtering/paging never
-limits export rows to what is visible.
+
+The native feed repeats each event's update history for every impacted region,
+and its description is the latest update again. Inside each accepted record,
+a string, array or object of 256 bytes or more that repeats an earlier value of
+the same record is written once; each later copy is
+`{"$same_as": "<RFC 6901 JSON Pointer from that record's root>"}`. Replacing
+every marker with the value it names restores the native record exactly
+(`restore_record` in the tool); nothing is truncated. `record_encoding` in the
+JSON gives the counts and the restored and written sizes. The normalized
+`events[]` no longer repeat the full description; it stays in each source record
+at `properties.description`. A record that already contains a `$same_as` or
+`$not_in_html` key is written unchanged and listed in its page's
+`verbatim_record_indices`.
+
+The HTML no longer embeds the complete JSON; it names that file instead. It
+embeds each record once, as the exact JSON text Python wrote, so neither JS
+number conversion nor reserialization can change a numeric lexeme; the JSON
+display formatter changes whitespace only. Source receipts appear without
+their record bodies, which the JSON holds once. Filtered JSON and CSV exports
+contain every selected record exactly as embedded, not only the visible page.
+
+The HTML carries every update text when the page fits **2,500,000 bytes**.
+Otherwise it carries the latest 20, 10, 5, 3, 2 or 1 updates of each event, the
+largest number that fits. Each omitted text becomes
+`{"$not_in_html": "<n> characters; the complete text is in the JSON file"}` in
+the embedded record. The page says how many earlier update texts of how many
+events are only in the JSON, each shortened event says how many of its own,
+and `report_html` in the JSON records the same counts with a JSON Pointer to
+each shortened event. With lab-like communications (about 6 updates of 2.2 KB
+per event over 12 regions, measured on a synthetic feed) the HTML keeps every
+update text up to about 90 events, carries the latest 2 at 150 events
+(2.3 MB) and the latest 1 at 200 events (2.5 MB).
 
 The tool prepares and checks every complete artifact **before writes**:
 each plain file is at most **4,800,000 bytes**; complete normal tool-result
 JSON is at most **3,500 UTF-8 bytes measured with default `json.dumps`**.
-No record/window dropping, ZIP/Blob/Storage substitute or malformed response
-is used to fit. Unique atomic writes, readback and cleanup errors are explicit.
-These are repository/runtime compatibility guards, not published Azure API
-quotas.
+With the same lab-like communications the JSON and the events CSV reach about
+4.1 MB at 200 events and still fit at 230; from about 235 events the tool stops
+with `artifact_size_exceeded` rather than drop evidence. No record/window
+dropping, ZIP/Blob/Storage substitute or malformed response is used to fit.
+Unique atomic writes, readback and cleanup errors are explicit. These are
+repository/runtime compatibility guards, not published Azure API quotas.
 Filesystem roots, linked/junction cwd ancestors and output escapes are rejected.
 
 Only an actual validated cwd matching either
@@ -877,21 +937,23 @@ proof of no impact; denied/partial reads cannot be signed off as healthy zeroes.
 
 ### Read the actual report without changing its evidence
 
-The following views come from one **SIMULATED** sample report in the current
-design, rendered from sanitized data with no customer, tenant or lab
-identifiers. Your downloaded HTML has the same layout with your own dated
-evidence. Filters, expanded details and viewport changes are report
-interactions, not new Azure reads.
+The following views come from one **SIMULATED** report in the current design,
+rendered on 14 December 2026 from the offline demo fixtures
+(`tests/offline_demo.py`, client name set to the fictitious `Contoso`) with no
+customer, tenant or lab identifiers. Your downloaded HTML has the same layout
+with your own dated evidence. Filters, expanded details and viewport changes are
+report interactions, not new Azure reads.
 
 <details>
 <summary>Requested updates: in-window updates, not new incidents</summary>
 
-![Simulated requested-updates lane showing five last-update records in the requested window](images/report-02-requested-updates.png)
+![Simulated requested-updates lane showing 30 last-update records in the requested window](images/report-02-requested-updates.png)
 
 Callout **1** selects the last-update lane for the requested UTC interval.
-**2** shows the five matching records and that filtered downloads include every
-match, not only the visible rows. An in-window update does not establish an
-in-window impact start or first publication.
+**2** shows the 30 matching records, that filtered downloads include every
+match, not only the visible rows, and the name of the complete JSON file
+delivered with the page. An in-window update does not establish an in-window
+impact start or first publication.
 
 </details>
 
@@ -901,10 +963,10 @@ in-window impact start or first publication.
 ![Simulated Active maintenance communication with source dates and explicit impact uncertainty](images/report-03-active-date-context.png)
 
 Callout **1** preserves the native **Active** state. **2** preserves the source
-dates and their interpretation: this record's published mitigation precedes
-the report reference, so an ongoing or future impact is **not established**.
-The source state is not silently changed to Resolved, and no workload outage
-is inferred.
+dates and their interpretation: this maintenance's communicated start is after
+the report reference and no mitigation time is published, so the record reads
+**future published start**, communicated rather than guaranteed. The source
+state is not silently changed, and no workload outage is inferred.
 
 </details>
 
@@ -915,22 +977,25 @@ is inferred.
 
 Callout **1** expands a returned association: resource name, resource group,
 type, an Azure portal link, the full resource ID, region, observation time and
-the original record. **2** preserves the workload, support-case, ownership and
-newness limits. The sample has three association records across the report,
-not three measured workload outages.
+the original record. A second record without `targetResourceId` is retained,
+not dropped. **2** preserves the missing-mitigation, workload, support-case,
+ownership and newness limits. The sample has three association records across
+the report, not three measured workload outages.
 
 </details>
 
 <details>
 <summary>Source ledger: received, in-scope and excluded are different counts</summary>
 
-![Simulated complete returned-page ledger with declared category exclusions and per-event resource receipts](images/report-05-source-ledger.png)
+![Simulated source ledger with declared category exclusions, upstream filter note and per-event resource receipts](images/report-05-source-ledger.png)
 
 Callout **1** keeps the completeness qualification visible. **2** shows the
-feed receipt: **30 received, 16 in scope, 14 other-category exclusions**.
-The status strip counts the receipts, and the per-event resource reads below
-retain their individual complete or successful-empty outcomes. Zero incomplete
-sources is not a complete-history or healthy-workload claim.
+feed receipt: **34 received, 33 in scope, 1 other-category exclusion**, and
+HealthAdvisory excluded upstream, not counted; the expanded receipt names the
+`$filter` and its status. The status strip counts the receipts: one denied and
+one unavailable resource read stay distinct from the complete and
+successful-empty reads below. Zero incomplete sources would still not be a
+complete-history or healthy-workload claim.
 
 </details>
 
@@ -951,9 +1016,11 @@ JSON bytes exactly. Full/filtered JSON and CSV checks preserved every selected
 record/field; browser CSV quoting can differ from the standalone CSV while
 parsed cells remain equal. The requested-updates print check included all
 four matching rows and hid interactive controls. The report made **no HTTP
-requests** during these offline interactions.
+requests** during these offline interactions. That HTML still embedded the
+complete JSON; since 14 December 2026 it names the JSON file instead and has no
+**Full source JSON** download.
 
-Some ordinary `details_json` CSV cells exceed Python's default 131,072-byte
+Ordinary `details_json` CSV cells can exceed Python's default 131,072-byte
 parser field bound. A local verifier should explicitly set
 `csv.field_size_limit(4_800_000)` before reading these complete files. This is
 a verifier setting, not evidence of artifact/source truncation and not a
@@ -1115,10 +1182,18 @@ without symlink privilege; mocked symlink/junction guards still run.
 
 The recorded authoring run completed **52 tests: 51 passed, one physical Windows
 symlink-creation check skipped for missing host privilege**. The current test
-suite has **57 tests**; on 9 December 2026 the offline run passed 51 with 6
-skipped (the 4 browser tests, the symlink check and the private replay), and
-with `CASE05_BROWSER_TESTS=1` 54 passed with 3 skipped (the symlink check and
-the two private opt-in replays). Desktop/mobile
+suite has **62 tests**; on 14 December 2026 the offline run passed 55 with 7
+skipped (the 5 browser tests, the symlink check and the private replay), and
+with `CASE05_BROWSER_TESTS=1` 59 passed with 3 skipped (the symlink check and
+the two private opt-in replays). With `CASE05_PRIVATE_SNAPSHOT` set to the
+snapshot of that day's live run, the private opt-in checks passed as well. A
+size regression renders 200 synthetic events with long update histories
+repeated over up to 71 regions: every artifact stays within its limit, the
+HTML within 2.5 MB, and each omitted update text is counted in the page and in
+the JSON. Three tests cover the upstream HealthAdvisory filter: its receipts
+and disclosures when applied, the unfiltered fallback when the source rejects
+it (HTTP 400) but not on denied or unavailable reads, and no upstream claim
+when the source still returns HealthAdvisory records. Desktop/mobile
 checks include a late-register-row selection returning focus and visible
 context to its dossier. The generated standalone build and schema/signature
 parity were checked. Synthetic fixture renders remain SIMULATED; the opt-in
@@ -1139,7 +1214,8 @@ window. The lossless reference-based renderer was then checked against the
 complete recorded default model and a valid maximum-size test logo, with
 unchanged JSON/CSV bytes and all selected records/receipt fields. These are
 offline rendering/export checks, not a new authenticated runtime execution
-or native-download receipt.
+or native-download receipt. On 14 December 2026 a live default run exceeded the
+guard again; see [the dated note](#14-december-2026-report-size-fix).
 
 For a meaningful manually inspectable **SIMULATED** report, use an existing
 private scratch directory; the helper never invokes NativeReader:
@@ -1179,7 +1255,7 @@ deployment, role assignment, a collection or a task execution.
 | Evidence | Accepted observation |
 |---|---|
 | Generic source | Render-corrected definitions-only tool from commit `aa4d4a66e169c03b2bfe747339634e276525c7ef`; deployed private branding/configuration was separately read back |
-| Canonical generic Python | LF SHA-256 `d65678b0c03f09088b2e3fc704e0d269d2d95088618219fde4f60afac3d6c7a7` at acceptance; private configuration changes have a different hash. The current file adds sidecar-token support (2026-11-06), the redesigned report (2026-11-12) and the default name `Customer` (2026-11-17): LF SHA-256 `e981febde31831aa4060a4d39a6ab14ecd6a1caac889ceb0730faa51002acda8`, 137,249 bytes |
+| Canonical generic Python | LF SHA-256 `d65678b0c03f09088b2e3fc704e0d269d2d95088618219fde4f60afac3d6c7a7` at acceptance; private configuration changes have a different hash. The current file adds sidecar-token support (2026-11-06), the redesigned report (2026-11-12), the default name `Customer` (2026-11-17), the report size fix and the upstream HealthAdvisory filter (2026-12-14): LF SHA-256 `4467d6217f20f94ee66a934f7f9dfaae676abf612e0735b4467646957dd57ce5`, 165,103 bytes |
 | Normal execution | One collection, **2026-10-14T22:14:58Z**; `report/auto`, all other defaults; no stdout from source hydration |
 | Manual monthly execution | One collection, **2026-10-14T22:21:09Z**; previous-month request, execution count **1** |
 | Requested last-update interval | Both runs: **2026-09-01T00:00:00Z <= lastUpdateTime < 2026-10-01T00:00:00Z** |
@@ -1197,10 +1273,10 @@ deployment, role assignment, a collection or a task execution.
 
 The early oversized default HTML and the diagnostic-only model were rejected
 as normal-report acceptance. Their private failure history was retained.
-The six report pictures in this guide were regenerated on 2026-11-12 as
-**SIMULATED** renders of the redesigned report from sanitized sample data;
-they are not lab evidence and do not relabel a replay, diagnostic render or
-test-logo image as live evidence.
+The six report pictures in this guide were re-rendered on 2026-12-14 as
+**SIMULATED** renders of the current report from the offline demo fixtures
+(`tests/offline_demo.py`); they are not lab evidence and do not relabel a
+replay, diagnostic render or test-logo image as live evidence.
 
 There are **six simulated report renders, seven actual October
 saved-setup/chat/task captures** (`setup-*`) and the `newui-*` portal captures
@@ -1212,6 +1288,51 @@ red numbered boxes are annotations, not original UI controls. Raw captures,
 privacy-mask rectangles, annotation rectangles, credentials, native URLs,
 private code/configuration and full source/export receipts remain outside Git.
 No synthetic or recreated setup screen is presented as actual evidence.
+
+### 14 December 2026: report size fix
+
+A read-only default run (`report/auto`) in the same lab failed with
+`artifact_size_exceeded` and wrote no files. Fresh live collections of the
+default window, before and after the fix:
+
+| Measure | Before (commit `95430f1`) | After |
+|---|---|---|
+| In-scope events | 23 (20 ServiceIssue, 3 PlannedMaintenance) | 24 (21 + 3; one more event was published in between) |
+| Complete JSON | 3,629,089 bytes | 482,539 bytes |
+| HTML | 5,148,263 bytes, over the 4,800,000 limit | 651,203 bytes |
+| Events CSV | 3,644,570 bytes | 476,308 bytes |
+| Impacted-resources CSV | 4,754 bytes | 4,754 bytes |
+| Tool result | `artifact_size_exceeded`, no files | `ok`, four files written in 38 s; peak working set 125 MB |
+
+Cause: 87% of the JSON (3,160,232 bytes) was update text. The feed repeats each
+event's update history for every impacted region: 1,529 update entries over 262
+region entries carried only 134 distinct texts (288,274 bytes), and one event
+alone repeated 11 updates over 71 regions (2.16 MB). Each description is the
+latest update again. The HTML then embedded the whole JSON in Base64 (4,838,788
+bytes) next to a display model that repeated descriptions and receipts. HTML
+markup was about 10% of the text and there were no inline styles, so
+converting communications to plain text was not needed.
+
+Re-rendered from the same recorded 23-event snapshot, this version writes JSON
+476,673, HTML 643,985 and events CSV 471,147 bytes, and every restored record
+equals the native record. The rendered page dropped from 24.1 million to 2.0
+million DOM characters. After the fix the live HTML carried every update text
+(140 updates of 24 events); headless Edge showed no console errors and no
+network requests. The default window was not shortened.
+
+Later that day the events request gained the upstream HealthAdvisory filter
+described in the source contract. The default live run then read one page of
+3,522,699 bytes instead of 11,388,980, received 25 records (HealthAdvisory
+excluded upstream and not counted, 1 SecurityAdvisory excluded locally) and
+wrote HTML 652,663, JSON 483,038 and events CSV 476,071 bytes in 30 s, with a
+peak working set of 80 MB instead of 124 MB. A private run that forced a filter
+form the API rejects got HTTP 400, read the unfiltered feed, counted 20
+HealthAdvisory and 1 SecurityAdvisory records locally and kept the same event
+and resource records, byte for byte. The final build, re-run at 12:42 UTC
+after the feed had changed slightly, read 3,528,872 bytes, recorded the filter
+as `applied` and wrote HTML 656,883, JSON 486,409 and events CSV 479,447 bytes
+in 29 s (peak working set 80 MB); headless Edge showed no console errors and no
+network requests.
 
 ## Troubleshooting and boundaries
 
@@ -1225,12 +1346,12 @@ No synthetic or recreated setup screen is presented as actual evidence.
 | Two collections / extra stdout | Appended `print(main())`, `main()` call or `if __name__ == "__main__"` guard | Restore definition-only code; loading is inert and the platform makes the one explicit call |
 | Portal 403, expired sign-in or Conditional Access prompt | Human SRE roles and approved interactive session, not merely visible **Build + configure** buttons | Customer follows normal sign-in/access policy with their administrator; do not bypass authentication/security warnings or auto-assign Admin |
 | ARM receipt 401/403 | Which source failed, UAMI identity, approved scope and read assignments | Preserve denied coverage and have the authorized access administrator investigate; do not prescribe Owner/Contributor or Graph grants |
-| HTTP 400 `InvalidODataQueryOptions` | Copied code still uses the native no-filter feed | Restore the canonical source's local category selection; this is a query problem, not a permission denial |
+| HTTP 400 `InvalidODataQueryOptions` | The events receipt's `upstream_filter`: `rejected_by_source` means the tool already fell back to the unfiltered feed; a 400 on that unfiltered read means copied code changed the query | No action for a recorded fallback (every category is then counted locally); otherwise restore the canonical source. This is a query problem, not a permission denial |
 | 404 / malformed list / timeout / unfinished continuation | Exact source receipt, source API version, retained prior pages and bounds | Disclose unavailable/partial evidence; preserve accepted pages, never replace them with empty success |
 | Only excluded categories / zero eligible events | Received/in-scope/excluded counts and completed pagination | Deliver honest empty files/receipts; successful source access does not establish resilience |
 | Active with old mitigation / Unknown dates | Original source state and date context in the dossier | Keep both observations; do not infer ongoing impact, first publication or newness |
 | Empty tool/skill allowlist or wrong responder | Saved detail, **Tools · 1**, selected `service-health-live` skill and chat picker | Correct only the owned specialist's explicit selections; empty inherits broader access, not zero tools |
-| `artifact_size_exceeded`, `collected_evidence_too_large` or `response_size_exceeded` | Exact complete-file/result guard and sanitized error | Stop and escalate a complete implementation fix to its maintainer; never shorten history, drop fields/records, split scope or substitute Storage/ZIP |
+| `artifact_size_exceeded`, `collected_evidence_too_large` or `response_size_exceeded` | Exact complete-file/result guard and sanitized error. Repeated values are already written once and the HTML already carries only the latest updates when needed, so `artifact_size_exceeded` now means the JSON or events CSV itself passes 4.8 MB (about 235 events with lab-like communications) | Stop and escalate a complete implementation fix to its maintainer; never shorten history, drop fields/records, split scope or substitute Storage/ZIP |
 | `local_files_only` / missing native aliases | Actual returned cwd/paths, not a hardcoded thread route | Show actual paths and disclose native delivery is unaccepted; customer runtime administrator checks the supported ThreadFiles root |
 | Four links missing / failed download / Task Success / No thread found | Actual final tool result, selected responder, execution thread and each file | Render existing returned links unchanged, check each download separately and retain failures; no invented URL/thread, hidden rerun or badge-only acceptance |
 
@@ -1306,9 +1427,9 @@ Select `/agent service-health-live` in **New chat** (the chip **Agent: service-h
 ### 5. Source Coverage and Excluded Advisory Categories / Cobertura de Fuentes y Categorías de Aviso Excluidas
 - **Castellano:**
   ```text
-  Muestra la cobertura de las fuentes (operation="query", view="coverage"): registros recibidos, en alcance y excluidos por categoría. HealthAdvisory, SecurityAdvisory y las demás categorías se cuentan y se excluyen a propósito; este caso no revisa su contenido.
+  Muestra la cobertura de las fuentes (operation="query", view="coverage"): registros recibidos, en alcance y excluidos por categoría. HealthAdvisory se excluye en origen y no se recibe ni se cuenta (salvo que la fuente rechace el filtro); SecurityAdvisory y las demás categorías recibidas se cuentan y se excluyen a propósito; este caso no revisa su contenido.
   ```
 - **English:**
   ```text
-  Show the source coverage (operation="query", view="coverage"): records received, in scope and excluded by category. HealthAdvisory, SecurityAdvisory and the other categories are counted and excluded on purpose; this case does not review their content.
+  Show the source coverage (operation="query", view="coverage"): records received, in scope and excluded by category. HealthAdvisory is excluded upstream, so it is neither received nor counted (unless the source rejects the filter); SecurityAdvisory and the other received categories are counted and excluded on purpose; this case does not review their content.
   ```

@@ -21,7 +21,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from support import ATTACK, BIG_INTEGER, CASE, CONFIG, FakeReader, PREFIX, REFERENCE, csv_records, empty_snapshot, event, event_by_name, large_retained_snapshot, params, reply, resource, snapshot, tool
+from support import ATTACK, BIG_INTEGER, CASE, CONFIG, FakeReader, PREFIX, REFERENCE, csv_records, empty_snapshot, event, event_by_name, large_retained_snapshot, long_history_snapshot, params, reply, report_model, resource, snapshot, tool
 
 
 class SourceContractTests(unittest.TestCase):
@@ -39,10 +39,12 @@ class SourceContractTests(unittest.TestCase):
             expected = copy.deepcopy(reader.responses[url]["payload"])
             expected["value"] = [row for row in expected["value"] if row["properties"]["eventType"] in tool.EVENT_TYPES]
             self.assertEqual(page["response"], expected)
-        self.assertEqual(source["records_received"], 7)
+        self.assertEqual(source["records_received"], 6)
         self.assertEqual(source["records_accepted"], 5)
-        self.assertEqual(source["records_excluded_by_scope"], 2)
-        self.assertEqual(source["excluded_event_types"], {"HealthAdvisory": 1, "SecurityAdvisory": 1})
+        self.assertEqual(source["records_excluded_by_scope"], 1)
+        self.assertEqual(source["excluded_event_types"], {"SecurityAdvisory": 1})
+        self.assertEqual(source["upstream_filter"]["status"], "applied")
+        self.assertEqual(document["coverage"]["upstream_excluded_event_types"], ["HealthAdvisory"])
         self.assertNotIn("EXCLUDED_ADVISORY_BODY", tool.json_text(document))
         self.assertNotIn("EXCLUDED_SECURITY_BODY", tool.json_text(document))
         self.assertEqual(source["pages"][0]["response"]["providerExtension"]["complete_extra_field"], BIG_INTEGER)
@@ -64,7 +66,7 @@ class SourceContractTests(unittest.TestCase):
             query = parse_qs(urlsplit(source["initial_request_url"]).query)
             self.assertEqual(query["queryStartTime"], [expected])
             self.assertEqual(query["api-version"], ["2025-05-01"])
-            self.assertNotIn("$filter", query)
+            self.assertEqual(query["$filter"], [tool.UPSTREAM_FILTER])
             self.assertEqual(source["included_event_types"], ["ServiceIssue", "PlannedMaintenance"])
         old = event_by_name(document, "SIM-OLD-001")
         self.assertTrue(old["temporal"]["active_now"])
@@ -119,6 +121,70 @@ class SourceContractTests(unittest.TestCase):
         self.assertNotIn("DO_NOT_EXPORT_ADVISORY_BODY", tool.json_text(document))
         self.assertTrue(document["coverage"]["event_source_successful_empty"])
 
+    def test_health_advisories_are_excluded_upstream_and_the_receipts_say_so(self):
+        reader = FakeReader()
+        document = snapshot(reader)
+        source = document["sources"][0]
+        called = [url for url, _ in reader.calls]
+        self.assertEqual(parse_qs(urlsplit(called[0]).query)["$filter"], [tool.UPSTREAM_FILTER])
+        self.assertNotIn(reader.unfiltered_url, called)
+        self.assertEqual(source["upstream_filter"]["status"], "applied")
+        self.assertEqual(source["upstream_filter"]["excluded_event_types"], ["HealthAdvisory"])
+        self.assertIn("neither received nor counted", source["upstream_filter"]["meaning"])
+        self.assertEqual(source["excluded_event_types"], {"SecurityAdvisory": 1})
+        self.assertEqual(document["coverage"]["upstream_excluded_records"], "not_received_not_counted")
+        self.assertEqual(document["source_query"]["filter"], tool.UPSTREAM_FILTER)
+        self.assertEqual(tool.summary(document)["upstream_excluded_event_types"], ["HealthAdvisory"])
+        coverage = tool.query_snapshot(document, params(operation="query", view="coverage", limit=1))["rows"][0]
+        self.assertEqual((coverage["upstream_filter"], coverage["upstream_excluded_event_types"]), ("applied", ["HealthAdvisory"]))
+        for expression in ("properties/eventType ne 'SecurityAdvisory'", "eventType ne 'HealthAdvisory'", ""):
+            with self.assertRaises(tool.EvidenceError):
+                tool.validate_request(reader.event_url.replace(urlencode({"$filter": tool.UPSTREAM_FILTER}), urlencode({"$filter": expression})), CONFIG)
+
+    def test_rejected_upstream_filter_falls_back_to_the_unfiltered_feed_and_says_so(self):
+        reader = FakeReader()
+        reader.responses[reader.event_url] = reply({"error": {"code": "InvalidODataQueryOptions", "message": ""}}, 400)
+        document = snapshot(reader)
+        source = document["sources"][0]
+        self.assertEqual([url for url, _ in reader.calls[:3]], [reader.event_url, reader.unfiltered_url, reader.unfiltered_second_page])
+        self.assertEqual(source["status"], "complete")
+        self.assertEqual(source["initial_request_url"], reader.unfiltered_url)
+        self.assertEqual(source["excluded_event_types"], {"HealthAdvisory": 1, "SecurityAdvisory": 1})
+        upstream = source["upstream_filter"]
+        self.assertEqual((upstream["status"], upstream["excluded_event_types"]), ("rejected_by_source", []))
+        self.assertEqual(upstream["rejected_attempt"]["http_status"], 400)
+        self.assertEqual(upstream["rejected_attempt"]["response"]["error"]["code"], "InvalidODataQueryOptions")
+        self.assertEqual(document["coverage"]["upstream_excluded_event_types"], [])
+        self.assertIsNone(document["source_query"]["filter"])
+        self.assertIn("rejected", document["source_query"]["category_selection"])
+        self.assertEqual(len(document["events"]), 5)
+        self.assertNotIn("EXCLUDED_ADVISORY_BODY", tool.json_text(document))
+        for status, expected in ((403, "denied"), (404, "unavailable"), (500, "unavailable")):
+            with self.subTest(status=status):
+                reader = FakeReader()
+                reader.responses[reader.event_url] = reply({"error": {"code": "SyntheticFailure"}}, status)
+                document = snapshot(reader)
+                self.assertNotIn(reader.unfiltered_url, [url for url, _ in reader.calls])
+                self.assertEqual(document["sources"][0]["status"], expected)
+                self.assertEqual(document["sources"][0]["upstream_filter"]["status"], "not_confirmed")
+                self.assertEqual(document["coverage"]["upstream_excluded_event_types"], [])
+
+    def test_upstream_filter_ignored_by_the_source_is_not_claimed(self):
+        reader = FakeReader()
+        leaked = dict(reader.responses[reader.unfiltered_url]["payload"], nextLink=reader.second_page)
+        reader.responses[reader.event_url] = reply(leaked)
+        document = snapshot(reader)
+        source = document["sources"][0]
+        self.assertNotIn(reader.unfiltered_url, [url for url, _ in reader.calls])
+        self.assertEqual(source["excluded_event_types"], {"HealthAdvisory": 1, "SecurityAdvisory": 1})
+        upstream = source["upstream_filter"]
+        self.assertEqual((upstream["status"], upstream["excluded_event_types"]), ("not_honoured_by_source", []))
+        self.assertEqual((document["coverage"]["upstream_excluded_event_types"], document["coverage"]["upstream_excluded_records"]), ([], None))
+        self.assertIsNone(document["source_query"]["filter"])
+        self.assertIn("still returned", document["source_query"]["category_selection"])
+        self.assertEqual(tool.summary(document)["upstream_excluded_event_types"], [])
+        self.assertNotIn("EXCLUDED_ADVISORY_BODY", tool.json_text(document))
+
     def test_unsafe_nextlinks_never_reach_reader(self):
         reader = FakeReader()
         original = reader.event_url
@@ -134,6 +200,7 @@ class SourceContractTests(unittest.TestCase):
             original + "&$filter=eventType%20eq%20%27SecurityAdvisory%27",
             original.replace("2025-05-01", "2022-10-01"),
             original + "&$filter=eventType%20eq%20%27ServiceIssue%27",
+            original.replace("HealthAdvisory", "SecurityAdvisory"), original.replace("+ne+", "+eq+"),
             original + "&API-VERSION=2025-05-01", original + "&$top=1",
             original.replace("queryStartTime=", "unapprovedStartTime="),
             original + "&$skipToken=", original + "&$skipToken=x&skipToken=y",
@@ -191,8 +258,11 @@ class SourceContractTests(unittest.TestCase):
         source = document["sources"][0]
         self.assertEqual(source["status"], "complete")
         self.assertTrue(source["pages"][0]["continuation_query_start_restored"])
+        self.assertEqual(source["pages"][0]["continuation_restored_parameters"], ["queryStartTime", "$filter"])
         self.assertEqual(source["pages"][0]["response"]["nextLink"], short_link)
-        self.assertEqual(parse_qs(urlsplit(source["pages"][1]["request_url"]).query)["queryStartTime"], [params()["source_query_start_utc"]])
+        restored = parse_qs(urlsplit(source["pages"][1]["request_url"]).query)
+        self.assertEqual(restored["queryStartTime"], [params()["source_query_start_utc"]])
+        self.assertEqual(restored["$filter"], [tool.UPSTREAM_FILTER])
 
     def test_explicit_partial_error_preserves_returned_records_and_extra_fields(self):
         reader = FakeReader()
@@ -229,7 +299,7 @@ class SourceContractTests(unittest.TestCase):
             source = document["sources"][0]
             self.assertEqual(source["status"], "partial")
             self.assertEqual(len(source["redactions"]), 1)
-            self.assertEqual(source["records_received"], 8)
+            self.assertEqual(source["records_received"], 7)
             self.assertEqual(source["records_accepted"], 5)
             self.assertEqual(document["coverage"]["redacted_records"], 1)
 
@@ -260,12 +330,12 @@ class SourceContractTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "collected_evidence_too_large")
         self.assertEqual(len(reader.calls), 1)
         reader = FakeReader()
-        excluded = reader.responses[reader.event_url]["payload"]["value"][-1]
-        self.assertEqual(excluded["properties"]["eventType"], "HealthAdvisory")
+        excluded = reader.responses[reader.second_page]["payload"]["value"][-1]
+        self.assertEqual(excluded["properties"]["eventType"], "SecurityAdvisory")
         excluded["properties"]["description"] = "x" * 4_800_001
         document = snapshot(reader)
         self.assertEqual(len(document["events"]), 5)
-        self.assertEqual(document["sources"][0]["records_excluded_by_scope"], 2)
+        self.assertEqual(document["sources"][0]["records_excluded_by_scope"], 1)
         self.assertNotIn("x" * 100, tool.json_text(document))
 
 
@@ -418,11 +488,11 @@ class QueryTests(unittest.TestCase):
 class ArtifactTests(unittest.TestCase):
     def test_large_retained_report_fits_without_repeating_or_removing_source_fields(self):
         document = large_retained_snapshot()
+        files = tool.prepare_artifacts(document, tool.logo_markup())
         original_json = (tool.json_text(document) + "\n").encode("utf-8")
         self.assertGreater(len(original_json), 1_500_000)
         self.assertLess(len(original_json), tool.ARTIFACT_BYTES)
         self.assertEqual(document["source_query"]["lookback_days"], 365)
-        files = tool.prepare_artifacts(document, tool.logo_markup())
         self.assertEqual(files["snapshot_path"], original_json)
         self.assertTrue(all(len(value) <= tool.ARTIFACT_BYTES for value in files.values()))
         events = csv_records(files["events_csv_path"].decode("utf-8-sig"))
@@ -430,31 +500,122 @@ class ArtifactTests(unittest.TestCase):
         for row, normalized in zip(events, document["events"]):
             self.assertEqual(json.loads(row["details_json"]), tool.complete_event(document, normalized))
         markup = files["report_path"].decode("utf-8")
-        embedded = re.search(r'<script id="complete-json-bytes" type="application/octet-stream">([^<]+)</script>', markup)
-        self.assertEqual(base64.b64decode(embedded[1]), original_json)
+        self.assertNotIn("complete-json-bytes", markup)
+        model = report_model(markup)
+        self.assertEqual(model["report_html"]["update_texts"], "complete")
+        for entry, normalized in zip(model["events"], document["events"]):
+            self.assertEqual(entry["record_json"], tool.json_text(normalized))
+            self.assertEqual(entry["source_record_json"], tool.json_text(tool.source_record(document, normalized["source_ref"])))
+        # Each record is embedded once: the long retained field appears as often in the page as in the JSON.
+        line = "no event or field may be dropped."
+        self.assertEqual(markup.count(line + "\\\\n"), files["snapshot_path"].decode("utf-8").count(line + "\\n"))
+        self.assertEqual(markup.count(line), 5 * 4_500)
 
-    def test_full_json_html_bytes_and_integer_field_parity(self):
+    def test_two_hundred_long_events_fit_and_disclose_what_the_html_leaves_out(self):
+        document, originals = long_history_snapshot()
+        self.assertEqual(len(document["events"]), 200)
+        encoding = document["record_encoding"]
+        self.assertGreater(encoding["accepted_record_bytes_restored"], 9 * tool.ARTIFACT_BYTES)
+        self.assertEqual(encoding["records_kept_verbatim"], 0)
+        native = {row["name"]: row for row in originals}
+        for row in document["events"]:
+            self.assertEqual(tool.restored_source_record(document, row["source_ref"]), native[row["tracking_id"]])
+        files = tool.prepare_artifacts(document, tool.logo_markup(), "simulated-long-snapshot.json")
+        sizes = {key: len(value) for key, value in files.items()}
+        self.assertLessEqual(sizes["report_path"], tool.HTML_TARGET_BYTES, sizes)
+        self.assertTrue(all(size <= tool.ARTIFACT_BYTES for size in sizes.values()), sizes)
+        written = json.loads(files["snapshot_path"])
+        disclosure = written["report_html"]
+        self.assertEqual(disclosure, document["report_html"])
+        self.assertEqual(disclosure["update_texts"], "latest_per_event")
+        self.assertEqual(disclosure["updates"], 1_200)
+        self.assertGreater(disclosure["update_texts_only_in_json"], 0)
+        self.assertEqual(disclosure["updates"], disclosure["update_texts_in_html"] + disclosure["update_texts_only_in_json"])
+        self.assertEqual(len(disclosure["events"]), disclosure["events_with_update_texts_only_in_json"])
+        self.assertEqual(sum(row["update_texts_only_in_json"] for row in disclosure["events"]), disclosure["update_texts_only_in_json"])
+        for row in disclosure["events"]:
+            record = written
+            for token in row["json_pointer"].split("/")[1:]:
+                record = record[int(token)] if isinstance(record, list) else record[token]
+            self.assertEqual(record["name"], row["tracking_id"])
+            self.assertEqual(tool.restore_record(record), native[row["tracking_id"]])
+        model = report_model(files["report_path"].decode("utf-8"))
+        self.assertEqual(model["report_html"], {key: value for key, value in disclosure.items() if key != "events"} | {"json_file": "simulated-long-snapshot.json"})
+        omitted = 0
+        for row, entry in zip(document["events"], model["events"]):
+            shown = tool.restore_record(json.loads(entry["source_record_json"]))
+            history = tool.update_history(native[row["tracking_id"]])
+            self.assertEqual(entry["history"], [list(position) for position, _ in history])
+            for index, ((region_impact, region, update), (_, text)) in enumerate(history):
+                value = shown["properties"]["impact"][region_impact]["impactedRegions"][region]["updates"][update]["summary"]
+                if index < entry["history_in_html"]:
+                    self.assertEqual(value, text)
+                else:
+                    self.assertEqual(list(value), [tool.NOT_IN_HTML])
+                    self.assertIn(format(len(text), ","), value[tool.NOT_IN_HTML])
+                    omitted += 1
+            self.assertEqual(shown["properties"]["description"], native[row["tracking_id"]]["properties"]["description"])
+        self.assertEqual(omitted, disclosure["update_texts_only_in_json"])
+
+    def test_repeated_values_are_written_once_and_restore_exactly(self):
+        history = [{"summary": "<p>SIMULATED update " + str(number) + "</p>" + "x" * 400, "updateDateTime": "2026-09-0" + str(number) + "T00:00:00Z", "eventTags": []} for number in (3, 2, 1)]
+        raw = event("SIM-REPEATED", description=history[0]["summary"], impact=[{"impactedService": "Virtual Machines", "impactedRegions": [
+            {"impactedRegion": region, "status": "Resolved", "updates": copy.deepcopy(history)} for region in ("West Europe", "North Europe", "East US")
+        ]}])
+        raw["properties"]["a/b~c"] = "y" * 300
+        raw["properties"]["copy"] = "y" * 300
+        compacted, markers = tool.compact_record(raw)
+        self.assertEqual(markers, 4)
+        regions = compacted["properties"]["impact"][0]["impactedRegions"]
+        self.assertEqual(regions[0]["updates"][0]["summary"], {"$same_as": "/properties/description"})
+        self.assertEqual(regions[0]["updates"][1]["summary"], history[1]["summary"])
+        self.assertEqual(regions[2]["updates"], {"$same_as": "/properties/impact/0/impactedRegions/0/updates"})
+        self.assertEqual(compacted["properties"]["copy"], {"$same_as": "/properties/a~1b~0c"})
+        self.assertEqual(tool.restore_record(compacted), raw)
+        self.assertEqual(tool.json_text(tool.restore_record(compacted)), tool.json_text(raw))
+        self.assertLess(len(tool.json_text(compacted)), len(tool.json_text(raw)) / 2)
+        clash = event("SIM-CLASH", unknownFutureField={"$same_as": "/properties/title"}, description="z" * 300, summary="z" * 300)
+        self.assertEqual(tool.compact_record(clash), (clash, None))
+        reader = FakeReader()
+        reader.responses[reader.event_url]["payload"]["value"] += [raw, clash]
+        for name in ("SIM-REPEATED", "SIM-CLASH"):
+            reader.responses[tool.resources_url(CONFIG, name)] = reply({"value": []})
+        document = snapshot(reader)
+        page = document["sources"][0]["pages"][0]
+        self.assertEqual(page["verbatim_record_indices"], [len(page["response"]["value"]) - 1])
+        self.assertEqual(page["response"]["value"][-1], clash)
+        self.assertEqual(document["record_encoding"]["records_kept_verbatim"], 1)
+        self.assertEqual(document["record_encoding"]["same_as_markers"], 4)
+        self.assertEqual(document["sources"][0]["same_as_markers"], 4)
+        for name, native in (("SIM-REPEATED", raw), ("SIM-CLASH", clash)):
+            self.assertEqual(tool.restored_source_record(document, event_by_name(document, name)["source_ref"]), native)
+        self.assertNotIn("description", event_by_name(document, "SIM-REPEATED"))
+        for broken in ({"a": {"$same_as": "/missing"}}, {"a": {"$same_as": "/a"}}, {"a": {"$same_as": "a"}}):
+            with self.assertRaises(tool.EvidenceError) as raised:
+                tool.restore_record(broken)
+            self.assertEqual(raised.exception.code, "invalid_repeated_value_reference")
+
+    def test_html_embeds_each_exact_record_once_with_integer_field_parity(self):
         document = snapshot()
         files = tool.prepare_artifacts(document, tool.logo_markup())
         self.assertEqual(json.loads(files["snapshot_path"]), document)
         markup = files["report_path"].decode("utf-8")
-        match = re.search(r'<script id="complete-json-bytes" type="application/octet-stream">([^<]+)</script>', markup)
-        self.assertIsNotNone(match)
-        self.assertEqual(base64.b64decode(match[1]), files["snapshot_path"])
-        model_match = re.search(r'<script id="report-model" type="application/json">(.*?)</script>', markup, re.S)
-        model = json.loads(model_match[1])
+        self.assertNotIn("complete-json-bytes", markup)
+        model = report_model(markup)
         row = model["events"][0]
-        normalized = files["snapshot_path"][slice(*row["record_range"])]
-        raw = files["snapshot_path"][slice(*row["source_record_range"])]
-        complete = normalized[:-1] + b',"source_record":' + raw + b"}"
-        self.assertEqual(complete, tool.json_text(tool.complete_event(document, document["events"][0])).encode("utf-8"))
+        complete = row["record_json"][:-1] + ',"source_record":' + row["source_record_json"] + "}"
+        self.assertEqual(complete, tool.json_text(tool.complete_event(document, document["events"][0])))
         exported = json.loads(complete)
         self.assertEqual(exported["source_record"]["properties"]["unknownFutureField"]["large_integer"], BIG_INTEGER)
-        self.assertEqual(len(row["csv_cells"]), len(tool.EVENT_CSV_FIELDS) - 1)
+        self.assertEqual(len(model["csv_context"]) + len(row["csv_cells"]), len(tool.EVENT_CSV_FIELDS) - 1)
         self.assertNotIn("complete_json", row)
         self.assertNotIn("original_record_json", row)
-        self.assertNotIn("detail_json", model["sources"][0])
-        self.assertEqual(json.loads(files["snapshot_path"][slice(*model["sources"][0]["detail_range"])]), document["sources"][0])
+        self.assertEqual(set(model["sources"][0]), {"receipt_json"})
+        receipt = json.loads(model["sources"][0]["receipt_json"])
+        self.assertEqual(receipt, tool.source_receipt(document["sources"][0]))
+        self.assertTrue(all("value" not in page["response_metadata"] for page in receipt["pages"]))
+        self.assertEqual(model["report_html"]["update_texts"], "complete")
+        self.assertEqual(model["report_html"]["json_file"], tool.SNAPSHOT_FILE_FALLBACK)
         self.assertNotIn(ATTACK, markup)
         self.assertIn("\\u003c/script", markup)
         self.assertNotIn("new Blob", markup)
@@ -465,7 +626,7 @@ class ArtifactTests(unittest.TestCase):
         for data in files.values():
             self.assertLessEqual(len(data), 4_800_000)
 
-    def test_utf8_byte_references_preserve_astral_text_float_lexemes_and_unknown_fields(self):
+    def test_exact_record_texts_preserve_astral_text_float_lexemes_and_unknown_fields(self):
         document = snapshot()
         document["events"][0]["title"] = "SIMULATED \U0001f30d \u00e9 quote \" slash \\"
         raw = tool.source_record(document, document["events"][0]["source_ref"])
@@ -474,46 +635,29 @@ class ArtifactTests(unittest.TestCase):
             "text": "\U0001f30d \u00e9 \\u1234 \" } [ ] { \n", "nested": [None, False, [], {}, {"__proto__": BIG_INTEGER}],
         }
         files = tool.prepare_artifacts(document, tool.logo_markup())
-        markup = files["report_path"].decode("utf-8")
-        model = json.loads(re.search(r'<script id="report-model" type="application/json">(.*?)</script>', markup, re.S)[1])
-        record = model["events"][0]
-        normalized = files["snapshot_path"][slice(*record["record_range"])]
-        source = files["snapshot_path"][slice(*record["source_record_range"])]
-        self.assertEqual(json.loads(normalized), document["events"][0])
-        self.assertEqual(json.loads(source), raw)
-        complete = normalized[:-1] + b',"source_record":' + source + b"}"
-        self.assertEqual(complete, tool.json_text(tool.complete_event(document, document["events"][0])).encode("utf-8"))
-        self.assertIn(b"1e-150", complete)
-        self.assertIn(b'"integral_float":1.0', complete)
-
-    def test_byte_reference_mapping_rejects_missing_paths_or_changed_export_bytes(self):
-        document = empty_snapshot()
-        payload = (tool.json_text(document) + "\n").encode("utf-8")
-        with self.assertRaises(tool.EvidenceError) as raised:
-            tool.json_byte_ranges(document, payload, {("does_not_exist",)})
-        self.assertEqual(raised.exception.code, "json_reference_mismatch")
-        with self.assertRaises(tool.EvidenceError) as raised:
-            tool.json_byte_ranges(document, payload + b" ", {("sources", 0)})
-        self.assertEqual(raised.exception.code, "json_reference_mismatch")
-        span = tool.json_byte_ranges(document, payload, {("sources", 0)})[("sources", 0)]
-        self.assertEqual(json.loads(payload[slice(*span)]), document["sources"][0])
+        record = report_model(files["report_path"].decode("utf-8"))["events"][0]
+        self.assertEqual(json.loads(record["record_json"]), document["events"][0])
+        self.assertEqual(json.loads(record["source_record_json"]), raw)
+        complete = record["record_json"][:-1] + ',"source_record":' + record["source_record_json"] + "}"
+        self.assertEqual(complete, tool.json_text(tool.complete_event(document, document["events"][0])))
+        self.assertIn("1e-150", complete)
+        self.assertIn('"integral_float":1.0', complete)
 
     @unittest.skipUnless(os.environ.get("CASE05_PRIVATE_SNAPSHOT"), "Private full-model replay is explicit opt-in.")
-    def test_actual_default_model_fits_with_maximum_logo_without_changing_json_or_csv_bytes(self):
+    def test_actual_default_model_fits_with_maximum_logo_without_changing_source_evidence_or_csv_bytes(self):
         from private_replay import worst_case_test_logo
-        original = Path(os.environ["CASE05_PRIVATE_SNAPSHOT"]).read_bytes()
-        document = tool.decode_json(original)
+        original = tool.decode_json(Path(os.environ["CASE05_PRIVATE_SNAPSHOT"]).read_bytes())
+        document = copy.deepcopy(original)
         self.assertEqual(document["source_query"]["lookback_days"], 365)
         with patch.object(tool, "COMPANY_LOGO_DATA_URI", worst_case_test_logo()):
             files = tool.prepare_artifacts(document, tool.logo_markup())
-        self.assertEqual(files["snapshot_path"], original)
+        self.assertEqual(files["snapshot_path"], (tool.json_text(document) + "\n").encode("utf-8"))
+        self.assertEqual({key: value for key, value in document.items() if key != "report_html"}, {key: value for key, value in original.items() if key != "report_html"})
         event_rows, resource_rows = tool.csv_rows(document)
         self.assertEqual(files["events_csv_path"], tool.csv_document(event_rows, tool.EVENT_CSV_FIELDS).encode("utf-8-sig"))
         self.assertEqual(files["resources_csv_path"], tool.csv_document(resource_rows, tool.RESOURCE_CSV_FIELDS).encode("utf-8-sig"))
         self.assertTrue(all(len(value) <= 4_800_000 for value in files.values()))
-        markup = files["report_path"].decode("utf-8")
-        encoded = re.search(r'<script id="complete-json-bytes" type="application/octet-stream">([^<]+)</script>', markup)[1]
-        self.assertEqual(base64.b64decode(encoded), original)
+        self.assertNotIn("complete-json-bytes", files["report_path"].decode("utf-8"))
 
     def test_ordinary_csv_retains_every_selected_record_and_raw_field(self):
         document = snapshot()

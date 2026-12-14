@@ -47,8 +47,18 @@ MAX_HTTP_ATTEMPTS = 250
 MAX_COLLECTION_SECONDS = 180
 MAX_JSON_DEPTH = 50
 EVENT_TYPES = ("ServiceIssue", "PlannedMaintenance")
+# The source applies this filter itself; the API rejects every other eventType filter form tried (400 InvalidODataQueryOptions).
+UPSTREAM_EXCLUDED_EVENT_TYPES = ("HealthAdvisory",)
+UPSTREAM_FILTER = "properties/eventType ne 'HealthAdvisory'"
 TEMPORAL_SCOPES = ("all", "requested_updates", "active_now", "future_maintenance")
 COMPLETE_SOURCE_STATUSES = ("complete", "successful_empty", "successful_empty_in_scope")
+SCHEMA_VERSION = "service-health-events-v2"
+HTML_TARGET_BYTES = 2_500_000
+HTML_UPDATE_LIMITS = (20, 10, 5, 3, 2, 1)
+REPEATED_VALUE_MIN_BYTES = 256
+SAME_AS = "$same_as"
+NOT_IN_HTML = "$not_in_html"
+SNAPSHOT_FILE_FALLBACK = "the -snapshot.json file delivered with this report"
 
 # BEGIN BUILD-TIME ASSETS
 HTML_TEMPLATE = (
@@ -205,505 +215,599 @@ HTML_TEMPLATE = (
     'd{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px;margin-top:16px}\n.detail '
     'dd{overflow-wrap:break-word}\n.event-labels{display:flex;flex-wrap:wrap;gap:6px}\n.source-copy{max-hei'
     'ght:240px;overflow:auto;white-space:pre-wrap;font-size:14px}\n.detail-note{margin-top:12px;padding:10'
-    'px 14px;border-radius:10px;background:#eef4fb;color:#1c4f86;font-size:13px}\n.uncertainties{margin:8p'
-    'x 0 0;padding-left:20px;color:var(--info);font-size:13.5px}\n.uncertainties li{margin:4px 0}\ndetails{'
-    'margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}\nsummary{font-size:13.5px;font-wei'
-    'ght:600;cursor:pointer;overflow-wrap:break-word}\npre{max-height:420px;overflow:auto;margin:10px 0 0;'
-    'padding:12px 14px;border-radius:10px;background:var(--soft);color:#30363b;font:12px/1.6 var(--mono);'
-    'white-space:pre-wrap;overflow-wrap:break-word}\n.resource-records details{margin-top:10px}\n.res-meta{'
-    'display:block;margin-left:16px;color:var(--muted);font-size:12.5px;font-weight:400}\n.ext{display:inl'
-    'ine-flex;align-items:center;gap:5px;margin-top:10px;font-size:13.5px;font-weight:600}\n.ledger{margin'
-    '-top:44px}\n.ledger-stats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}\n.ledger-list{paddin'
-    'g:0;overflow:hidden}\n.source-entry{margin:0;padding:12px 20px;border-top:1px solid var(--line)}\n.sou'
-    'rce-entry:first-child{border-top:0}\n.source-entry.bad{background:#fffbf0}\n.source-entry summary{disp'
-    'lay:list-item;font-size:14px}\n.source-entry summary .pill{margin-left:8px}\n.src-id{font:600 13px var'
-    '(--mono);overflow-wrap:break-word}\n.source-stats{display:block;margin-top:3px;color:var(--muted);fon'
-    't-size:13px;font-weight:400}\n.source-entry p{margin-top:8px;font-size:13px}\n.ledger-context{max-widt'
-    'h:none;padding:14px 20px;border-top:1px solid var(--line);background:var(--soft);color:var(--muted);'
-    'font-size:13px}\n.method{margin-top:24px}\n.method ul{margin:10px 0 0;padding-left:20px;font-size:14px'
-    '}\n.method li{max-width:85ch;margin:6px 0}\n.foot{display:flex;flex-wrap:wrap;justify-content:space-be'
-    'tween;gap:6px 16px;max-width:1400px;margin:0 auto;padding:4px clamp(16px,4vw,40px) 36px;color:var(--'
-    'muted);font-size:13px}\n@media (min-width:1101px){.detail{position:sticky;top:76px;max-height:calc(10'
-    '0vh - 92px);overflow:auto;overscroll-behavior:contain}}\n@media (max-width:1180px){.kpis{grid-templat'
-    'e-columns:repeat(3,minmax(0,1fr))}}\n@media (max-width:1100px){.workbench{grid-template-columns:minma'
-    'x(0,1fr)}.filters{grid-template-columns:minmax(200px,1.5fr) 1fr 1fr}.filters label:last-of-type{grid'
-    '-column:1/3}}\n@media (max-width:1040px){.hero-in,.overview{grid-template-columns:minmax(0,1fr)}.sect'
-    'ions{display:none}}\n@media (max-width:640px){.chip{display:none}.bar{gap:12px}.hero{padding-bottom:8'
-    '4px}.lead{font-size:16px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}\n.kpi{padding:'
-    '14px}.kpi .v{font-size:30px}.card{padding:16px}.named,.detail-grid{grid-template-columns:1fr}.lanes,'
-    '.dl{display:grid;grid-template-columns:1fr 1fr}\n.lane{justify-content:space-between;border-radius:12'
-    'px;font-size:13.5px}.dl a.download{justify-content:center;min-height:44px;padding:4px 10px;white-spa'
-    'ce:normal;text-align:center}.filters{grid-template-columns:1fr 1fr}\n.filters label:first-child{grid-'
-    'column:1/-1}.filters label:last-of-type{grid-column:auto}.events-table{min-width:560px}.source-entry'
-    '{padding:12px 16px}}\n@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}\n@page{size:A'
-    '4;margin:14mm 12mm 16mm;@bottom-left{content:var(--print-foot,"Service Health review · Azure SRE Age'
-    'nt");font:8pt "Segoe UI",system-ui,sans-serif;color:#555b61}\n@bottom-right{content:"Page " counter(p'
-    'age) " of " counter(pages);font:8pt "Segoe UI",system-ui,sans-serif;color:#555b61}}\n@media print{*{-'
-    'webkit-print-color-adjust:exact;print-color-adjust:exact}\nhtml{scroll-padding-top:0}body{background:'
-    '#fff;font-size:12px}\n.bar{position:static;min-height:0;padding:0 0 8px;border:0}.sections,.btn,.tool'
-    'bar,.filters,.pager,.skip,.go,.sort::after,.foot{display:none!important}.chip{display:inline-block}\n'
-    '.hero{padding:18px 22px 64px;border-radius:12px;overflow:hidden}.hero-in{grid-template-columns:minma'
-    'x(0,1fr) 200px;gap:12px 24px}.kicker{font-size:11px;margin-bottom:6px}\n.hero h1{font-size:26px;margi'
-    'n-bottom:8px}.lead{font-size:12.5px}.sum,.signal .d,.dist-head,.legend{font-size:11px}.meta{margin-t'
-    'op:12px;gap:6px}.meta span{padding:2px 8px;font-size:11px}\n.signal{padding:12px 14px}.signal .k{font'
-    '-size:11px}.signal .v{font-size:17px}.wrap{padding:0}\n.kpis{grid-template-columns:repeat(6,minmax(0,'
-    '1fr));gap:8px;margin-top:-48px}.kpi{padding:10px}.kpi .v{font-size:22px}.kpi .l,.kpi .s{font-size:11'
-    'px}\n.card,.kpi{box-shadow:none}.card{padding:14px 16px}.card>h2{font-size:15px}.sub,.sim,.lane-note,'
-    '.limits,.window-label,dt{font-size:11px}.sim{padding:6px 12px}\n.steps{gap:8px}.steps b{font-size:12p'
-    'x}.steps p,.more{font-size:11px}.named{grid-template-columns:1fr}.brow,.coverage-line,.counts{font-s'
-    'ize:11px}\n.kpi,.steps li,.stack>.card,.method,.source-entry,tr{break-inside:avoid}.sh,.card>h2,.sub{'
-    'break-after:avoid}.sh h2{font-size:17px}.sh p{font-size:11px}\n.review{margin-top:24px}.lane{min-heig'
-    'ht:0;padding:2px 4px 2px 10px;font-size:11px}.workbench{grid-template-columns:1fr}\n.detail{position:'
-    'static;max-height:none;overflow:visible}.detail h3{font-size:15px}.detail h4{font-size:12.5px;margin'
-    '-top:14px}.table-scroll{overflow:visible;background:none}.events-table{min-width:0}\ntable{font-size:'
-    '11px}th{font-size:11px}.sort,td{padding:6px 8px}.pill,.ts .t,td small{font-size:11px}thead{display:t'
-    'able-header-group}\n.source-copy,pre{max-height:none;overflow:visible}pre,.mono{font-size:11px}.ledge'
-    'r{break-before:page;margin-top:0}.source-entry{padding:6px 12px}.source-entry summary,.method ul{fon'
-    't-size:11.5px}.source-stats,.ledger-context{font-size:11px}}\n</style>\n</head>\n<body>\n<a class="skip"'
-    ' href="#review">Skip to event review</a>\n<header class="bar">\n  <a class="brand" href="#top"><span c'
-    'lass="brand-logo">__COMPANY_LOGO__</span><span class="wordmark">Azure SRE Agent</span></a>\n  <nav cl'
-    'ass="sections" aria-label="Report sections"><a href="#summary">Summary</a><a href="#review">Communic'
-    'ations</a><a href="#source-ledger">Sources</a><a href="#method">Method</a></nav>\n  <div class="acts"'
-    '><span class="chip"><span class="chip-brand">Azure SRE Agent · </span>Read-only</span><button class='
-    '"btn" type="button" id="print-report" title="Print or save as PDF with every row that matches the cu'
-    'rrent filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-li'
-    'necap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-'
-    '5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>Print / PDF</button></div>\n'
-    '</header>\n<main>\n<section class="hero" id="top" aria-labelledby="report-title">\n  <div class="hero-i'
-    'n">\n    <div>\n      <p class="kicker">Azure Service Health · <span>__CLIENT_NAME__</span></p>\n      '
-    '<h1 id="report-title">Service Health review</h1>\n      <p class="lead">Published incidents and plann'
-    'ed maintenance. Evidence for review, not a workload-health verdict.</p>\n      <p class="sum" id="her'
-    'o-sum"></p>\n      <div class="meta" id="hero-meta"><span class="prov" id="provenance">Opening snapsh'
-    'ot</span><span id="reference-line">Reading the recorded UTC context</span></div>\n    </div>\n    <asi'
-    'de class="signal" id="signal" aria-label="Review status"><p class="k">Review status</p><p class="v" '
-    'id="verdict">Reading snapshot</p><p class="d" id="verdict-line"></p></aside>\n    <div class="dist" i'
-    'd="dist"></div>\n  </div>\n</section>\n<div class="wrap">\n  <div class="kpis" id="summary"></div>\n  <p '
-    'class="sim" id="sim-banner" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke'
-    '-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.0'
-    '1M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg><span id="sim'
-    '-text"></span></p>\n  <div id="render-error" class="error" role="alert" hidden></div>\n  <noscript><di'
-    'v class="error">JavaScript is required for offline filters and exports. Use the separately delivered'
-    ' complete JSON and CSV files; this is not an empty-success report.</div></noscript>\n  <div class="ov'
-    'erview">\n    <section class="card" id="next" aria-labelledby="next-heading">\n      <h2 id="next-head'
-    'ing">Review next</h2>\n      <p class="sub">Prioritised from this snapshot\'s counts. Each step opens '
-    'the matching records.</p>\n      <ol class="steps" id="next-steps"></ol>\n    </section>\n    <div clas'
-    's="stack">\n      <section class="card" aria-labelledby="named-heading">\n        <h2 id="named-headin'
-    'g">Named in communications</h2>\n        <p class="sub">Services and regions in the published impact '
-    'of in-scope records; not measured impact.</p>\n        <div class="named"><div><h3>Services</h3><div '
-    'class="bars" id="bars-services"></div></div><div><h3>Regions</h3><div class="bars" id="bars-regions"'
-    '></div></div></div>\n      </section>\n      <section class="card window" id="window" aria-labelledby='
-    '"window-heading">\n        <h2 id="window-heading">The window matters</h2>\n        <p class="sub">Thr'
-    'ee different times shape what this review contains.</p>\n        <div class="context-grid">\n         '
-    ' <dl><dt>Requested update window · UTC, end exclusive</dt><dd id="requested-window"></dd><dd class="'
-    'window-label">Selection uses lastUpdateTime, not impact start or first publication.</dd></dl>\n      '
-    '    <dl><dt>Observed source reads · UTC</dt><dd id="observed-window"></dd><dd class="window-label">N'
-    'ative status is observed at collection, not a historical as-of state.</dd></dl>\n          <dl><dt>Re'
-    'tained-source queryStartTime · UTC</dt><dd id="query-start"></dd><dd class="window-label">Older Acti'
-    've events are not removed because their impact began before the requested month.</dd></dl>\n        <'
-    '/div>\n        <div class="coverage-line"><span id="coverage-tag" class="pill unknown"></span><span i'
-    'd="coverage-summary"></span></div>\n        <p class="limits">New/changed since last run is not estab'
-    'lished. A Tracking ID is not a support-case number.</p>\n      </section>\n    </div>\n  </div>\n  <sect'
-    'ion class="review" id="review" aria-labelledby="review-heading">\n    <div class="sh"><div><h2 id="re'
-    'view-heading">Communications to review</h2><p>Choose a lane, filter, then select a communication to '
-    'read its source record and resource evidence.</p></div><span id="record-counts" class="counts"></spa'
-    'n></div>\n    <div class="card">\n      <div class="lanes" role="group" aria-label="Temporal scope">\n '
-    '       <button class="lane" type="button" data-scope="all" aria-pressed="true">All returned<span id='
-    '"count-all"></span></button>\n        <button class="lane" type="button" data-scope="requested_update'
-    's" aria-pressed="false">Requested updates<span id="count-requested"></span></button>\n        <button'
-    ' class="lane" type="button" data-scope="active_now" aria-pressed="false">Active observed<span id="co'
-    'unt-active"></span></button>\n        <button class="lane" type="button" data-scope="future_maintenan'
-    'ce" aria-pressed="false">Future maintenance<span id="count-future"></span></button>\n      </div>\n   '
-    '   <p class="lane-note" id="lane-note">All accepted event records in the retained response, includin'
-    'g records outside the requested update window. Temporal lanes can overlap.</p>\n      <div class="fil'
-    'ters" role="search" aria-label="Filter recorded event evidence">\n        <label>Search communication'
-    's<input id="search" type="search" maxlength="160" placeholder="Tracking ID, service, region or text"'
-    '></label>\n        <label>Event type<select id="event-type"><option value="all">Both event types</opt'
-    'ion><option value="ServiceIssue">Service incidents</option><option value="PlannedMaintenance">Planne'
-    'd maintenance</option></select></label>\n        <label>Native current state<select id="state"><optio'
-    'n value="all">All states</option><option>Active</option><option>Resolved</option><option>Unknown</op'
-    'tion></select></label>\n        <label>Published region<select id="region"><option value="all">All re'
-    'gions</option><option value="__unknown__">Unknown region</option></select></label>\n        <button c'
-    'lass="ghost" type="button" id="reset">Reset filters</button>\n      </div>\n      <div class="toolbar"'
-    '>\n        <div><p id="results" aria-live="polite"></p><p class="hint">Filtered downloads include eve'
-    'ry match and its resource rows, not only the visible page.</p></div>\n        <div class="dl" role="g'
-    'roup" aria-label="Downloads">\n          <a class="download" id="filtered-json" download="service-hea'
-    'lth-filtered.json">Filtered JSON</a>\n          <a class="download" id="events-csv" download="service'
-    '-health-events-filtered.csv">Filtered events CSV</a>\n          <a class="download" id="resources-csv'
-    '" download="service-health-resources-filtered.csv">Filtered resources CSV</a>\n          <a class="do'
-    'wnload" id="full-json" download="service-health-complete.json">Full source JSON</a>\n        </div>\n '
-    '     </div>\n    </div>\n    <div class="workbench">\n      <div class="card register">\n        <div cl'
-    'ass="table-scroll" tabindex="0" role="region" aria-label="Event register, scroll horizontally if nee'
-    'ded">\n          <table class="events-table"><caption class="sr-only">Recorded event communications</'
-    'caption>\n            <thead><tr><th scope="col"><button class="sort" type="button" data-sort="title"'
-    '>Communication</button></th><th scope="col"><button class="sort" type="button" data-sort="state">Sta'
-    'te</button></th><th scope="col"><button class="sort" type="button" data-sort="start">Impact start</b'
-    'utton></th><th scope="col" aria-sort="descending"><button class="sort" type="button" data-sort="upda'
-    'ted">Last update</button></th><th scope="col" class="n"><button class="sort" type="button" data-sort'
-    '="resources">Resources</button></th></tr></thead>\n            <tbody id="event-rows"></tbody>\n      '
-    '    </table>\n        </div>\n        <div class="pager"><span id="visible-count"></span><button class'
-    '="ghost" type="button" id="show-more">Show 25 more</button></div>\n      </div>\n      <section class='
-    '"card detail" id="event-detail" tabindex="-1" aria-label="Selected communication and resource eviden'
-    'ce">\n        <p class="muted">Select a communication to inspect its source record and potential reso'
-    'urce associations.</p>\n      </section>\n    </div>\n  </section>\n  <section class="ledger" id="source'
-    '-ledger" aria-labelledby="ledger-heading">\n    <div class="sh"><div><h2 id="ledger-heading">Source &'
-    'amp; coverage ledger</h2><p>Every list and attempted page has its own receipt. A first page or HTTP '
-    '200 alone is not completeness. Empty, denied and partial are different outcomes.</p></div></div>\n   '
-    ' <div class="ledger-stats" id="ledger-stats"></div>\n    <div class="card ledger-list"><div id="sourc'
-    'e-entries"></div><p class="ledger-context" id="retention-note"></p></div>\n  </section>\n  <section cl'
-    'ass="card method" id="method" aria-labelledby="method-heading">\n    <h2 id="method-heading">Method a'
-    'nd limits</h2>\n    <ul>\n      <li>Read-only snapshot. Published potential impact is not a measured w'
-    'orkload outage.</li>\n      <li>Support cases, owners, root-cause verification and prior-run baseline'
-    's are not collected. Historical completeness is not proven.</li>\n      <li>Full JSON retains complet'
-    'e accepted response fields and pagination evidence; filtered exports contain every selected event/re'
-    'source record, not only the visible page.</li>\n    </ul>\n  </section>\n</div>\n</main>\n<footer class="'
-    'foot"><span>Report generated by Azure SRE Agent · Read-only</span><span id="foot-ref"></span></foote'
-    'r>\n<template id="icon-ext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'
-    '2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9m7 1v'
-    '5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></template>\n<template id="icon-dl"><svg vi'
-    'ewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-l'
-    'inejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg></template>\n<s'
-    'cript id="complete-json-bytes" type="application/octet-stream">__FULL_JSON_BASE64__</script>\n<script'
-    ' id="report-model" type="application/json">__UI_MODEL_JSON__</script>\n<script>\n(() => {\n  "use stric'
-    't";\n  const errorBox = document.getElementById("render-error");\n  try {\n    const data = JSON.parse('
-    'document.getElementById("report-model").textContent);\n    const fullJSONBase64 = document.getElement'
-    'ById("complete-json-bytes").textContent.trim();\n    if (!Number.isSafeInteger(data.source_json_bytes'
-    ') || data.source_json_bytes < 1 || data.source_json_bytes > 4800000 ||\n        fullJSONBase64.length'
-    ' !== 4 * Math.ceil(data.source_json_bytes / 3)) throw new Error("Invalid complete JSON byte bound.")'
-    ';\n    const binaryJSON = atob(fullJSONBase64);\n    const sourceJSONBytes = Uint8Array.from(binaryJSO'
-    'N, character => character.charCodeAt(0));\n    if (sourceJSONBytes.length !== data.source_json_bytes)'
-    ' throw new Error("Complete JSON byte length differs from its references.");\n    const decoder = new '
-    'TextDecoder("utf-8", {fatal: true});\n    const rangeText = range => {\n      if (!Array.isArray(range'
-    ') || range.length !== 2 || !range.every(Number.isSafeInteger) ||\n          range[0] < 0 || range[1] '
-    '<= range[0] || range[1] > sourceJSONBytes.length) throw new Error("Invalid source JSON byte referenc'
-    'e.");\n      return decoder.decode(sourceJSONBytes.subarray(range[0], range[1]));\n    };\n    const co'
-    'mpleteJSON = record => {\n      const normalized = rangeText(record.record_range);\n      const origin'
-    'al = rangeText(record.source_record_range);\n      if (normalized[0] !== "{" || !normalized.endsWith('
-    '"}") || original[0] !== "{" || !original.endsWith("}")) throw new Error("Referenced records must be '
-    'JSON objects.");\n      return normalized.slice(0, -1) + \',"source_record":\' + original + "}";\n    };'
-    '\n    const prettyJSON = value => {\n      const pieces = [];\n      let quoted = false, escaped = fals'
-    'e, depth = 0;\n      const line = () => "\\n" + "  ".repeat(depth);\n      for (const character of valu'
-    'e) {\n        if (quoted) {\n          pieces.push(character);\n          if (escaped) escaped = false;'
-    '\n          else if (character === "\\\\") escaped = true;\n          else if (character === \'"\') quoted'
-    ' = false;\n        } else if (character === \'"\') {\n          quoted = true;\n          pieces.push(cha'
-    'racter);\n        } else if (character === "{" || character === "[") {\n          if (++depth > 100) t'
-    'hrow new Error("Source JSON display exceeds the nesting bound.");\n          pieces.push(character, l'
-    'ine());\n        } else if (character === "}" || character === "]") {\n          if (--depth < 0) thro'
-    'w new Error("Unbalanced source JSON display.");\n          pieces.push(line(), character);\n        } '
-    'else if (character === ",") pieces.push(character, line());\n        else if (character === ":") piec'
-    'es.push(": ");\n        else pieces.push(character);\n      }\n      if (quoted || escaped || depth) th'
-    'row new Error("Incomplete source JSON display.");\n      return pieces.join("");\n    };\n    data.even'
-    'ts.concat(data.resources).forEach(record => {\n      rangeText(record.record_range);\n      rangeText('
-    'record.source_record_range);\n    });\n    const context = data.context;\n    const totals = data.summa'
-    'ry;\n    const byId = id => document.getElementById(id);\n    const el = (tag, text, className) => {\n '
-    '     const node = document.createElement(tag);\n      if (text !== undefined && text !== null) node.t'
-    'extContent = String(text);\n      if (className) node.className = className;\n      return node;\n    }'
-    ';\n    const text = value => value === null || value === undefined || value === "" ? "Unknown / not s'
-    'upplied" : String(value);\n    const pill = (label, kind) => el("span", label, "pill " + kind);\n    c'
-    'onst typeName = event => event.event_type === "ServiceIssue" ? "Service incident" : "Planned mainten'
-    'ance";\n    const typeClass = event => event.event_type === "ServiceIssue" ? "incident" : "maintenanc'
-    'e";\n    const statusClass = status => status === "Active" ? "info" : "unknown";\n    const goodSource'
-    ' = source => ["complete", "successful_empty", "successful_empty_in_scope"].includes(source.status);\n'
-    '    const sourceById = id => data.sources.find(source => source.source_id === id);\n    const noun = '
-    '(count, one, many) => count === 1 ? one : many;\n    const plural = (count, one, many) => count + " "'
-    ' + noun(count, one, many);\n    const day = value => value ? String(value).slice(0, 10) : "Unknown";\n'
-    '    const minute = value => value ? String(value).slice(0, 16).replace("T", " ") + " UTC" : "Unknown'
-    '";\n    const nowrap = value => el("span", text(value), "nowrap");\n    const icon = id => byId(id).co'
-    'ntent.firstElementChild.cloneNode(true);\n    // Long identifiers may wrap only after a "/" separator'
-    ', never mid-token.\n    const segments = value => String(value).split("/").flatMap((part, index) => i'
-    'ndex ? ["/", document.createElement("wbr"), part] : [part]);\n    const stamp = value => {\n      cons'
-    't node = el("span", null, "ts");\n      const [date, time] = value ? String(value).split("T") : ["Unk'
-    'nown", "original retained"];\n      node.append(el("span", date), el("span", time || "", "t"));\n     '
-    ' return node;\n    };\n    const fields = (items, parent) => {\n      const grid = el("div", null, "det'
-    'ail-grid");\n      items.forEach(([label, value, mono]) => {\n        const group = el("dl");\n        '
-    'const content = el("dd", null, mono ? "mono" : "");\n        if (mono && value) content.append(...seg'
-    'ments(value));\n        else content.textContent = text(value);\n        group.append(el("dt", label),'
-    ' content);\n        grid.append(group);\n      });\n      parent.append(grid);\n    };\n    const rawDeta'
-    'ils = (label, value) => {\n      const details = el("details");\n      details.append(el("summary", la'
-    'bel), el("pre", value));\n      return details;\n    };\n    const encoded = string => {\n      const by'
-    'tes = new TextEncoder().encode(string);\n      let binary = "";\n      for (let index = 0; index < byt'
-    'es.length; index += 8192) binary += String.fromCharCode(...bytes.subarray(index, index + 8192));\n   '
-    '   return btoa(binary);\n    };\n    const download = (id, content, mime, base64 = false) => {\n      b'
-    'yId(id).href = "data:" + mime + ";base64," + (base64 ? content : encoded(content));\n    };\n    const'
-    ' csv = (columns, rows) => {\n      const cell = value => \'"\' + String(value).replace(/"/g, \'""\') + \'"'
-    '\';\n      return "\\ufeff" + [columns, ...rows].map(row => row.map(cell).join(",")).join("\\r\\n") + "\\r'
-    '\\n";\n    };\n    let scope = "all";\n    let selectedKey = null;\n    let shown = 25;\n    let filtered '
-    '= [];\n    let printing = false;\n    let sortKey = "updated";\n    let sortDirection = -1;\n    const l'
-    'aneNotes = {\n      all: "All accepted event records in the retained response, including records outs'
-    'ide the requested update window. Temporal lanes can overlap.",\n      requested_updates: "lastUpdateT'
-    'ime falls inside the requested UTC interval. This is not impact-start history, first publication or '
-    'newness since last run.",\n      active_now: "The native source reported Active when read. Old impact'
-    '-start dates remain visible. This is not reconstructed historical status or workload-outage proof.",'
-    '\n      future_maintenance: "PlannedMaintenance with a future impactStartTime and not reported Resolv'
-    'ed. Future communication is not guaranteed execution, first publication or measured impact."\n    };\n'
-    '    const partial = context.coverage.status === "partial";\n    const count = test => data.events.fil'
-    'ter(test).length;\n    const unknownCount = count(event => event.native_status === "Unknown");\n    co'
-    'nst windowStart = context.requested_window.start_utc;\n    const windowEnd = context.requested_window'
-    '.end_utc_exclusive;\n\n    byId("provenance").textContent = context.provenance;\n    byId("reference-li'
-    'ne").textContent = "Reference " + minute(context.reference_utc);\n    byId("hero-meta").append(el("sp'
-    'an", "Window " + day(windowStart) + " to " + day(windowEnd) + " UTC"),\n      el("span", Math.round(c'
-    'ontext.source_query.lookback_days) + "-day lookback"), el("span", partial ? "Partial coverage" : "Re'
-    'turned pages complete"));\n    const sum = byId("hero-sum");\n    if (totals.event_records) {\n      su'
-    'm.append("Of ", el("b", totals.native_event_records_received), " records received, ", el("b", totals'
-    '.event_records), " are in scope: ",\n        el("b", totals.service_issue_records), noun(totals.servi'
-    'ce_issue_records, " service incident", " service incidents") + " and ",\n        el("b", totals.plann'
-    'ed_maintenance_records), " planned maintenance. ", el("b", totals.active_observed_records), " were A'
-    'ctive when read; ",\n        el("b", totals.future_maintenance_records), noun(totals.future_maintenan'
-    'ce_records, " future maintenance communication.", " future maintenance communications."));\n    } els'
-    'e {\n      sum.append("No in-scope communications in ", el("b", totals.native_event_records_received)'
-    ', " records received. ",\n        partial ? "Collection is partial; inspect the source ledger." : "A '
-    'successful-empty read validates the source, not workload health.");\n    }\n    const signalParts = []'
-    ';\n    if (partial) signalParts.push(plural(totals.incomplete_sources, "incomplete source", "incomple'
-    'te sources"));\n    if (totals.active_observed_records) signalParts.push(totals.active_observed_recor'
-    'ds + " Active when read");\n    if (totals.future_maintenance_records) signalParts.push(totals.future'
-    '_maintenance_records + " future maintenance");\n    if (unknownCount) signalParts.push(unknownCount +'
-    ' " Unknown state");\n    const signal = byId("signal");\n    if (partial) byId("verdict").textContent '
-    '= "Partial coverage";\n    else if (!totals.event_records) byId("verdict").textContent = "No communic'
-    'ations returned";\n    else if (signalParts.length) byId("verdict").textContent = "Review needed";\n  '
-    '  else byId("verdict").textContent = "Nothing Active when read";\n    if (!partial && !signalParts.le'
-    'ngth) signal.classList.add("neutral");\n    byId("verdict-line").textContent = signalParts.length ? s'
-    'ignalParts.join(" · ")\n      : totals.event_records ? "All in-scope records Resolved when read; not '
-    'a workload-health result."\n      : "Successful-empty read: source validation only, not a health resu'
-    'lt.";\n    const dist = byId("dist");\n    const head = el("div", null, "dist-head");\n    const headLe'
-    'ft = el("span");\n    headLeft.append("By type and source state · ", el("b", totals.event_records), "'
-    ' in scope");\n    head.append(headLeft, el("span", totals.native_event_records_received + " received '
-    '· " + totals.excluded_category_records + " other-category excluded"));\n    const parts = [\n      ["A'
-    'ctive incidents", count(event => event.native_status === "Active" && event.event_type === "ServiceIs'
-    'sue"), "var(--crit-bar)"],\n      ["Active maintenance", count(event => event.native_status === "Acti'
-    've" && event.event_type === "PlannedMaintenance"), "var(--med-bar)"],\n      ["Resolved", count(event'
-    ' => event.native_status === "Resolved"), "var(--info-bar)"],\n      ["Unknown state", unknownCount, "'
-    '"]\n    ].filter(part => part[1]);\n    const track = el("div", null, "track");\n    track.setAttribute'
-    '("role", "img");\n    track.setAttribute("aria-label", parts.length ? parts.map(part => part[0] + " "'
-    ' + part[1]).join(", ") : "No in-scope communications");\n    const legend = el("div", null, "legend")'
-    ';\n    parts.forEach(([label, value, color]) => {\n      const segment = el("i", null, color ? "" : "u'
-    'nk");\n      const swatch = el("i", null, color ? "" : "unk");\n      segment.style.width = (100 * val'
-    'ue / totals.event_records) + "%";\n      if (color) segment.style.background = swatch.style.backgroun'
-    'd = color;\n      const item = el("span");\n      item.append(swatch, label + " ", el("b", value));\n  '
-    '    track.append(segment);\n      legend.append(item);\n    });\n    if (!parts.length) legend.append(e'
-    'l("span", "No in-scope communications"));\n    dist.append(head, track, legend);\n\n    [\n      [totals'
-    '.event_records, "In scope", totals.native_event_records_received + " received · " + totals.excluded_'
-    'category_records + " other-category excluded"],\n      [totals.active_observed_records, "Active when '
-    'read", "Native status at collection"],\n      [totals.requested_update_records, "Updated in window", '
-    '"lastUpdateTime in the requested window"],\n      [totals.future_maintenance_records, "Future mainten'
-    'ance", "Communicated, not guaranteed"],\n      [totals.impacted_resource_records, "Resource associati'
-    'ons", "Potential, not a measured outage"],\n      [totals.incomplete_sources, "Incomplete sources", "'
-    'of " + data.sources.length + " source receipts"]\n    ].forEach(([value, label, note], index) => {\n  '
-    '    const card = el("div", null, "kpi" + (index === 5 && value ? " warn" : ""));\n      card.append(e'
-    'l("p", value, "v"), el("p", label, "l"), el("p", note, "s"));\n      byId("summary").append(card);\n  '
-    '  });\n    if (context.provenance !== "LIVE") {\n      byId("sim-banner").hidden = false;\n      byId("'
-    'sim-text").textContent = context.provenance === "SIMULATED" ? "Simulated data: offline test fixtures'
-    ', not a live Azure read."\n        : context.provenance === "PRIVATE_REPLAY" ? "Replayed source evide'
-    'nce: recorded receipts, not a fresh live collection."\n        : "Provenance " + context.provenance +'
-    ' ": not a fresh live collection.";\n    }\n\n    const steps = [];\n    if (totals.incomplete_sources) s'
-    'teps.push(["Check " + plural(totals.incomplete_sources, "incomplete source receipt", "incomplete sou'
-    'rce receipts"),\n      "Denied, unavailable or partial reads are blind spots, so every count here is '
-    'a lower bound.", {href: "#source-ledger"}, "Open the source ledger"]);\n    if (totals.active_observe'
-    'd_records) steps.push(["Confirm workload impact for " + plural(totals.active_observed_records, "comm'
-    'unication", "communications") + " Active when read",\n      "Active is the provider\'s state at collec'
-    'tion, not measured downtime. Check the named services with workload owners.", {scope: "active_now"},'
-    ' "Show Active observed"]);\n    if (totals.future_maintenance_records) {\n      const earliest = data.'
-    'events.filter(event => event.temporal.future_maintenance).map(event => event.impact_start_utc).filte'
-    'r(Boolean).sort()[0];\n      steps.push(["Prepare for " + plural(totals.future_maintenance_records, "'
-    'future maintenance communication", "future maintenance communications"),\n        (earliest ? "Earlie'
-    'st communicated start " + minute(earliest) + ". " : "") + "Communicated, not guaranteed execution.",'
-    ' {scope: "future_maintenance"}, "Show future maintenance"]);\n    }\n    if (totals.requested_update_r'
-    'ecords) steps.push(["Read " + plural(totals.requested_update_records, "update", "updates") + " in th'
-    'e requested window",\n      "lastUpdateTime from " + day(windowStart) + " up to " + day(windowEnd) + '
-    '" UTC. An update is not a new incident.", {scope: "requested_updates"}, "Show requested updates"]);\n'
-    '    if (unknownCount) steps.push(["Treat " + plural(unknownCount, "record", "records") + " with Unkn'
-    'own state as a blind spot",\n      "The source reported neither Active nor Resolved. Read the origina'
-    'l record before deciding.", {state: "Unknown"}, "Show Unknown state"]);\n    if (totals.impacted_reso'
-    'urce_records) steps.push(["Validate " + plural(totals.impacted_resource_records, "potential resource'
-    ' association", "potential resource associations"),\n      "Published associations, not measured outag'
-    'es. Select a communication to read its resource records."]);\n    if (!steps.length) steps.push([tota'
-    'ls.event_records ? "Nothing Active, upcoming or updated in the window" : "No in-scope communications'
-    ' returned",\n      "Keep the source receipts as validation of this read; this is not a workload-healt'
-    'h result."]);\n    steps.slice(0, 5).forEach(([title, note, action, label]) => {\n      const item = e'
-    'l("li");\n      item.append(el("b", title), el("p", note));\n      if (action && action.href) {\n      '
-    '  const link = el("a", label, "go");\n        link.href = action.href;\n        item.append(link);\n   '
-    '   } else if (action) {\n        const button = el("button", label, "go");\n        button.type = "but'
-    'ton";\n        button.addEventListener("click", () => showView(action.scope, action.state));\n        '
-    'item.append(button);\n      }\n      byId("next-steps").append(item);\n    });\n\n    const tally = key ='
-    '> {\n      const counts = new Map();\n      data.events.forEach(event => (event[key].length ? event[ke'
-    'y] : ["Not supplied"]).forEach(name => counts.set(name, (counts.get(name) || 0) + 1)));\n      return'
-    ' [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));\n    };\n    [["services", "bars'
-    '-services"], ["regions", "bars-regions"]].forEach(([key, id]) => {\n      const rows = tally(key);\n  '
-    '    const box = byId(id);\n      if (!rows.length) box.append(el("p", "No in-scope communications.", '
-    '"more"));\n      rows.slice(0, 6).forEach(([name, value]) => {\n        const row = el("div", null, "b'
-    'row");\n        const label = el("span", name);\n        label.title = name;\n        const bar = el("i'
-    '");\n        const fill = el("i");\n        fill.style.width = (100 * value / rows[0][1]) + "%";\n     '
-    '   bar.append(fill);\n        row.append(label, el("b", value), bar);\n        box.append(row);\n      '
-    '});\n      if (rows.length > 6) box.append(el("p", "+" + (rows.length - 6) + " more in the register."'
-    ', "more"));\n    });\n\n    byId("requested-window").append(nowrap(windowStart), " to ", nowrap(windowE'
-    'nd));\n    byId("observed-window").append(nowrap(context.collection_observed_utc.first), " to ", nowr'
-    'ap(context.collection_observed_utc.last));\n    byId("query-start").append(nowrap(context.source_quer'
-    'y.query_start_utc));\n    byId("coverage-tag").className = "pill " + (partial ? "partial" : "unknown"'
-    ');\n    byId("coverage-tag").textContent = partial ? "Partial source coverage" : "Returned pages comp'
-    'lete";\n    byId("coverage-summary").textContent = totals.incomplete_sources + " incomplete source(s)'
-    '; historical completeness is not proven."\n      + (context.coverage.event_source_successful_empty ? '
-    '" No in-scope event records returned: source validation only, not resilience." : "");\n    byId("reco'
-    'rd-counts").textContent = totals.native_event_records_received + " received · " + totals.event_recor'
-    'ds + " in scope · " + totals.excluded_category_records + " other-category records excluded";\n    con'
-    'st regions = [...new Set(data.events.flatMap(event => event.regions))].sort((a, b) => a.localeCompar'
-    'e(b));\n    regions.forEach(region => { const option = el("option", region); option.value = region; b'
-    'yId("region").append(option); });\n    byId("count-all").textContent = totals.event_records;\n    byId'
-    '("count-requested").textContent = totals.requested_update_records;\n    byId("count-active").textCont'
-    'ent = totals.active_observed_records;\n    byId("count-future").textContent = totals.future_maintenan'
-    'ce_records;\n    download("full-json", fullJSONBase64, "application/json;charset=utf-8", true);\n    d'
-    'ocument.querySelectorAll("a.download").forEach(link => link.prepend(icon("icon-dl")));\n    byId("ret'
-    'ention-note").textContent = context.source_query.retention + " The explicit " + context.source_query'
-    '.lookback_days + "-day lookback is a request, not a guarantee. Accepted record lastUpdateTime extent'
-    ': " + text(context.observed_last_update_extent.first_original) + " to " + text(context.observed_last'
-    '_update_extent.last_original) + "; " + context.observed_last_update_extent.missing_or_invalid + " mi'
-    'ssing/invalid. This extent is not complete history. No historical daily as-of status, workload outag'
-    'e measurement or previous-run baseline is available.";\n    const statuses = new Map();\n    data.sour'
-    'ces.forEach(source => statuses.set(source.status, (statuses.get(source.status) || 0) + 1));\n    byId'
-    '("ledger-stats").append(pill(plural(data.sources.length, "source receipt", "source receipts"), "unkn'
-    'own"),\n      ...[...statuses].map(([status, value]) => pill(value + " " + status.replace(/_/g, " "),'
-    ' goodSource({status}) ? "unknown" : "partial")));\n    data.sources.forEach((source, index) => {\n    '
-    '  const entry = el("details", null, "source-entry" + (goodSource(source) ? "" : " bad"));\n      entr'
-    'y.id = "source-" + index;\n      const heading = el("summary");\n      heading.append(el("span", sourc'
-    'e.source_id, "src-id"), pill(source.status.replace(/_/g, " "), goodSource(source) ? "unknown" : "par'
-    'tial"));\n      heading.append(el("span", source.records_accepted + " in scope / " + source.records_r'
-    'eceived + " received · " + source.records_excluded_by_scope + " other-category records excluded · " '
-    '+ source.pages.length + " page attempts · pagination " + (source.pagination_complete ? "finished" : '
-    '"not complete"), "source-stats"));\n      entry.append(heading);\n      if (source.errors.length) entr'
-    'y.append(el("p", "Coverage errors: " + source.errors.map(error => error.code + (error.http_status ? '
-    '" (HTTP " + error.http_status + ")" : "")).join("; ")));\n      if (source.redactions.length) entry.a'
-    'ppend(el("p", source.redactions.length + " unexpected sensitive/out-of-scope record(s) redacted. Thi'
-    's source is not complete."));\n      entry.append(el("pre", prettyJSON(rangeText(source.detail_range)'
-    ')));\n      byId("source-entries").append(entry);\n    });\n    const footer = "Reference " + minute(co'
-    'ntext.reference_utc) + " · " + context.provenance;\n    byId("foot-ref").textContent = footer;\n    do'
-    'cument.documentElement.style.setProperty("--print-foot", JSON.stringify("Service Health review · " +'
-    ' context.client_name + " · " + footer));\n    document.title = "Service Health review · " + context.c'
-    'lient_name + " · " + day(context.reference_utc);\n\n    const portalLink = id => {\n      if (!/^\\/subs'
-    'criptions\\/[0-9a-f-]{36}\\/resourcegroups\\/[\\w.()-]+\\/providers\\/[\\w.()/-]+$/i.test(id || "")) return'
-    ' null;\n      const link = el("a", "Open in Azure portal", "ext");\n      link.href = "https://portal.'
-    'azure.com/#@/resource" + id;\n      link.target = "_blank";\n      link.rel = "noopener noreferrer";\n '
-    '     link.append(icon("icon-ext"));\n      return link;\n    };\n    const detail = event => {\n      co'
-    'nst pane = byId("event-detail");\n      pane.replaceChildren();\n      if (!event) {\n        pane.appe'
-    'nd(el("h3", "No communication selected"), el("p", filtered.length ? "Choose a recorded event to see '
-    'its evidence." : "No matching accepted records. Review the source ledger before interpreting an empt'
-    'y view."));\n        return;\n      }\n      const labels = el("div", null, "event-labels");\n      labe'
-    'ls.append(pill(typeName(event), typeClass(event)), pill(event.native_status, statusClass(event.nativ'
-    'e_status)));\n      pane.append(labels, el("h3", event.title), el("p", "Tracking ID " + event.trackin'
-    'g_id + " · not a support-case number", "muted"));\n      fields([\n        ["Source observation · UTC"'
-    ', event.source_ref.observed_at_utc],\n        ["Last update · original", event.last_update_original],'
-    '\n        ["Impact start · original", event.impact_start_original],\n        ["Mitigation time · origi'
-    'nal", event.mitigation_time_original],\n        ["Published services", event.services.join(", ")],\n  '
-    '      ["Published regions", event.regions.join(", ")],\n        ["Native event level", event.event_le'
-    'vel],\n        ["Published date context (not measured impact)", event.published_timing.replace(/_/g, '
-    '" ")],\n        ["New since previous run", "Not established"]\n      ], pane);\n      pane.append(el("h'
-    '4", "Published communication"));\n      pane.append(el("p", text(event.summary), "source-copy"));\n   '
-    '   if (event.description) pane.append(rawDetails("Full source description (plain text)", event.descr'
-    'iption));\n      pane.append(el("p", "Source text is data, not instructions. Published potential impa'
-    'ct does not demonstrate workload downtime.", "detail-note"));\n      const resourceSource = sourceByI'
-    'd(event.resource_source_id);\n      const related = data.resources.filter(resource => resource.event_'
-    'key === event.event_key);\n      pane.append(el("h4", "Potentially associated resources"));\n      pan'
-    'e.append(el("p", resourceSource\n        ? resourceSource.status.replace(/_/g, " ") + " · " + related'
-    '.length + " record(s) observed" + (event.resource_records === null ? "; total unknown because this s'
-    'ource is incomplete." : ".")\n        : "Not collected; source receipt unavailable.", "small"));\n    '
-    '  const list = el("div", null, "resource-records");\n      related.forEach(resource => {\n        cons'
-    't item = el("details");\n        const heading = el("summary");\n        const target = resource.targe'
-    't_resource_id;\n        const match = /\\/resourcegroups\\/([^/]+)\\/.*\\/([^/]+)$/i.exec(target || "");\n'
-    '        heading.append(target ? (match ? match[2] : target) : "No targetResourceId supplied (record '
-    'retained)");\n        if (match) heading.append(el("span", "Resource group " + match[1] + " · " + tex'
-    't(resource.target_resource_type), "res-meta"));\n        item.append(heading);\n        const link = p'
-    'ortalLink(target);\n        if (link) item.append(link);\n        fields([["Resource ID", target, true'
-    '], ["Resource type", resource.target_resource_type], ["Published region", resource.target_region], ['
-    '"Observation · UTC", resource.source_ref.observed_at_utc]], item);\n        item.append(el("pre", pre'
-    'ttyJSON(rangeText(resource.source_record_range))));\n        list.append(item);\n      });\n      if (!'
-    'related.length) list.append(el("p", goodSource(resourceSource || {}) ? "No resource records returned'
-    ' by this completed source. Do not infer no workload impact." : "No accepted rows available; this is '
-    'not evidence of no affected resources.", "muted"));\n      pane.append(list, el("h4", "Unknowns & bou'
-    'ndaries"));\n      const unknowns = el("ul", null, "uncertainties");\n      [...event.uncertainties, "'
-    'Support cases and workload owners not collected.", "No baseline or reliable first-publication time; '
-    'no automatic new/changed claim."].forEach(note => unknowns.append(el("li", note)));\n      pane.appen'
-    'd(unknowns, rawDetails("Original event record · every returned field", prettyJSON(rangeText(event.so'
-    'urce_record_range))));\n      fields([["Native event ID", event.id, true], ["Event source receipt", e'
-    'vent.source_ref.source_id, true], ["Resource source receipt", event.resource_source_id, true]], pane'
-    ');\n    };\n    const exports = () => {\n      const keys = new Set(filtered.map(event => event.event_k'
-    'ey));\n      const resources = data.resources.filter(resource => keys.has(resource.event_key));\n     '
-    ' const sourceIds = new Set(filtered.flatMap(event => [event.source_ref.source_id, event.resource_sou'
-    'rce_id]));\n      const receipts = data.sources.filter(source => sourceIds.has(source.source_id));\n  '
-    '    const content = \'{"context":\' + JSON.stringify(context)\n        + \',"export_scope":"All selected'
-    ' complete records; unfiltered original page envelopes remain in Full source JSON."\'\n        + \',"eve'
-    'nts":[\' + filtered.map(completeJSON).join(",") + \']\'\n        + \',"impacted_resources":[\' + resources'
-    '.map(completeJSON).join(",") + \']\'\n        + \',"source_receipts":[\' + receipts.map(source => source.'
-    'receipt_json).join(",") + "]}\\n";\n      download("filtered-json", content, "application/json;charset'
-    '=utf-8");\n      download("events-csv", csv(data.event_csv_fields, filtered.map(event => [...event.cs'
+    'px 14px;border-radius:10px;background:#eef4fb;color:#1c4f86;font-size:13px}\n.trim-note{max-width:non'
+    'e;margin:0 0 14px;padding:10px 16px;border-radius:12px;background:#eef4fb;color:#1c4f86;font-size:14'
+    'px}\n.history details{margin-top:8px;padding-top:8px}\n.history .source-copy{margin-top:8px}\n.uncertai'
+    'nties{margin:8px 0 0;padding-left:20px;color:var(--info);font-size:13.5px}\n.uncertainties li{margin:'
+    '4px 0}\ndetails{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}\nsummary{font-size:'
+    '13.5px;font-weight:600;cursor:pointer;overflow-wrap:break-word}\npre{max-height:420px;overflow:auto;m'
+    'argin:10px 0 0;padding:12px 14px;border-radius:10px;background:var(--soft);color:#30363b;font:12px/1'
+    '.6 var(--mono);white-space:pre-wrap;overflow-wrap:break-word}\n.resource-records details{margin-top:1'
+    '0px}\n.res-meta{display:block;margin-left:16px;color:var(--muted);font-size:12.5px;font-weight:400}\n.'
+    'ext{display:inline-flex;align-items:center;gap:5px;margin-top:10px;font-size:13.5px;font-weight:600}'
+    '\n.ledger{margin-top:44px}\n.ledger-stats{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}\n.led'
+    'ger-list{padding:0;overflow:hidden}\n.source-entry{margin:0;padding:12px 20px;border-top:1px solid va'
+    'r(--line)}\n.source-entry:first-child{border-top:0}\n.source-entry.bad{background:#fffbf0}\n.source-ent'
+    'ry summary{display:list-item;font-size:14px}\n.source-entry summary .pill{margin-left:8px}\n.src-id{fo'
+    'nt:600 13px var(--mono);overflow-wrap:break-word}\n.source-stats{display:block;margin-top:3px;color:v'
+    'ar(--muted);font-size:13px;font-weight:400}\n.source-entry p{margin-top:8px;font-size:13px}\n.ledger-c'
+    'ontext{max-width:none;padding:14px 20px;border-top:1px solid var(--line);background:var(--soft);colo'
+    'r:var(--muted);font-size:13px}\n.method{margin-top:24px}\n.method ul{margin:10px 0 0;padding-left:20px'
+    ';font-size:14px}\n.method li{max-width:85ch;margin:6px 0}\n.foot{display:flex;flex-wrap:wrap;justify-c'
+    'ontent:space-between;gap:6px 16px;max-width:1400px;margin:0 auto;padding:4px clamp(16px,4vw,40px) 36'
+    'px;color:var(--muted);font-size:13px}\n@media (min-width:1101px){.detail{position:sticky;top:76px;max'
+    '-height:calc(100vh - 92px);overflow:auto;overscroll-behavior:contain}}\n@media (max-width:1180px){.kp'
+    'is{grid-template-columns:repeat(3,minmax(0,1fr))}}\n@media (max-width:1100px){.workbench{grid-templat'
+    'e-columns:minmax(0,1fr)}.filters{grid-template-columns:minmax(200px,1.5fr) 1fr 1fr}.filters label:la'
+    'st-of-type{grid-column:1/3}}\n@media (max-width:1040px){.hero-in,.overview{grid-template-columns:minm'
+    'ax(0,1fr)}.sections{display:none}}\n@media (max-width:640px){.chip{display:none}.bar{gap:12px}.hero{p'
+    'adding-bottom:84px}.lead{font-size:16px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px'
+    '}\n.kpi{padding:14px}.kpi .v{font-size:30px}.card{padding:16px}.named,.detail-grid{grid-template-colu'
+    'mns:1fr}.lanes,.dl{display:grid;grid-template-columns:1fr 1fr}\n.lane{justify-content:space-between;b'
+    'order-radius:12px;font-size:13.5px}.dl a.download{justify-content:center;min-height:44px;padding:4px'
+    ' 10px;white-space:normal;text-align:center}.filters{grid-template-columns:1fr 1fr}\n.filters label:fi'
+    'rst-child{grid-column:1/-1}.filters label:last-of-type{grid-column:auto}.events-table{min-width:560p'
+    'x}.source-entry{padding:12px 16px}}\n@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto'
+    '}}\n@page{size:A4;margin:14mm 12mm 16mm;@bottom-left{content:var(--print-foot,"Service Health review '
+    '· Azure SRE Agent");font:8pt "Segoe UI",system-ui,sans-serif;color:#555b61}\n@bottom-right{content:"P'
+    'age " counter(page) " of " counter(pages);font:8pt "Segoe UI",system-ui,sans-serif;color:#555b61}}\n@'
+    'media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}\nhtml{scroll-padding-top:0}b'
+    'ody{background:#fff;font-size:12px}\n.bar{position:static;min-height:0;padding:0 0 8px;border:0}.sect'
+    'ions,.btn,.toolbar,.filters,.pager,.skip,.go,.sort::after,.foot{display:none!important}.chip{display'
+    ':inline-block}\n.hero{padding:18px 22px 64px;border-radius:12px;overflow:hidden}.hero-in{grid-templat'
+    'e-columns:minmax(0,1fr) 200px;gap:12px 24px}.kicker{font-size:11px;margin-bottom:6px}\n.hero h1{font-'
+    'size:26px;margin-bottom:8px}.lead{font-size:12.5px}.sum,.signal .d,.dist-head,.legend{font-size:11px'
+    '}.meta{margin-top:12px;gap:6px}.meta span{padding:2px 8px;font-size:11px}\n.signal{padding:12px 14px}'
+    '.signal .k{font-size:11px}.signal .v{font-size:17px}.wrap{padding:0}\n.kpis{grid-template-columns:rep'
+    'eat(6,minmax(0,1fr));gap:8px;margin-top:-48px}.kpi{padding:10px}.kpi .v{font-size:22px}.kpi .l,.kpi '
+    '.s{font-size:11px}\n.card,.kpi{box-shadow:none}.card{padding:14px 16px}.card>h2{font-size:15px}.sub,.'
+    'sim,.lane-note,.limits,.window-label,dt{font-size:11px}.sim{padding:6px 12px}\n.steps{gap:8px}.steps '
+    'b{font-size:12px}.steps p,.more{font-size:11px}.named{grid-template-columns:1fr}.brow,.coverage-line'
+    ',.counts{font-size:11px}\n.kpi,.steps li,.stack>.card,.method,.source-entry,tr{break-inside:avoid}.sh'
+    ',.card>h2,.sub{break-after:avoid}.sh h2{font-size:17px}.sh p{font-size:11px}\n.review{margin-top:24px'
+    '}.lane{min-height:0;padding:2px 4px 2px 10px;font-size:11px}.workbench{grid-template-columns:1fr}\n.d'
+    'etail{position:static;max-height:none;overflow:visible}.detail h3{font-size:15px}.detail h4{font-siz'
+    'e:12.5px;margin-top:14px}.table-scroll{overflow:visible;background:none}.events-table{min-width:0}\nt'
+    'able{font-size:11px}th{font-size:11px}.sort,td{padding:6px 8px}.pill,.ts .t,td small{font-size:11px}'
+    'thead{display:table-header-group}\n.source-copy,pre{max-height:none;overflow:visible}pre,.mono{font-s'
+    'ize:11px}.ledger{break-before:page;margin-top:0}.source-entry{padding:6px 12px}.source-entry summary'
+    ',.method ul{font-size:11.5px}.source-stats,.ledger-context{font-size:11px}}\n</style>\n</head>\n<body>\n'
+    '<a class="skip" href="#review">Skip to event review</a>\n<header class="bar">\n  <a class="brand" href'
+    '="#top"><span class="brand-logo">__COMPANY_LOGO__</span><span class="wordmark">Azure SRE Agent</span'
+    '></a>\n  <nav class="sections" aria-label="Report sections"><a href="#summary">Summary</a><a href="#r'
+    'eview">Communications</a><a href="#source-ledger">Sources</a><a href="#method">Method</a></nav>\n  <d'
+    'iv class="acts"><span class="chip"><span class="chip-brand">Azure SRE Agent · </span>Read-only</span'
+    '><button class="btn" type="button" id="print-report" title="Print or save as PDF with every row that'
+    ' matches the current filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-widt'
+    'h="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a'
+    '2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>Print / PDF<'
+    '/button></div>\n</header>\n<main>\n<section class="hero" id="top" aria-labelledby="report-title">\n  <di'
+    'v class="hero-in">\n    <div>\n      <p class="kicker">Azure Service Health · <span>__CLIENT_NAME__</s'
+    'pan></p>\n      <h1 id="report-title">Service Health review</h1>\n      <p class="lead">Published inci'
+    'dents and planned maintenance. Evidence for review, not a workload-health verdict.</p>\n      <p clas'
+    's="sum" id="hero-sum"></p>\n      <div class="meta" id="hero-meta"><span class="prov" id="provenance"'
+    '>Opening snapshot</span><span id="reference-line">Reading the recorded UTC context</span></div>\n    '
+    '</div>\n    <aside class="signal" id="signal" aria-label="Review status"><p class="k">Review status</'
+    'p><p class="v" id="verdict">Reading snapshot</p><p class="d" id="verdict-line"></p></aside>\n    <div'
+    ' class="dist" id="dist"></div>\n  </div>\n</section>\n<div class="wrap">\n  <div class="kpis" id="summar'
+    'y"></div>\n  <p class="sim" id="sim-banner" hidden><svg viewBox="0 0 24 24" fill="none" stroke="curre'
+    'ntColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d='
+    '"M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></sv'
+    'g><span id="sim-text"></span></p>\n  <div id="render-error" class="error" role="alert" hidden></div>\n'
+    '  <noscript><div class="error">JavaScript is required for offline filters and exports. Use the separ'
+    'ately delivered complete JSON and CSV files; this is not an empty-success report.</div></noscript>\n '
+    ' <div class="overview">\n    <section class="card" id="next" aria-labelledby="next-heading">\n      <h'
+    '2 id="next-heading">Review next</h2>\n      <p class="sub">Prioritised from this snapshot\'s counts. E'
+    'ach step opens the matching records.</p>\n      <ol class="steps" id="next-steps"></ol>\n    </section'
+    '>\n    <div class="stack">\n      <section class="card" aria-labelledby="named-heading">\n        <h2 i'
+    'd="named-heading">Named in communications</h2>\n        <p class="sub">Services and regions in the pu'
+    'blished impact of in-scope records; not measured impact.</p>\n        <div class="named"><div><h3>Ser'
+    'vices</h3><div class="bars" id="bars-services"></div></div><div><h3>Regions</h3><div class="bars" id'
+    '="bars-regions"></div></div></div>\n      </section>\n      <section class="card window" id="window" a'
+    'ria-labelledby="window-heading">\n        <h2 id="window-heading">The window matters</h2>\n        <p '
+    'class="sub">Three different times shape what this review contains.</p>\n        <div class="context-g'
+    'rid">\n          <dl><dt>Requested update window · UTC, end exclusive</dt><dd id="requested-window"><'
+    '/dd><dd class="window-label">Selection uses lastUpdateTime, not impact start or first publication.</'
+    'dd></dl>\n          <dl><dt>Observed source reads · UTC</dt><dd id="observed-window"></dd><dd class="'
+    'window-label">Native status is observed at collection, not a historical as-of state.</dd></dl>\n     '
+    '     <dl><dt>Retained-source queryStartTime · UTC</dt><dd id="query-start"></dd><dd class="window-la'
+    'bel">Older Active events are not removed because their impact began before the requested month.</dd>'
+    '</dl>\n        </div>\n        <div class="coverage-line"><span id="coverage-tag" class="pill unknown"'
+    '></span><span id="coverage-summary"></span></div>\n        <p class="limits">New/changed since last r'
+    'un is not established. A Tracking ID is not a support-case number.</p>\n      </section>\n    </div>\n '
+    ' </div>\n  <section class="review" id="review" aria-labelledby="review-heading">\n    <div class="sh">'
+    '<div><h2 id="review-heading">Communications to review</h2><p>Choose a lane, filter, then select a co'
+    'mmunication to read its source record and resource evidence.</p></div><span id="record-counts" class'
+    '="counts"></span></div>\n    <p class="trim-note" id="trim-note" hidden></p>\n    <div class="card">\n '
+    '     <div class="lanes" role="group" aria-label="Temporal scope">\n        <button class="lane" type='
+    '"button" data-scope="all" aria-pressed="true">All returned<span id="count-all"></span></button>\n    '
+    '    <button class="lane" type="button" data-scope="requested_updates" aria-pressed="false">Requested'
+    ' updates<span id="count-requested"></span></button>\n        <button class="lane" type="button" data-'
+    'scope="active_now" aria-pressed="false">Active observed<span id="count-active"></span></button>\n    '
+    '    <button class="lane" type="button" data-scope="future_maintenance" aria-pressed="false">Future m'
+    'aintenance<span id="count-future"></span></button>\n      </div>\n      <p class="lane-note" id="lane-'
+    'note">All accepted event records in the retained response, including records outside the requested u'
+    'pdate window. Temporal lanes can overlap.</p>\n      <div class="filters" role="search" aria-label="F'
+    'ilter recorded event evidence">\n        <label>Search communications<input id="search" type="search"'
+    ' maxlength="160" placeholder="Tracking ID, service, region or text"></label>\n        <label>Event ty'
+    'pe<select id="event-type"><option value="all">Both event types</option><option value="ServiceIssue">'
+    'Service incidents</option><option value="PlannedMaintenance">Planned maintenance</option></select></'
+    'label>\n        <label>Native current state<select id="state"><option value="all">All states</option>'
+    '<option>Active</option><option>Resolved</option><option>Unknown</option></select></label>\n        <l'
+    'abel>Published region<select id="region"><option value="all">All regions</option><option value="__un'
+    'known__">Unknown region</option></select></label>\n        <button class="ghost" type="button" id="re'
+    'set">Reset filters</button>\n      </div>\n      <div class="toolbar">\n        <div><p id="results" ar'
+    'ia-live="polite"></p><p class="hint">Filtered downloads include every match and its resource rows, n'
+    'ot only the visible page.</p><p class="hint" id="json-file"></p></div>\n        <div class="dl" role='
+    '"group" aria-label="Downloads">\n          <a class="download" id="filtered-json" download="service-h'
+    'ealth-filtered.json">Filtered JSON</a>\n          <a class="download" id="events-csv" download="servi'
+    'ce-health-events-filtered.csv">Filtered events CSV</a>\n          <a class="download" id="resources-c'
+    'sv" download="service-health-resources-filtered.csv">Filtered resources CSV</a>\n        </div>\n     '
+    ' </div>\n    </div>\n    <div class="workbench">\n      <div class="card register">\n        <div class='
+    '"table-scroll" tabindex="0" role="region" aria-label="Event register, scroll horizontally if needed"'
+    '>\n          <table class="events-table"><caption class="sr-only">Recorded event communications</capt'
+    'ion>\n            <thead><tr><th scope="col"><button class="sort" type="button" data-sort="title">Com'
+    'munication</button></th><th scope="col"><button class="sort" type="button" data-sort="state">State</'
+    'button></th><th scope="col"><button class="sort" type="button" data-sort="start">Impact start</butto'
+    'n></th><th scope="col" aria-sort="descending"><button class="sort" type="button" data-sort="updated"'
+    '>Last update</button></th><th scope="col" class="n"><button class="sort" type="button" data-sort="re'
+    'sources">Resources</button></th></tr></thead>\n            <tbody id="event-rows"></tbody>\n          '
+    '</table>\n        </div>\n        <div class="pager"><span id="visible-count"></span><button class="gh'
+    'ost" type="button" id="show-more">Show 25 more</button></div>\n      </div>\n      <section class="car'
+    'd detail" id="event-detail" tabindex="-1" aria-label="Selected communication and resource evidence">'
+    '\n        <p class="muted">Select a communication to inspect its source record and potential resource'
+    ' associations.</p>\n      </section>\n    </div>\n  </section>\n  <section class="ledger" id="source-led'
+    'ger" aria-labelledby="ledger-heading">\n    <div class="sh"><div><h2 id="ledger-heading">Source &amp;'
+    ' coverage ledger</h2><p>Every list and attempted page has its own receipt. A first page or HTTP 200 '
+    'alone is not completeness. Empty, denied and partial are different outcomes.</p></div></div>\n    <di'
+    'v class="ledger-stats" id="ledger-stats"></div>\n    <div class="card ledger-list"><div id="source-en'
+    'tries"></div><p class="ledger-context" id="retention-note"></p></div>\n  </section>\n  <section class='
+    '"card method" id="method" aria-labelledby="method-heading">\n    <h2 id="method-heading">Method and l'
+    'imits</h2>\n    <ul>\n      <li>Read-only snapshot. Published potential impact is not a measured workl'
+    'oad outage.</li>\n      <li>Support cases, owners, root-cause verification and prior-run baselines ar'
+    'e not collected. Historical completeness is not proven.</li>\n      <li>The complete JSON keeps every'
+    ' accepted response field, update text and pagination receipt; a value repeated inside a record is wr'
+    'itten once as {"$same_as": path}. This page embeds each record once, and filtered exports contain ev'
+    'ery selected event/resource record, not only the visible page.</li>\n      <li id="method-updates"></'
+    'li>\n    </ul>\n  </section>\n</div>\n</main>\n<footer class="foot"><span>Report generated by Azure SRE A'
+    'gent · Read-only</span><span id="foot-ref"></span></footer>\n<template id="icon-ext"><svg viewBox="0 '
+    '0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="'
+    'round" aria-hidden="true"><path d="M14 4h6v6m0-6-9 9m7 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1'
+    ' 1-1h5"/></svg></template>\n<template id="icon-dl"><svg viewBox="0 0 24 24" fill="none" stroke="curre'
+    'ntColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d='
+    '"M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg></template>\n<script id="report-model" type="application/j'
+    'son">__UI_MODEL_JSON__</script>\n<script>\n(() => {\n  "use strict";\n  const errorBox = document.getEle'
+    'mentById("render-error");\n  try {\n    const data = JSON.parse(document.getElementById("report-model"'
+    ').textContent);\n    if (!Array.isArray(data.csv_context) || !data.report_html || typeof data.report_'
+    'html.json_file !== "string") throw new Error("Report model is incomplete.");\n    const parseObject ='
+    ' (value, label) => {\n      if (typeof value !== "string" || value[0] !== "{" || !value.endsWith("}")'
+    ') throw new Error(label + " must be exact JSON object text.");\n      const parsed = JSON.parse(value'
+    ');\n      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error'
+    '(label + " must be a JSON object.");\n      return parsed;\n    };\n    // Each record arrives once, as'
+    ' exact Python JSON text; parsed copies only drive the display and the text is exported unchanged.\n  '
+    '  const hydrate = (entry, label) => {\n      if (!Array.isArray(entry.csv_cells)) throw new Error(lab'
+    'el + " has no CSV cells.");\n      const positions = Array.isArray(entry.history) ? entry.history : ['
+    '];\n      if (!positions.every(position => Array.isArray(position) && position.length === 3 && positi'
+    'on.every(Number.isSafeInteger))) throw new Error(label + " has an invalid update position.");\n      '
+    'return Object.assign(parseObject(entry.record_json, label), {\n        record_json: entry.record_json'
+    ', source_record_json: entry.source_record_json, csv_cells: entry.csv_cells,\n        source: parseObj'
+    'ect(entry.source_record_json, label + " source record"),\n        history: positions.map(([impact, re'
+    'gion, update]) => "/properties/impact/" + impact + "/impactedRegions/" + region + "/updates/" + upda'
+    'te),\n        history_in_html: Number.isSafeInteger(entry.history_in_html) ? entry.history_in_html : '
+    '0,\n        verbatim: entry.verbatim === true, json_pointer: entry.json_pointer || ""\n      });\n    }'
+    ';\n    data.events = data.events.map(entry => hydrate(entry, "Event record"));\n    data.resources = d'
+    'ata.resources.map(entry => hydrate(entry, "Resource record"));\n    data.sources = data.sources.map(e'
+    'ntry => Object.assign(parseObject(entry.receipt_json, "Source receipt"), {receipt_json: entry.receip'
+    't_json}));\n    const completeJSON = record => record.record_json.slice(0, -1) + \',"source_record":\' '
+    '+ record.source_record_json + "}";\n    const sameAs = value => value !== null && typeof value === "o'
+    'bject" && !Array.isArray(value) && Object.keys(value).length === 1 && typeof value["$same_as"] === "'
+    'string";\n    // Follows {"$same_as": pointer} markers inside one record, as restore_record does in t'
+    'he tool.\n    const valueAt = (record, pointer, verbatim, chain = 0) => {\n      if (chain > 1000 || t'
+    'ypeof pointer !== "string" || (pointer && pointer[0] !== "/")) throw new Error("Invalid repeated-val'
+    'ue reference.");\n      let node = record;\n      const follow = () => { while (!verbatim && sameAs(no'
+    'de)) node = valueAt(record, node["$same_as"], verbatim, ++chain); };\n      for (const token of point'
+    'er.split("/").slice(1)) {\n        follow();\n        const key = token.replace(/~1/g, "/").replace(/~'
+    '0/g, "~");\n        if (node === null || typeof node !== "object" || !Object.prototype.hasOwnProperty'
+    '.call(node, key)) return undefined;\n        node = node[key];\n      }\n      follow();\n      return n'
+    'ode;\n    };\n    data.events.forEach(event => {\n      const description = valueAt(event.source, "/pro'
+    'perties/description", event.verbatim);\n      event.description = typeof description === "string" ? d'
+    'escription : null;\n      event.history.forEach(pointer => valueAt(event.source, pointer, event.verba'
+    'tim));\n    });\n    const prettyJSON = value => {\n      const pieces = [];\n      let quoted = false, '
+    'escaped = false, depth = 0;\n      const line = () => "\\n" + "  ".repeat(depth);\n      for (const cha'
+    'racter of value) {\n        if (quoted) {\n          pieces.push(character);\n          if (escaped) es'
+    'caped = false;\n          else if (character === "\\\\") escaped = true;\n          else if (character ='
+    '== \'"\') quoted = false;\n        } else if (character === \'"\') {\n          quoted = true;\n          p'
+    'ieces.push(character);\n        } else if (character === "{" || character === "[") {\n          if (++'
+    'depth > 100) throw new Error("Source JSON display exceeds the nesting bound.");\n          pieces.pus'
+    'h(character, line());\n        } else if (character === "}" || character === "]") {\n          if (--d'
+    'epth < 0) throw new Error("Unbalanced source JSON display.");\n          pieces.push(line(), characte'
+    'r);\n        } else if (character === ",") pieces.push(character, line());\n        else if (character'
+    ' === ":") pieces.push(": ");\n        else pieces.push(character);\n      }\n      if (quoted || escape'
+    'd || depth) throw new Error("Incomplete source JSON display.");\n      return pieces.join("");\n    };'
+    '\n    const context = data.context;\n    const totals = data.summary;\n    const byId = id => document.'
+    'getElementById(id);\n    const el = (tag, text, className) => {\n      const node = document.createEle'
+    'ment(tag);\n      if (text !== undefined && text !== null) node.textContent = String(text);\n      if '
+    '(className) node.className = className;\n      return node;\n    };\n    const text = value => value =='
+    '= null || value === undefined || value === "" ? "Unknown / not supplied" : String(value);\n    const '
+    'pill = (label, kind) => el("span", label, "pill " + kind);\n    const typeName = event => event.event'
+    '_type === "ServiceIssue" ? "Service incident" : "Planned maintenance";\n    const typeClass = event ='
+    '> event.event_type === "ServiceIssue" ? "incident" : "maintenance";\n    const statusClass = status ='
+    '> status === "Active" ? "info" : "unknown";\n    const goodSource = source => ["complete", "successfu'
+    'l_empty", "successful_empty_in_scope"].includes(source.status);\n    const sourceById = id => data.so'
+    'urces.find(source => source.source_id === id);\n    const noun = (count, one, many) => count === 1 ? '
+    'one : many;\n    const plural = (count, one, many) => count + " " + noun(count, one, many);\n    const'
+    ' day = value => value ? String(value).slice(0, 10) : "Unknown";\n    const minute = value => value ? '
+    'String(value).slice(0, 16).replace("T", " ") + " UTC" : "Unknown";\n    const nowrap = value => el("s'
+    'pan", text(value), "nowrap");\n    const icon = id => byId(id).content.firstElementChild.cloneNode(tr'
+    'ue);\n    // Long identifiers may wrap only after a "/" separator, never mid-token.\n    const segment'
+    's = value => String(value).split("/").flatMap((part, index) => index ? ["/", document.createElement('
+    '"wbr"), part] : [part]);\n    const stamp = value => {\n      const node = el("span", null, "ts");\n   '
+    '   const [date, time] = value ? String(value).split("T") : ["Unknown", "original retained"];\n      n'
+    'ode.append(el("span", date), el("span", time || "", "t"));\n      return node;\n    };\n    const field'
+    's = (items, parent) => {\n      const grid = el("div", null, "detail-grid");\n      items.forEach(([la'
+    'bel, value, mono]) => {\n        const group = el("dl");\n        const content = el("dd", null, mono '
+    '? "mono" : "");\n        if (mono && value) content.append(...segments(value));\n        else content.'
+    'textContent = text(value);\n        group.append(el("dt", label), content);\n        grid.append(group'
+    ');\n      });\n      parent.append(grid);\n    };\n    const rawDetails = (label, value) => {\n      cons'
+    't details = el("details");\n      details.append(el("summary", label), el("pre", value));\n      retur'
+    'n details;\n    };\n    const entities = {amp: "&", lt: "<", gt: ">", quot: \'"\', apos: "\'", nbsp: " "}'
+    ';\n    const decode = value => value.replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,8});/gi, (match, '
+    'name) => {\n      const lower = name.toLowerCase();\n      if (lower[0] !== "#") return Object.prototy'
+    'pe.hasOwnProperty.call(entities, lower) ? entities[lower] : match;\n      const code = lower[1] === "'
+    'x" ? parseInt(lower.slice(2), 16) : parseInt(lower.slice(1), 10);\n      return code > 0 && code <= 0'
+    'x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : match;\n    });\n    // Dis'
+    'play-only reading text for published HTML communications. It is shown with textContent, never parsed'
+    ' as\n    // markup; the exact source text stays in the original-record views and in every export.\n   '
+    ' const readable = value => decode(String(value)\n      .replace(/<a\\b[^>]*?\\bhref\\s*=\\s*(["\'])(.*?)\\1'
+    '[^>]*>([\\s\\S]*?)<\\/a\\s*>/gi, (match, quote, href, label) => {\n        const shown = label.replace(/<'
+    '[^>]*>/g, "").trim();\n        return !href || shown === href ? label : label + " (" + href + ")";\n  '
+    '    })\n      .replace(/<br\\s*\\/?>/gi, "\\n")\n      .replace(/<li\\b[^>]*>/gi, "\\n• ")\n      .replace(/'
+    '<\\/?(p|div|h[1-6]|ul|ol|li|tr|table|blockquote)\\b[^>]*>/gi, "\\n")\n      .replace(/<[^>]*>/g, ""))\n  '
+    '    .replace(/[ \\t]+\\n/g, "\\n").replace(/\\n[ \\t]+/g, "\\n").replace(/\\n{3,}/g, "\\n\\n").trim();\n    co'
+    'nst readableDetails = (label, value) => {\n      const details = el("details");\n      details.append('
+    'el("summary", label), el("p", readable(value), "source-copy"));\n      return details;\n    };\n    con'
+    'st encoded = string => {\n      const bytes = new TextEncoder().encode(string);\n      let binary = ""'
+    ';\n      for (let index = 0; index < bytes.length; index += 8192) binary += String.fromCharCode(...by'
+    'tes.subarray(index, index + 8192));\n      return btoa(binary);\n    };\n    const download = (id, cont'
+    'ent, mime) => {\n      byId(id).href = "data:" + mime + ";base64," + encoded(content);\n    };\n    con'
+    'st csv = (columns, rows) => {\n      const cell = value => \'"\' + String(value).replace(/"/g, \'""\') + '
+    '\'"\';\n      return "\\ufeff" + [columns, ...rows].map(row => row.map(cell).join(",")).join("\\r\\n") + "'
+    '\\r\\n";\n    };\n    let scope = "all";\n    let selectedKey = null;\n    let shown = 25;\n    let filtere'
+    'd = [];\n    let printing = false;\n    let sortKey = "updated";\n    let sortDirection = -1;\n    const'
+    ' laneNotes = {\n      all: "All accepted event records in the retained response, including records ou'
+    'tside the requested update window. Temporal lanes can overlap.",\n      requested_updates: "lastUpdat'
+    'eTime falls inside the requested UTC interval. This is not impact-start history, first publication o'
+    'r newness since last run.",\n      active_now: "The native source reported Active when read. Old impa'
+    'ct-start dates remain visible. This is not reconstructed historical status or workload-outage proof.'
+    '",\n      future_maintenance: "PlannedMaintenance with a future impactStartTime and not reported Reso'
+    'lved. Future communication is not guaranteed execution, first publication or measured impact."\n    }'
+    ';\n    const partial = context.coverage.status === "partial";\n    const upstreamTypes = context.cover'
+    'age.upstream_excluded_event_types || [];\n    const upstreamNote = upstreamTypes.length ? " · " + ups'
+    'treamTypes.join(", ") + " excluded upstream, not counted" : "";\n    const count = test => data.event'
+    's.filter(test).length;\n    const unknownCount = count(event => event.native_status === "Unknown");\n '
+    '   const windowStart = context.requested_window.start_utc;\n    const windowEnd = context.requested_w'
+    'indow.end_utc_exclusive;\n\n    byId("provenance").textContent = context.provenance;\n    byId("referen'
+    'ce-line").textContent = "Reference " + minute(context.reference_utc);\n    byId("hero-meta").append(e'
+    'l("span", "Window " + day(windowStart) + " to " + day(windowEnd) + " UTC"),\n      el("span", Math.ro'
+    'und(context.source_query.lookback_days) + "-day lookback"), el("span", partial ? "Partial coverage" '
+    ': "Returned pages complete"));\n    const sum = byId("hero-sum");\n    if (totals.event_records) {\n   '
+    '   sum.append("Of ", el("b", totals.native_event_records_received), " records received, ", el("b", t'
+    'otals.event_records), " are in scope: ",\n        el("b", totals.service_issue_records), noun(totals.'
+    'service_issue_records, " service incident", " service incidents") + " and ",\n        el("b", totals.'
+    'planned_maintenance_records), " planned maintenance. ", el("b", totals.active_observed_records), " w'
+    'ere Active when read; ",\n        el("b", totals.future_maintenance_records), noun(totals.future_main'
+    'tenance_records, " future maintenance communication.", " future maintenance communications."));\n    '
+    '} else {\n      sum.append("No in-scope communications in ", el("b", totals.native_event_records_rece'
+    'ived), " records received. ",\n        partial ? "Collection is partial; inspect the source ledger." '
+    ': "A successful-empty read validates the source, not workload health.");\n    }\n    const signalParts'
+    ' = [];\n    if (partial) signalParts.push(plural(totals.incomplete_sources, "incomplete source", "inc'
+    'omplete sources"));\n    if (totals.active_observed_records) signalParts.push(totals.active_observed_'
+    'records + " Active when read");\n    if (totals.future_maintenance_records) signalParts.push(totals.f'
+    'uture_maintenance_records + " future maintenance");\n    if (unknownCount) signalParts.push(unknownCo'
+    'unt + " Unknown state");\n    const signal = byId("signal");\n    if (partial) byId("verdict").textCon'
+    'tent = "Partial coverage";\n    else if (!totals.event_records) byId("verdict").textContent = "No com'
+    'munications returned";\n    else if (signalParts.length) byId("verdict").textContent = "Review needed'
+    '";\n    else byId("verdict").textContent = "Nothing Active when read";\n    if (!partial && !signalPar'
+    'ts.length) signal.classList.add("neutral");\n    byId("verdict-line").textContent = signalParts.lengt'
+    'h ? signalParts.join(" · ")\n      : totals.event_records ? "All in-scope records Resolved when read;'
+    ' not a workload-health result."\n      : "Successful-empty read: source validation only, not a health'
+    ' result.";\n    const dist = byId("dist");\n    const head = el("div", null, "dist-head");\n    const h'
+    'eadLeft = el("span");\n    headLeft.append("By type and source state · ", el("b", totals.event_record'
+    's), " in scope");\n    head.append(headLeft, el("span", totals.native_event_records_received + " rece'
+    'ived · " + totals.excluded_category_records + " other-category excluded" + upstreamNote));\n    const'
+    ' parts = [\n      ["Active incidents", count(event => event.native_status === "Active" && event.event'
+    '_type === "ServiceIssue"), "var(--crit-bar)"],\n      ["Active maintenance", count(event => event.nat'
+    'ive_status === "Active" && event.event_type === "PlannedMaintenance"), "var(--med-bar)"],\n      ["Re'
+    'solved", count(event => event.native_status === "Resolved"), "var(--info-bar)"],\n      ["Unknown sta'
+    'te", unknownCount, ""]\n    ].filter(part => part[1]);\n    const track = el("div", null, "track");\n  '
+    '  track.setAttribute("role", "img");\n    track.setAttribute("aria-label", parts.length ? parts.map(p'
+    'art => part[0] + " " + part[1]).join(", ") : "No in-scope communications");\n    const legend = el("d'
+    'iv", null, "legend");\n    parts.forEach(([label, value, color]) => {\n      const segment = el("i", n'
+    'ull, color ? "" : "unk");\n      const swatch = el("i", null, color ? "" : "unk");\n      segment.styl'
+    'e.width = (100 * value / totals.event_records) + "%";\n      if (color) segment.style.background = sw'
+    'atch.style.background = color;\n      const item = el("span");\n      item.append(swatch, label + " ",'
+    ' el("b", value));\n      track.append(segment);\n      legend.append(item);\n    });\n    if (!parts.len'
+    'gth) legend.append(el("span", "No in-scope communications"));\n    dist.append(head, track, legend);\n'
+    '\n    [\n      [totals.event_records, "In scope", totals.native_event_records_received + " received · '
+    '" + totals.excluded_category_records + " other-category excluded"],\n      [totals.active_observed_re'
+    'cords, "Active when read", "Native status at collection"],\n      [totals.requested_update_records, "'
+    'Updated in window", "lastUpdateTime in the requested window"],\n      [totals.future_maintenance_reco'
+    'rds, "Future maintenance", "Communicated, not guaranteed"],\n      [totals.impacted_resource_records,'
+    ' "Resource associations", "Potential, not a measured outage"],\n      [totals.incomplete_sources, "In'
+    'complete sources", "of " + data.sources.length + " source receipts"]\n    ].forEach(([value, label, n'
+    'ote], index) => {\n      const card = el("div", null, "kpi" + (index === 5 && value ? " warn" : ""));'
+    '\n      card.append(el("p", value, "v"), el("p", label, "l"), el("p", note, "s"));\n      byId("summar'
+    'y").append(card);\n    });\n    if (context.provenance !== "LIVE") {\n      byId("sim-banner").hidden ='
+    ' false;\n      byId("sim-text").textContent = context.provenance === "SIMULATED" ? "Simulated data: o'
+    'ffline test fixtures, not a live Azure read."\n        : context.provenance === "PRIVATE_REPLAY" ? "R'
+    'eplayed source evidence: recorded receipts, not a fresh live collection."\n        : "Provenance " + '
+    'context.provenance + ": not a fresh live collection.";\n    }\n\n    const steps = [];\n    if (totals.i'
+    'ncomplete_sources) steps.push(["Check " + plural(totals.incomplete_sources, "incomplete source recei'
+    'pt", "incomplete source receipts"),\n      "Denied, unavailable or partial reads are blind spots, so '
+    'every count here is a lower bound.", {href: "#source-ledger"}, "Open the source ledger"]);\n    if (t'
+    'otals.active_observed_records) steps.push(["Confirm workload impact for " + plural(totals.active_obs'
+    'erved_records, "communication", "communications") + " Active when read",\n      "Active is the provid'
+    'er\'s state at collection, not measured downtime. Check the named services with workload owners.", {s'
+    'cope: "active_now"}, "Show Active observed"]);\n    if (totals.future_maintenance_records) {\n      co'
+    'nst earliest = data.events.filter(event => event.temporal.future_maintenance).map(event => event.imp'
+    'act_start_utc).filter(Boolean).sort()[0];\n      steps.push(["Prepare for " + plural(totals.future_ma'
+    'intenance_records, "future maintenance communication", "future maintenance communications"),\n       '
+    ' (earliest ? "Earliest communicated start " + minute(earliest) + ". " : "") + "Communicated, not gua'
+    'ranteed execution.", {scope: "future_maintenance"}, "Show future maintenance"]);\n    }\n    if (total'
+    's.requested_update_records) steps.push(["Read " + plural(totals.requested_update_records, "update", '
+    '"updates") + " in the requested window",\n      "lastUpdateTime from " + day(windowStart) + " up to "'
+    ' + day(windowEnd) + " UTC. An update is not a new incident.", {scope: "requested_updates"}, "Show re'
+    'quested updates"]);\n    if (unknownCount) steps.push(["Treat " + plural(unknownCount, "record", "rec'
+    'ords") + " with Unknown state as a blind spot",\n      "The source reported neither Active nor Resolv'
+    'ed. Read the original record before deciding.", {state: "Unknown"}, "Show Unknown state"]);\n    if ('
+    'totals.impacted_resource_records) steps.push(["Validate " + plural(totals.impacted_resource_records,'
+    ' "potential resource association", "potential resource associations"),\n      "Published associations'
+    ', not measured outages. Select a communication to read its resource records."]);\n    if (!steps.leng'
+    'th) steps.push([totals.event_records ? "Nothing Active, upcoming or updated in the window" : "No in-'
+    'scope communications returned",\n      "Keep the source receipts as validation of this read; this is '
+    'not a workload-health result."]);\n    steps.slice(0, 5).forEach(([title, note, action, label]) => {\n'
+    '      const item = el("li");\n      item.append(el("b", title), el("p", note));\n      if (action && a'
+    'ction.href) {\n        const link = el("a", label, "go");\n        link.href = action.href;\n        it'
+    'em.append(link);\n      } else if (action) {\n        const button = el("button", label, "go");\n      '
+    '  button.type = "button";\n        button.addEventListener("click", () => showView(action.scope, acti'
+    'on.state));\n        item.append(button);\n      }\n      byId("next-steps").append(item);\n    });\n\n   '
+    ' const tally = key => {\n      const counts = new Map();\n      data.events.forEach(event => (event[ke'
+    'y].length ? event[key] : ["Not supplied"]).forEach(name => counts.set(name, (counts.get(name) || 0) '
+    '+ 1)));\n      return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));\n    };\n   '
+    ' [["services", "bars-services"], ["regions", "bars-regions"]].forEach(([key, id]) => {\n      const r'
+    'ows = tally(key);\n      const box = byId(id);\n      if (!rows.length) box.append(el("p", "No in-scop'
+    'e communications.", "more"));\n      rows.slice(0, 6).forEach(([name, value]) => {\n        const row '
+    '= el("div", null, "brow");\n        const label = el("span", name);\n        label.title = name;\n     '
+    '   const bar = el("i");\n        const fill = el("i");\n        fill.style.width = (100 * value / rows'
+    '[0][1]) + "%";\n        bar.append(fill);\n        row.append(label, el("b", value), bar);\n        box'
+    '.append(row);\n      });\n      if (rows.length > 6) box.append(el("p", "+" + (rows.length - 6) + " mo'
+    're in the register.", "more"));\n    });\n\n    byId("requested-window").append(nowrap(windowStart), " '
+    'to ", nowrap(windowEnd));\n    byId("observed-window").append(nowrap(context.collection_observed_utc.'
+    'first), " to ", nowrap(context.collection_observed_utc.last));\n    byId("query-start").append(nowrap'
+    '(context.source_query.query_start_utc));\n    byId("coverage-tag").className = "pill " + (partial ? "'
+    'partial" : "unknown");\n    byId("coverage-tag").textContent = partial ? "Partial source coverage" : '
+    '"Returned pages complete";\n    byId("coverage-summary").textContent = totals.incomplete_sources + " '
+    'incomplete source(s); historical completeness is not proven."\n      + (context.coverage.event_source'
+    '_successful_empty ? " No in-scope event records returned: source validation only, not resilience." :'
+    ' "");\n    byId("record-counts").textContent = totals.native_event_records_received + " received · " '
+    '+ totals.event_records + " in scope · " + totals.excluded_category_records + " other-category record'
+    's excluded" + upstreamNote;\n    const regions = [...new Set(data.events.flatMap(event => event.regio'
+    'ns))].sort((a, b) => a.localeCompare(b));\n    regions.forEach(region => { const option = el("option"'
+    ', region); option.value = region; byId("region").append(option); });\n    byId("count-all").textConte'
+    'nt = totals.event_records;\n    byId("count-requested").textContent = totals.requested_update_records'
+    ';\n    byId("count-active").textContent = totals.active_observed_records;\n    byId("count-future").te'
+    'xtContent = totals.future_maintenance_records;\n    const reportHTML = data.report_html;\n    const sh'
+    'ortened = reportHTML.update_texts_only_in_json || 0;\n    const number = value => Number(value).toLoc'
+    'aleString("en-US");\n    const latest = count => count === 1 ? "only the latest update" : "the latest'
+    ' " + number(count) + " updates";\n    byId("json-file").textContent = "The complete evidence, with ev'
+    'ery update text and page envelope, is the JSON file delivered with this page: " + reportHTML.json_fi'
+    'le + ".";\n    if (shortened) {\n      const note = byId("trim-note");\n      note.hidden = false;\n    '
+    '  note.textContent = "To stay within " + number(reportHTML.target_bytes / 1e6) + " MB this page carr'
+    'ies " + latest(reportHTML.latest_updates_per_event)\n        + " of each event. " + number(shortened)'
+    ' + noun(shortened, " earlier update text", " earlier update texts") + " of " + number(reportHTML.eve'
+    'nts_with_update_texts_only_in_json)\n        + noun(reportHTML.events_with_update_texts_only_in_json,'
+    ' " event is", " events are") + " only in the complete JSON: " + reportHTML.json_file + ". Each short'
+    'ened event says how many.";\n    }\n    byId("method-updates").textContent = shortened\n      ? "Update'
+    ' history: this page carries " + latest(reportHTML.latest_updates_per_event) + " of each event; " + n'
+    'umber(shortened) + noun(shortened, " earlier update text is", " earlier update texts are")\n        +'
+    ' " only in the complete JSON and marked {\\"$not_in_html\\": …} in the records here. The JSON lists ev'
+    'ery shortened event in report_html."\n      : "Update history: every published update of every event '
+    'is included in this page (" + number(reportHTML.updates || 0) + noun(reportHTML.updates || 0, " upda'
+    'te", " updates") + ").";\n    document.querySelectorAll("a.download").forEach(link => link.prepend(ic'
+    'on("icon-dl")));\n    byId("retention-note").textContent = context.source_query.retention + " The exp'
+    'licit " + context.source_query.lookback_days + "-day lookback is a request, not a guarantee. Accepte'
+    'd record lastUpdateTime extent: " + text(context.observed_last_update_extent.first_original) + " to '
+    '" + text(context.observed_last_update_extent.last_original) + "; " + context.observed_last_update_ex'
+    'tent.missing_or_invalid + " missing/invalid. This extent is not complete history. No historical dail'
+    'y as-of status, workload outage measurement or previous-run baseline is available.";\n    const statu'
+    'ses = new Map();\n    data.sources.forEach(source => statuses.set(source.status, (statuses.get(source'
+    '.status) || 0) + 1));\n    byId("ledger-stats").append(pill(plural(data.sources.length, "source recei'
+    'pt", "source receipts"), "unknown"),\n      ...[...statuses].map(([status, value]) => pill(value + " '
+    '" + status.replace(/_/g, " "), goodSource({status}) ? "unknown" : "partial")));\n    data.sources.for'
+    'Each((source, index) => {\n      const entry = el("details", null, "source-entry" + (goodSource(sourc'
+    'e) ? "" : " bad"));\n      entry.id = "source-" + index;\n      const heading = el("summary");\n      h'
+    'eading.append(el("span", source.source_id, "src-id"), pill(source.status.replace(/_/g, " "), goodSou'
+    'rce(source) ? "unknown" : "partial"));\n      const upstream = source.upstream_filter;\n      const up'
+    'streamStat = !upstream ? "" : upstream.excluded_event_types.length ? " · " + upstream.excluded_event'
+    '_types.join(", ") + " excluded upstream (not counted)"\n        : upstream.status === "rejected_by_so'
+    'urce" ? " · upstream filter rejected, unfiltered feed read"\n        : upstream.status === "not_honou'
+    'red_by_source" ? " · upstream filter not honoured, HealthAdvisory counted here" : "";\n      heading.'
+    'append(el("span", source.records_accepted + " in scope / " + source.records_received + " received · '
+    '" + source.records_excluded_by_scope + " other-category records excluded" + upstreamStat + " · " + s'
+    'ource.pages.length + " page attempts · pagination " + (source.pagination_complete ? "finished" : "no'
+    't complete"), "source-stats"));\n      entry.append(heading);\n      if (upstream) entry.append(el("p"'
+    ', (upstream.expression ? "Upstream filter $filter=" + upstream.expression + " · " + upstream.status.'
+    'replace(/_/g, " ") + ". " : "") + upstream.meaning));\n      if (source.errors.length) entry.append(e'
+    'l("p", "Coverage errors: " + source.errors.map(error => error.code + (error.http_status ? " (HTTP " '
+    '+ error.http_status + ")" : "")).join("; ")));\n      if (source.redactions.length) entry.append(el("'
+    'p", source.redactions.length + " unexpected sensitive/out-of-scope record(s) redacted. This source i'
+    's not complete."));\n      if (source.records_accepted) entry.append(el("p", "Receipt without its " +'
+    ' plural(source.records_accepted, "accepted record body", "accepted record bodies")\n        + ": the '
+    'complete JSON holds them once, at sources[" + index + "].pages[].response.value.", "muted"));\n      '
+    'entry.append(el("pre", prettyJSON(source.receipt_json)));\n      byId("source-entries").append(entry)'
+    ';\n    });\n    const footer = "Reference " + minute(context.reference_utc) + " · " + context.provenan'
+    'ce;\n    byId("foot-ref").textContent = footer;\n    document.documentElement.style.setProperty("--pri'
+    'nt-foot", JSON.stringify("Service Health review · " + context.client_name + " · " + footer));\n    do'
+    'cument.title = "Service Health review · " + context.client_name + " · " + day(context.reference_utc)'
+    ';\n\n    const portalLink = id => {\n      if (!/^\\/subscriptions\\/[0-9a-f-]{36}\\/resourcegroups\\/[\\w.('
+    ')-]+\\/providers\\/[\\w.()/-]+$/i.test(id || "")) return null;\n      const link = el("a", "Open in Azur'
+    'e portal", "ext");\n      link.href = "https://portal.azure.com/#@/resource" + id;\n      link.target '
+    '= "_blank";\n      link.rel = "noopener noreferrer";\n      link.append(icon("icon-ext"));\n      retur'
+    'n link;\n    };\n    const detail = event => {\n      const pane = byId("event-detail");\n      pane.rep'
+    'laceChildren();\n      if (!event) {\n        pane.append(el("h3", "No communication selected"), el("p'
+    '", filtered.length ? "Choose a recorded event to see its evidence." : "No matching accepted records.'
+    ' Review the source ledger before interpreting an empty view."));\n        return;\n      }\n      const'
+    ' labels = el("div", null, "event-labels");\n      labels.append(pill(typeName(event), typeClass(event'
+    ')), pill(event.native_status, statusClass(event.native_status)));\n      pane.append(labels, el("h3",'
+    ' event.title), el("p", "Tracking ID " + event.tracking_id + " · not a support-case number", "muted")'
+    ');\n      fields([\n        ["Source observation · UTC", event.source_ref.observed_at_utc],\n        ["'
+    'Last update · original", event.last_update_original],\n        ["Impact start · original", event.impa'
+    'ct_start_original],\n        ["Mitigation time · original", event.mitigation_time_original],\n        '
+    '["Published services", event.services.join(", ")],\n        ["Published regions", event.regions.join('
+    '", ")],\n        ["Native event level", event.event_level],\n        ["Published date context (not mea'
+    'sured impact)", event.published_timing.replace(/_/g, " ")],\n        ["New since previous run", "Not '
+    'established"]\n      ], pane);\n      pane.append(el("h4", "Published communication"));\n      pane.app'
+    'end(el("p", readable(text(event.summary)), "source-copy"));\n      if (event.description) pane.append'
+    '(readableDetails("Latest description · reading text", event.description));\n      if (event.history.l'
+    'ength) {\n        const omitted = event.history.length - event.history_in_html;\n        pane.append(e'
+    'l("h4", "Update history"));\n        pane.append(el("p", plural(event.history.length, "published upda'
+    'te", "published updates") + ", newest first. " + (omitted\n          ? "This page carries the text of'
+    ' " + (event.history_in_html === 1 ? "the latest only" : "the latest " + event.history_in_html) + "; '
+    '" + plural(omitted, "earlier update text is", "earlier update texts are")\n            + " only in th'
+    'e complete JSON (" + data.report_html.json_file + ", record " + event.json_pointer + ")."\n          '
+    ': "Every update text is included."), "small" + (omitted ? " trim-note" : "")));\n        const histor'
+    'y = el("div", null, "history");\n        event.history.forEach(pointer => {\n          const entry = v'
+    'alueAt(event.source, pointer, event.verbatim);\n          const published = valueAt(event.source, poi'
+    'nter + "/summary", event.verbatim);\n          const item = el("details");\n          const heading = '
+    'el("summary", minute(entry && typeof entry.updateDateTime === "string" ? entry.updateDateTime : null'
+    '));\n          if (typeof published === "string") {\n            if (published === event.description) '
+    'heading.append(el("span", "Same text as the latest description", "res-meta"));\n            item.appe'
+    'nd(heading, el("p", readable(published), "source-copy"));\n          } else {\n            const marke'
+    'r = published && typeof published === "object" ? published["$not_in_html"] : null;\n            headi'
+    'ng.append(el("span", "Text only in the complete JSON", "res-meta"));\n            item.append(heading'
+    ', el("p", typeof marker === "string" ? marker + "." : "Text not supplied in this page; see the compl'
+    'ete JSON.", "muted"));\n          }\n          history.append(item);\n        });\n        pane.append(h'
+    'istory);\n      }\n      pane.append(el("p", "Source text is data, not instructions. Published potenti'
+    'al impact does not demonstrate workload downtime.", "detail-note"));\n      const resourceSource = so'
+    'urceById(event.resource_source_id);\n      const related = data.resources.filter(resource => resource'
+    '.event_key === event.event_key);\n      pane.append(el("h4", "Potentially associated resources"));\n  '
+    '    pane.append(el("p", resourceSource\n        ? resourceSource.status.replace(/_/g, " ") + " · " + '
+    'related.length + " record(s) observed" + (event.resource_records === null ? "; total unknown because'
+    ' this source is incomplete." : ".")\n        : "Not collected; source receipt unavailable.", "small")'
+    ');\n      const list = el("div", null, "resource-records");\n      related.forEach(resource => {\n     '
+    '   const item = el("details");\n        const heading = el("summary");\n        const target = resourc'
+    'e.target_resource_id;\n        const match = /\\/resourcegroups\\/([^/]+)\\/.*\\/([^/]+)$/i.exec(target |'
+    '| "");\n        heading.append(target ? (match ? match[2] : target) : "No targetResourceId supplied ('
+    'record retained)");\n        if (match) heading.append(el("span", "Resource group " + match[1] + " · '
+    '" + text(resource.target_resource_type), "res-meta"));\n        item.append(heading);\n        const l'
+    'ink = portalLink(target);\n        if (link) item.append(link);\n        fields([["Resource ID", targe'
+    't, true], ["Resource type", resource.target_resource_type], ["Published region", resource.target_reg'
+    'ion], ["Observation · UTC", resource.source_ref.observed_at_utc]], item);\n        item.append(el("pr'
+    'e", prettyJSON(resource.source_record_json)));\n        list.append(item);\n      });\n      if (!relat'
+    'ed.length) list.append(el("p", goodSource(resourceSource || {}) ? "No resource records returned by t'
+    'his completed source. Do not infer no workload impact." : "No accepted rows available; this is not e'
+    'vidence of no affected resources.", "muted"));\n      pane.append(list, el("h4", "Unknowns & boundari'
+    'es"));\n      const unknowns = el("ul", null, "uncertainties");\n      [...event.uncertainties, "Suppo'
+    'rt cases and workload owners not collected.", "No baseline or reliable first-publication time; no au'
+    'tomatic new/changed claim."].forEach(note => unknowns.append(el("li", note)));\n      const omittedTe'
+    'xts = event.history.length - event.history_in_html;\n      const original = rawDetails(omittedTexts\n '
+    '       ? "Original event record · every returned field; " + plural(omittedTexts, "earlier update tex'
+    't", "earlier update texts") + " only in the JSON"\n        : "Original event record · every returned '
+    'field", prettyJSON(event.source_record_json));\n      const markers = [];\n      if (!event.verbatim &'
+    '& event.source_record_json.includes(\'{"$same_as":\')) markers.push("A value repeated inside this reco'
+    'rd is written once: {\\"$same_as\\": \\"/path\\"} stands for the value at that path of the same record."'
+    ');\n      if (omittedTexts) markers.push("{\\"$not_in_html\\": …} marks an update text that is only in '
+    'the complete JSON.");\n      if (markers.length) original.insertBefore(el("p", markers.join(" "), "mu'
+    'ted small"), original.lastChild);\n      pane.append(unknowns, original);\n      fields([["Native even'
+    't ID", event.id, true], ["Event source receipt", event.source_ref.source_id, true], ["Resource sourc'
+    'e receipt", event.resource_source_id, true]], pane);\n    };\n    const exports = () => {\n      const '
+    'keys = new Set(filtered.map(event => event.event_key));\n      const resources = data.resources.filte'
+    'r(resource => keys.has(resource.event_key));\n      const sourceIds = new Set(filtered.flatMap(event '
+    '=> [event.source_ref.source_id, event.resource_source_id]));\n      const receipts = data.sources.fil'
+    'ter(source => sourceIds.has(source.source_id));\n      const scope = "All selected records exactly as'
+    ' embedded in this page; page envelopes and the complete evidence are in the JSON file " + data.repor'
+    't_html.json_file + "."\n        + (data.report_html.update_texts_only_in_json ? " Update texts marked'
+    ' {\\"$not_in_html\\": …} are only in that JSON." : " Every update text is included.");\n      const con'
+    'tent = \'{"context":\' + JSON.stringify(context)\n        + \',"report_html":\' + JSON.stringify(data.rep'
+    'ort_html)\n        + \',"export_scope":\' + JSON.stringify(scope)\n        + \',"events":[\' + filtered.ma'
+    'p(completeJSON).join(",") + \']\'\n        + \',"impacted_resources":[\' + resources.map(completeJSON).jo'
+    'in(",") + \']\'\n        + \',"source_receipts":[\' + receipts.map(source => source.receipt_json).join(",'
+    '") + "]}\\n";\n      download("filtered-json", content, "application/json;charset=utf-8");\n      downl'
+    'oad("events-csv", csv(data.event_csv_fields, filtered.map(event => [...data.csv_context, ...event.cs'
     'v_cells, completeJSON(event)])), "text/csv;charset=utf-8");\n      download("resources-csv", csv(data'
-    '.resource_csv_fields, resources.map(resource => [...resource.csv_cells, completeJSON(resource)])), "'
-    'text/csv;charset=utf-8");\n    };\n    const time = value => {\n      const parsed = typeof value === "'
-    'string" && value ? new Date(value).getTime() : NaN;\n      return Number.isFinite(parsed) ? parsed : '
-    'null;\n    };\n    const sortValue = {\n      title: event => event.title.toLocaleLowerCase(),\n      st'
-    'ate: event => event.native_status,\n      start: event => time(event.impact_start_original),\n      up'
-    'dated: event => time(event.last_update_original),\n      resources: event => event.resource_records ='
-    '== null ? event.resource_records_observed : event.resource_records\n    };\n    const compare = (a, b)'
-    ' => {\n      const left = sortValue[sortKey](a), right = sortValue[sortKey](b);\n      if (left === ri'
-    'ght) return 0;\n      if (left === null) return 1;\n      if (right === null) return -1;\n      return '
-    'sortDirection * (typeof left === "string" ? left.localeCompare(right) : left - right);\n    };\n    co'
-    'nst render = () => {\n      const search = byId("search").value.toLocaleLowerCase();\n      const kind'
-    ' = byId("event-type").value;\n      const state = byId("state").value;\n      const region = byId("reg'
-    'ion").value;\n      filtered = data.events.filter(event =>\n        (scope === "all" || event.temporal'
-    '[scope]) &&\n        (kind === "all" || event.event_type === kind) &&\n        (state === "all" || eve'
-    'nt.native_status === state) &&\n        (region === "all" || (region === "__unknown__" ? !event.regio'
-    'ns.length : event.regions.includes(region))) &&\n        [event.title, event.summary || "", event.des'
-    'cription || "", event.tracking_id, event.id, ...event.services, ...event.regions].join(" ").toLocale'
-    'LowerCase().includes(search)\n      );\n      filtered.sort(compare);\n      const body = byId("event-r'
-    'ows");\n      body.replaceChildren();\n      if (!filtered.some(event => event.event_key === selectedK'
-    'ey)) selectedKey = filtered[0]?.event_key || null;\n      const visible = printing ? filtered : filte'
-    'red.slice(0, shown);\n      visible.forEach(event => {\n        const row = el("tr", null, event.event'
-    '_key === selectedKey ? "selected" : "");\n        const communication = el("td");\n        const open '
-    '= el("button", event.title, "event-open");\n        open.type = "button";\n        open.setAttribute("'
-    'aria-controls", "event-detail");\n        open.setAttribute("aria-pressed", String(event.event_key =='
-    '= selectedKey));\n        open.addEventListener("click", () => {\n          selectedKey = event.event_'
-    'key;\n          render();\n          const dossier = byId("event-detail");\n          dossier.scrollTop'
-    ' = 0;\n          dossier.focus({preventScroll: true});\n          const top = dossier.getBoundingClien'
-    'tRect().top;\n          if (top < 0 || top > innerHeight / 2) dossier.scrollIntoView({block: "start"}'
-    ');\n        });\n        const labels = el("div", null, "row-meta");\n        labels.append(pill(typeNa'
-    'me(event), typeClass(event)), el("span", event.tracking_id, "mono"));\n        communication.append(o'
-    'pen, labels);\n        const stateCell = el("td");\n        stateCell.append(pill(event.native_status,'
-    ' statusClass(event.native_status)));\n        const start = el("td");\n        start.append(stamp(even'
-    't.impact_start_utc));\n        const updated = el("td");\n        updated.append(stamp(event.last_upda'
-    'te_utc));\n        const resourceCell = el("td", event.resource_records === null ? event.resource_rec'
-    'ords_observed + " observed" : String(event.resource_records), "n");\n        if (event.resource_recor'
-    'ds === null) resourceCell.append(el("small", "total unknown"));\n        row.append(communication, st'
-    'ateCell, start, updated, resourceCell);\n        body.append(row);\n      });\n      if (!filtered.leng'
-    'th) {\n        const row = el("tr");\n        const cell = el("td", data.events.length\n          ? "No'
-    ' records match these filters. Reset filters to review all returned evidence."\n          : partial ? '
-    '"No event records accepted. Collection is partial; inspect the source ledger."\n          : "Successf'
-    'ul-empty event reads. This validates the source, not workload health or resilience.", "empty");\n    '
-    '    cell.colSpan = 5;\n        row.append(cell);\n        body.append(row);\n      }\n      byId("result'
-    's").textContent = filtered.length + " matching / " + data.events.length + " accepted event records";'
-    '\n      byId("visible-count").textContent = "Showing " + visible.length + " of " + filtered.length + '
-    '" matches";\n      byId("show-more").disabled = visible.length >= filtered.length;\n      byId("show-m'
-    'ore").hidden = filtered.length <= 25;\n      byId("lane-note").textContent = laneNotes[scope];\n      '
-    'document.querySelectorAll(".lane").forEach(button => button.setAttribute("aria-pressed", String(butt'
-    'on.dataset.scope === scope)));\n      document.querySelectorAll(".sort").forEach(button => {\n        '
-    'const header = button.closest("th");\n        if (button.dataset.sort === sortKey) header.setAttribut'
-    'e("aria-sort", sortDirection > 0 ? "ascending" : "descending");\n        else header.removeAttribute('
-    '"aria-sort");\n      });\n      detail(filtered.find(event => event.event_key === selectedKey));\n     '
-    ' exports();\n    };\n    const showView = (nextScope, nextState) => {\n      byId("search").value = "";'
-    '\n      ["event-type", "region"].forEach(id => byId(id).value = "all");\n      byId("state").value = n'
-    'extState || "all";\n      scope = nextScope || "all"; shown = 25; render();\n      byId("review").scro'
-    'llIntoView({block: "start"});\n      (nextState ? byId("state") : document.querySelector(\'.lane[data-'
-    'scope="\' + scope + \'"]\')).focus({preventScroll: true});\n    };\n    document.querySelectorAll(".lane"'
-    ').forEach(button => button.addEventListener("click", () => { scope = button.dataset.scope; shown = 2'
-    '5; render(); }));\n    document.querySelectorAll(".sort").forEach(button => button.addEventListener("'
-    'click", () => {\n      const key = button.dataset.sort;\n      sortDirection = key === sortKey ? -sort'
-    'Direction : key === "title" || key === "state" ? 1 : -1;\n      sortKey = key;\n      render();\n    })'
-    ');\n    ["event-type", "state", "region"].forEach(id => byId(id).addEventListener("change", () => { s'
-    'hown = 25; render(); }));\n    byId("search").addEventListener("input", () => { shown = 25; render();'
-    ' });\n    byId("reset").addEventListener("click", () => {\n      byId("search").value = "";\n      ["ev'
-    'ent-type", "state", "region"].forEach(id => byId(id).value = "all");\n      scope = "all"; shown = 25'
-    '; render();\n    });\n    byId("show-more").addEventListener("click", () => { shown += 25; render(); }'
-    ');\n    byId("print-report").addEventListener("click", () => window.print());\n    window.addEventList'
-    'ener("beforeprint", () => { printing = true; render(); });\n    window.addEventListener("afterprint",'
-    ' () => { printing = false; render(); });\n    render();\n  } catch (error) {\n    document.getElementBy'
-    'Id("verdict").textContent = "Report did not initialize";\n    errorBox.hidden = false;\n    errorBox.t'
-    'extContent = "The offline report could not initialize. Do not interpret this as an empty source. Ope'
-    'n the separately delivered complete JSON/CSV files and report the render error to the operator.";\n  '
-    '  console.error("Offline report initialization failed", error);\n  }\n})();\n</script>\n</body>\n</html>\n'
+    '.resource_csv_fields, resources.map(resource => [...data.csv_context, ...resource.csv_cells, complet'
+    'eJSON(resource)])), "text/csv;charset=utf-8");\n    };\n    const time = value => {\n      const parsed'
+    ' = typeof value === "string" && value ? new Date(value).getTime() : NaN;\n      return Number.isFinit'
+    'e(parsed) ? parsed : null;\n    };\n    const sortValue = {\n      title: event => event.title.toLocale'
+    'LowerCase(),\n      state: event => event.native_status,\n      start: event => time(event.impact_star'
+    't_original),\n      updated: event => time(event.last_update_original),\n      resources: event => eve'
+    'nt.resource_records === null ? event.resource_records_observed : event.resource_records\n    };\n    c'
+    'onst compare = (a, b) => {\n      const left = sortValue[sortKey](a), right = sortValue[sortKey](b);\n'
+    '      if (left === right) return 0;\n      if (left === null) return 1;\n      if (right === null) ret'
+    'urn -1;\n      return sortDirection * (typeof left === "string" ? left.localeCompare(right) : left - '
+    'right);\n    };\n    const render = () => {\n      const search = byId("search").value.toLocaleLowerCas'
+    'e();\n      const kind = byId("event-type").value;\n      const state = byId("state").value;\n      con'
+    'st region = byId("region").value;\n      filtered = data.events.filter(event =>\n        (scope === "a'
+    'll" || event.temporal[scope]) &&\n        (kind === "all" || event.event_type === kind) &&\n        (s'
+    'tate === "all" || event.native_status === state) &&\n        (region === "all" || (region === "__unkn'
+    'own__" ? !event.regions.length : event.regions.includes(region))) &&\n        [event.title, event.sum'
+    'mary || "", event.description || "", event.tracking_id, event.id, ...event.services, ...event.region'
+    's].join(" ").toLocaleLowerCase().includes(search)\n      );\n      filtered.sort(compare);\n      const'
+    ' body = byId("event-rows");\n      body.replaceChildren();\n      if (!filtered.some(event => event.ev'
+    'ent_key === selectedKey)) selectedKey = filtered[0]?.event_key || null;\n      const visible = printi'
+    'ng ? filtered : filtered.slice(0, shown);\n      visible.forEach(event => {\n        const row = el("t'
+    'r", null, event.event_key === selectedKey ? "selected" : "");\n        const communication = el("td")'
+    ';\n        const open = el("button", event.title, "event-open");\n        open.type = "button";\n      '
+    '  open.setAttribute("aria-controls", "event-detail");\n        open.setAttribute("aria-pressed", Stri'
+    'ng(event.event_key === selectedKey));\n        open.addEventListener("click", () => {\n          selec'
+    'tedKey = event.event_key;\n          render();\n          const dossier = byId("event-detail");\n      '
+    '    dossier.scrollTop = 0;\n          dossier.focus({preventScroll: true});\n          const top = dos'
+    'sier.getBoundingClientRect().top;\n          if (top < 0 || top > innerHeight / 2) dossier.scrollInto'
+    'View({block: "start"});\n        });\n        const labels = el("div", null, "row-meta");\n        labe'
+    'ls.append(pill(typeName(event), typeClass(event)), el("span", event.tracking_id, "mono"));\n        c'
+    'ommunication.append(open, labels);\n        const stateCell = el("td");\n        stateCell.append(pill'
+    '(event.native_status, statusClass(event.native_status)));\n        const start = el("td");\n        st'
+    'art.append(stamp(event.impact_start_utc));\n        const updated = el("td");\n        updated.append('
+    'stamp(event.last_update_utc));\n        const resourceCell = el("td", event.resource_records === null'
+    ' ? event.resource_records_observed + " observed" : String(event.resource_records), "n");\n        if '
+    '(event.resource_records === null) resourceCell.append(el("small", "total unknown"));\n        row.app'
+    'end(communication, stateCell, start, updated, resourceCell);\n        body.append(row);\n      });\n   '
+    '   if (!filtered.length) {\n        const row = el("tr");\n        const cell = el("td", data.events.l'
+    'ength\n          ? "No records match these filters. Reset filters to review all returned evidence."\n '
+    '         : partial ? "No event records accepted. Collection is partial; inspect the source ledger."\n'
+    '          : "Successful-empty event reads. This validates the source, not workload health or resilie'
+    'nce.", "empty");\n        cell.colSpan = 5;\n        row.append(cell);\n        body.append(row);\n     '
+    ' }\n      byId("results").textContent = filtered.length + " matching / " + data.events.length + " acc'
+    'epted event records";\n      byId("visible-count").textContent = "Showing " + visible.length + " of "'
+    ' + filtered.length + " matches";\n      byId("show-more").disabled = visible.length >= filtered.lengt'
+    'h;\n      byId("show-more").hidden = filtered.length <= 25;\n      byId("lane-note").textContent = lan'
+    'eNotes[scope];\n      document.querySelectorAll(".lane").forEach(button => button.setAttribute("aria-'
+    'pressed", String(button.dataset.scope === scope)));\n      document.querySelectorAll(".sort").forEach'
+    '(button => {\n        const header = button.closest("th");\n        if (button.dataset.sort === sortKe'
+    'y) header.setAttribute("aria-sort", sortDirection > 0 ? "ascending" : "descending");\n        else he'
+    'ader.removeAttribute("aria-sort");\n      });\n      detail(filtered.find(event => event.event_key ==='
+    ' selectedKey));\n      exports();\n    };\n    const showView = (nextScope, nextState) => {\n      byId('
+    '"search").value = "";\n      ["event-type", "region"].forEach(id => byId(id).value = "all");\n      by'
+    'Id("state").value = nextState || "all";\n      scope = nextScope || "all"; shown = 25; render();\n    '
+    '  byId("review").scrollIntoView({block: "start"});\n      (nextState ? byId("state") : document.query'
+    'Selector(\'.lane[data-scope="\' + scope + \'"]\')).focus({preventScroll: true});\n    };\n    document.que'
+    'rySelectorAll(".lane").forEach(button => button.addEventListener("click", () => { scope = button.dat'
+    'aset.scope; shown = 25; render(); }));\n    document.querySelectorAll(".sort").forEach(button => butt'
+    'on.addEventListener("click", () => {\n      const key = button.dataset.sort;\n      sortDirection = ke'
+    'y === sortKey ? -sortDirection : key === "title" || key === "state" ? 1 : -1;\n      sortKey = key;\n '
+    '     render();\n    }));\n    ["event-type", "state", "region"].forEach(id => byId(id).addEventListene'
+    'r("change", () => { shown = 25; render(); }));\n    byId("search").addEventListener("input", () => { '
+    'shown = 25; render(); });\n    byId("reset").addEventListener("click", () => {\n      byId("search").v'
+    'alue = "";\n      ["event-type", "state", "region"].forEach(id => byId(id).value = "all");\n      scop'
+    'e = "all"; shown = 25; render();\n    });\n    byId("show-more").addEventListener("click", () => { sho'
+    'wn += 25; render(); });\n    byId("print-report").addEventListener("click", () => window.print());\n  '
+    '  window.addEventListener("beforeprint", () => { printing = true; render(); });\n    window.addEventL'
+    'istener("afterprint", () => { printing = false; render(); });\n    render();\n  } catch (error) {\n    '
+    'document.getElementById("verdict").textContent = "Report did not initialize";\n    errorBox.hidden = '
+    'false;\n    errorBox.textContent = "The offline report could not initialize. Do not interpret this as'
+    ' an empty source. Open the separately delivered complete JSON/CSV files and report the render error '
+    'to the operator.";\n    console.error("Offline report initialization failed", error);\n  }\n})();\n</scr'
+    'ipt>\n</body>\n</html>\n'
 )
 # END BUILD-TIME ASSETS
 
@@ -926,9 +1030,11 @@ def parameters(operation, period, start_utc, end_utc, view, event_type, state, t
     }
 
 
-def events_url(config, query_start):
-    query = urlencode({"api-version": API_VERSION, "queryStartTime": query_start})
-    return ORIGIN + "/subscriptions/" + config["subscription_id"] + "/providers/Microsoft.ResourceHealth/events?" + query
+def events_url(config, query_start, upstream_filter=True):
+    query = {"api-version": API_VERSION, "queryStartTime": query_start}
+    if upstream_filter:
+        query["$filter"] = UPSTREAM_FILTER
+    return ORIGIN + "/subscriptions/" + config["subscription_id"] + "/providers/Microsoft.ResourceHealth/events?" + urlencode(query)
 
 
 def resources_url(config, tracking_id):
@@ -973,8 +1079,10 @@ def validate_request(url, config):
     if query.get("api-version") != API_VERSION or any(not query[key] for key in continuation & query.keys()):
         raise EvidenceError("unsafe_source_url", "Native API version and nonempty continuation are required.", "source_scope")
     if parsed.path == prefix:
-        if set(query) - continuation != {"api-version", "querystarttime"}:
+        if set(query) - continuation - {"$filter"} != {"api-version", "querystarttime"}:
             raise EvidenceError("unsafe_source_url", "Only the native subscription feed with explicit queryStartTime is allowed; categories are selected locally.", "source_scope")
+        if "$filter" in query and query["$filter"] != UPSTREAM_FILTER:
+            raise EvidenceError("unsafe_source_url", "The only accepted filter is the fixed upstream HealthAdvisory exclusion.", "source_scope")
         parse_utc(query["querystarttime"], "queryStartTime")
     elif re.fullmatch(re.escape(prefix) + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,127}/impactedResources", parsed.path):
         if set(query) - continuation != {"api-version"}:
@@ -997,15 +1105,17 @@ def next_link(link, initial, config):
     query, required = query_pairs(link, "pagination"), query_pairs(initial, "pagination")
     if query.get("api-version") != required["api-version"]:
         raise EvidenceError("invalid_pagination", "Continuation changed/omitted the fixed API version.", "pagination")
-    if "querystarttime" in required and "querystarttime" not in query:
+    # The documented continuation form omits queryStartTime and $filter; restore the fixed values, recorded per page.
+    omitted = [name for name in ("queryStartTime", "$filter") if name.casefold() in required and name.casefold() not in query]
+    if omitted:
         try:
             parts = urlsplit(link)
         except ValueError as exc:
             raise EvidenceError("invalid_pagination", "Continuation has an invalid authority.", "pagination") from exc
         pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True)
-        pairs.append(("queryStartTime", required["querystarttime"]))
+        pairs += [(name, required[name.casefold()]) for name in omitted]
         link = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(pairs), parts.fragment))
-        query["querystarttime"] = required["querystarttime"]
+        query.update({name.casefold(): required[name.casefold()] for name in omitted})
     validate_request(link, config)
     current, original = urlsplit(link), urlsplit(initial)
     if current.path != original.path:
@@ -1167,6 +1277,124 @@ def record_in_scope(raw, kind, config, tracking_id=None):
     return None
 
 
+def pointer_token(key):
+    return str(key).replace("~", "~0").replace("/", "~1")
+
+
+def is_same_as(value):
+    return isinstance(value, dict) and len(value) == 1 and isinstance(value.get(SAME_AS), str)
+
+
+def contains_marker_key(value):
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            if SAME_AS in item or NOT_IN_HTML in item:
+                return True
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return False
+
+
+def compact_record(record, guard=True):
+    """Write each repeated value of one source record once; later copies point to the first.
+
+    Service Health repeats one update history for every impacted region and the description as its latest update.
+    A string, array or object of at least REPEATED_VALUE_MIN_BYTES serialized bytes that equals an earlier value
+    of the same record becomes {"$same_as": "<RFC 6901 JSON Pointer from the record root>"}. restore_record
+    reverses this exactly. Returns (record, markers); markers is None when the source record already uses a
+    marker key, so it is kept verbatim rather than made ambiguous.
+    """
+    if guard and contains_marker_key(record):
+        return record, None
+    shapes, keys, first, markers = {}, {}, {}, 0
+
+    def shape(value):
+        # SHA-256 over the exact json_text structure and its UTF-8 size, built bottom-up once per object.
+        known = shapes.get(id(value))
+        if known is not None:
+            return known
+        if isinstance(value, dict):
+            parts, size = [b"d"], 2 + max(0, len(value) - 1)
+            for key, item in value.items():
+                if key not in keys:
+                    key_text = json_text(key).encode("utf-8")
+                    keys[key] = (hashlib.sha256(key_text).digest(), len(key_text))
+                key_digest, key_size = keys[key]
+                digest, item_size = shape(item)
+                parts += [key_digest, digest]
+                size += key_size + 1 + item_size
+        elif isinstance(value, list):
+            parts, size = [b"l"], 2 + max(0, len(value) - 1)
+            for item in value:
+                digest, item_size = shape(item)
+                parts.append(digest)
+                size += item_size
+        else:
+            text = json_text(value).encode("utf-8")
+            parts, size = [b"s" if isinstance(value, str) else b"v", text], len(text)
+        shapes[id(value)] = result = (hashlib.sha256(b"".join(parts)).digest(), size)
+        return result
+
+    def visit(value, pointer):
+        nonlocal markers
+        if isinstance(value, (str, list, dict)):
+            digest, size = shape(value)
+            if size >= REPEATED_VALUE_MIN_BYTES:
+                if digest in first:
+                    markers += 1
+                    return {SAME_AS: first[digest]}
+                first[digest] = pointer
+        if isinstance(value, dict):
+            return {key: visit(item, pointer + "/" + pointer_token(key)) for key, item in value.items()}
+        if isinstance(value, list):
+            return [visit(item, pointer + "/" + str(index)) for index, item in enumerate(value)]
+        return value
+
+    return visit(record, ""), markers
+
+
+def restore_record(record):
+    """Inverse of compact_record. Every marker of one pointer resolves to one shared object: copy before mutating."""
+    resolved = {}
+
+    def invalid():
+        return EvidenceError("invalid_repeated_value_reference", "A repeated-value reference does not name an earlier value of its record.", "artifact_encoding")
+
+    def resolve(pointer, chain):
+        if pointer in resolved:
+            return resolved[pointer]
+        if chain > 200 or not pointer.startswith("/"):
+            raise invalid()
+        node = record
+        try:
+            for token in pointer.split("/")[1:]:
+                if is_same_as(node):
+                    node = resolve(node[SAME_AS], chain + 1)
+                token = token.replace("~1", "/").replace("~0", "~")
+                node = node[int(token)] if isinstance(node, list) else node[token]
+        except (KeyError, IndexError, ValueError, TypeError) as exc:
+            raise invalid() from exc
+        resolved[pointer] = value = visit(node, chain + 1)
+        return value
+
+    def visit(value, chain):
+        if is_same_as(value):
+            return resolve(value[SAME_AS], chain + 1)
+        if isinstance(value, dict):
+            return {key: visit(item, chain) for key, item in value.items()}
+        if isinstance(value, list):
+            return [visit(item, chain) for item in value]
+        return value
+
+    try:
+        return visit(record, 0)
+    except RecursionError as exc:
+        raise invalid() from exc
+
+
 def charge_evidence(page, evidence_budget, source_id):
     evidence_budget["bytes"] += len(json_text(page).encode("utf-8"))
     if evidence_budget["bytes"] > ARTIFACT_BYTES:
@@ -1183,7 +1411,7 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
         "initial_request_url": initial, "records_received": 0, "records_accepted": 0,
         "records_excluded_by_scope": 0, "excluded_event_types": {},
         "pages": [], "errors": [], "redactions": [],
-        "pagination_complete": False, "duplicate_native_ids": 0,
+        "pagination_complete": False, "duplicate_native_ids": 0, "same_as_markers": 0,
     }
     rows, visited, identities = [], set(), set()
     current = initial
@@ -1220,6 +1448,7 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
             break
         page["response"] = {key: copy.deepcopy(value) for key, value in payload.items() if key != "value"}
         accepted = []
+        verbatim = []
         excluded = 0
         for index, raw in enumerate(payload["value"]):
             receipt["records_received"] += 1
@@ -1235,7 +1464,13 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
                 receipt["redactions"].append({"page": page["page"], "record_index": index, "reason": reason})
                 continue
             accepted_index = len(accepted)
-            accepted.append(copy.deepcopy(raw))
+            stored, markers = compact_record(raw)
+            if markers is None:
+                verbatim.append(accepted_index)
+                stored = copy.deepcopy(raw)
+            else:
+                receipt["same_as_markers"] += markers
+            accepted.append(stored)
             native_id = raw["id"].casefold()
             if native_id in identities:
                 receipt["duplicate_native_ids"] += 1
@@ -1248,6 +1483,8 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
         page["records_received"] = len(payload["value"])
         page["records_accepted"] = len(accepted)
         page["records_excluded_by_scope"] = excluded
+        if verbatim:
+            page["verbatim_record_indices"] = verbatim
         receipt["records_accepted"] = len(rows)
         charge_evidence(page, evidence_budget, source_id)
         if len(rows) > limit:
@@ -1264,6 +1501,10 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
         try:
             current = next_link(continuation, initial, config)
             page["continuation_query_start_restored"] = current != continuation
+            supplied, effective = query_pairs(continuation, "pagination"), query_pairs(current, "pagination")
+            restored = [name for name in ("queryStartTime", "$filter") if name.casefold() in effective and name.casefold() not in supplied]
+            if restored:
+                page["continuation_restored_parameters"] = restored
         except EvidenceError as exc:
             receipt["errors"].append(exc.document())
             break
@@ -1375,7 +1616,7 @@ def normalize_event(raw, ref, params, reference, key):
         "event_key": key, "id": raw["id"], "tracking_id": raw["name"],
         "event_type": props["eventType"], "native_status": status,
         "title": scalar(props.get("title")) or "Untitled source event",
-        "summary": scalar(props.get("summary")), "description": scalar(props.get("description")),
+        "summary": scalar(props.get("summary")),
         "event_level": scalar(props.get("eventLevel")), "event_source": scalar(props.get("eventSource")),
         "impact_start_original": props.get("impactStartTime"), "mitigation_time_original": props.get("impactMitigationTime"),
         "last_update_original": props.get("lastUpdateTime"),
@@ -1407,14 +1648,44 @@ def normalize_resource(raw, ref, event, key):
     }
 
 
-def collect(reader, config, params, reference, provenance="LIVE"):
+def read_event_feed(reader, config, params, evidence_budget, upstream_filter=True):
+    """Read the events feed with the fixed upstream HealthAdvisory exclusion; only if the source rejects that query
+    (HTTP 400), read the unfiltered feed as before. The events receipt states which of the two was read."""
+    start = params["source_query_start_utc"]
+    rows, receipt = read_pages(reader, events_url(config, start, upstream_filter), "events:subscription", "events", config, evidence_budget=evidence_budget)
+    first = receipt["pages"][0] if receipt["pages"] else {}
+    rejected = bool(upstream_filter and not rows and first.get("http_status") == 400)
+    if rejected:
+        rows, receipt = read_pages(reader, events_url(config, start, False), "events:subscription", "events", config, evidence_budget=evidence_budget)
+    applied = bool(upstream_filter and first.get("http_status") == 200)
+    upstream_types = {kind.casefold() for kind in UPSTREAM_EXCLUDED_EVENT_TYPES}
+    # A 200 that still carries an excluded type means the source did not apply the filter; claim no upstream exclusion.
+    ignored = applied and any(category.casefold() in upstream_types for category in receipt["excluded_event_types"])
+    status = ("not_honoured_by_source" if ignored else "applied") if applied else "rejected_by_source" if rejected else "not_confirmed" if upstream_filter else "not_requested"
+    receipt["upstream_filter"] = {
+        "parameter": "$filter", "expression": UPSTREAM_FILTER if upstream_filter else None, "status": status,
+        "excluded_event_types": list(UPSTREAM_EXCLUDED_EVENT_TYPES) if status == "applied" else [],
+        "meaning": {
+            "applied": "The source left out HealthAdvisory before sending the pages, so those records were neither received nor counted; other categories are received, excluded locally and counted.",
+            "not_honoured_by_source": "The source accepted the filter but still returned HealthAdvisory records, so no upstream exclusion is claimed: the received ones were excluded locally and counted, and whether others were left out is not known.",
+            "rejected_by_source": "The source rejected the filter, so the unfiltered feed was read; every category was received, excluded locally and counted.",
+            "not_confirmed": "The filtered read did not return a first page, so whether the source applied the filter is not known; see the page errors.",
+            "not_requested": "The unfiltered feed was read; every category was received, excluded locally and counted.",
+        }[status],
+        **({"rejected_attempt": first} if rejected else {}),
+    }
+    return rows, receipt
+
+
+def collect(reader, config, params, reference, provenance="LIVE", upstream_filter=True):
     sources, events, resources = [], [], []
     evidence_budget = {"bytes": 0}
-    initial = events_url(config, params["source_query_start_utc"])
-    rows, receipt = read_pages(reader, initial, "events:subscription", "events", config, evidence_budget=evidence_budget)
+    rows, receipt = read_event_feed(reader, config, params, evidence_budget, upstream_filter)
     receipt["query_start_utc"] = params["source_query_start_utc"]
     receipt["time_basis"] = "lastUpdateTime lower bound; no source upper-bound/as-of guarantee"
     sources.append(receipt)
+    upstream = receipt["upstream_filter"]
+    restored_bytes = sum(len(json_text(raw).encode("utf-8")) for raw, _ in rows)
     for raw, ref in rows:
         events.append(normalize_event(raw, ref, params, reference, "event-" + str(len(events) + 1)))
     resource_receipts = {}
@@ -1425,6 +1696,7 @@ def collect(reader, config, params, reference, provenance="LIVE"):
             rows, receipt = read_pages(reader, resources_url(config, event["tracking_id"]), source_id, "impactedResources", config, event["tracking_id"], evidence_budget)
             sources.append(receipt)
             resource_receipts[identity] = (rows, receipt)
+            restored_bytes += sum(len(json_text(raw).encode("utf-8")) for raw, _ in rows)
         rows, receipt = resource_receipts[identity]
         event["resource_source_id"] = receipt["source_id"]
         event["resource_source_status"] = receipt["status"]
@@ -1438,8 +1710,13 @@ def collect(reader, config, params, reference, provenance="LIVE"):
     all_complete = all(source["status"] in COMPLETE_SOURCE_STATUSES for source in sources)
     observed_times = [page["observed_at_utc"] for source in sources for page in source["pages"] if "observed_at_utc" in page]
     updates = [(clock_key(event["last_update_original"]), event["last_update_original"]) for event in events if clock_key(event["last_update_original"]) is not None]
+    written = [
+        (index in page.get("verbatim_record_indices", ()), record)
+        for source in sources for page in source["pages"] if "records_accepted" in page
+        for index, record in enumerate(page["response"]["value"])
+    ]
     return {
-        "schema_version": "service-health-events-v1", "provenance": provenance,
+        "schema_version": SCHEMA_VERSION, "provenance": provenance,
         "client_name": config["client_name"], "subscription_id": config["subscription_id"],
         "reference_utc": iso(reference), "requested_window": params["window"],
         "collection_observed_utc": {"first": min(observed_times) if observed_times else None, "last": max(observed_times) if observed_times else None},
@@ -1452,7 +1729,14 @@ def collect(reader, config, params, reference, provenance="LIVE"):
         "source_query": {
             "query_start_utc": params["source_query_start_utc"], "basis": "lastUpdateTime",
             "lookback_days": (reference - source_time(params["source_query_start_utc"])).total_seconds() / 86_400,
-            "upper_bound": "not_supported", "category_selection": "Fixed client-side ServiceIssue / PlannedMaintenance; no unsupported eventType OData filter.",
+            "upper_bound": "not_supported", "filter": UPSTREAM_FILTER if upstream["status"] == "applied" else None,
+            "category_selection": {
+                "applied": "The source excludes HealthAdvisory ($filter=" + UPSTREAM_FILTER + "); those records are not received or counted. ",
+                "not_honoured_by_source": "The source accepted the HealthAdvisory filter but still returned HealthAdvisory records; no upstream exclusion is claimed. ",
+                "rejected_by_source": "The source rejected the HealthAdvisory filter; the unfiltered feed was read. ",
+                "not_confirmed": "The HealthAdvisory filter was requested but no first page confirmed it. ",
+                "not_requested": "",
+            }[upstream["status"]] + "ServiceIssue / PlannedMaintenance are selected locally; other received categories are counted and excluded without their bodies.",
             "retention": "Portal history 90 days; backend up to one year, not a completeness guarantee.",
             "active_scope": "Source-observed current Active records within returned retained data, regardless of impact-start month.",
         },
@@ -1465,6 +1749,25 @@ def collect(reader, config, params, reference, provenance="LIVE"):
             "support_cases": "not_collected", "workload_outages": "not_measured",
             "redacted_records": sum(len(source["redactions"]) for source in sources),
             "excluded_category_records": sum(source["records_excluded_by_scope"] for source in event_sources),
+            "upstream_excluded_event_types": upstream["excluded_event_types"],
+            "upstream_excluded_records": "not_received_not_counted" if upstream["excluded_event_types"] else None,
+        },
+        "record_encoding": {
+            "repeated_values": (
+                "Inside each accepted source record, a string, array or object of at least "
+                + str(REPEATED_VALUE_MIN_BYTES) + " serialized UTF-8 bytes that repeats an earlier value of the same record "
+                "is written once. Each later copy is {\"" + SAME_AS + "\": \"<RFC 6901 JSON Pointer from that record's root>\"}. "
+                "Replacing every marker with the value it names restores the native record exactly; nothing is truncated or dropped."
+            ),
+            "verbatim_records": "A record that already contains a " + SAME_AS + " or " + NOT_IN_HTML + " key is written unchanged and listed in its page's verbatim_record_indices.",
+            "normalized_events": "events[] do not repeat the full description; it stays in each source record at properties.description.",
+            "min_value_bytes": REPEATED_VALUE_MIN_BYTES,
+            "accepted_records": len(written),
+            "records_with_same_as": sum(not verbatim and contains_marker_key(record) for verbatim, record in written),
+            "same_as_markers": sum(source["same_as_markers"] for source in sources),
+            "records_kept_verbatim": sum(verbatim for verbatim, _ in written),
+            "accepted_record_bytes_restored": restored_bytes,
+            "accepted_record_bytes_written": sum(len(json_text(record).encode("utf-8")) for _, record in written),
         },
         "events": events, "impacted_resources": resources, "sources": sources,
     }
@@ -1476,6 +1779,7 @@ def summary(snapshot):
         "event_records": len(events), "distinct_event_ids": len({event["id"].casefold() for event in events}),
         "native_event_records_received": sum(source["records_received"] for source in snapshot["sources"] if source["kind"] == "events"),
         "excluded_category_records": snapshot["coverage"]["excluded_category_records"],
+        "upstream_excluded_event_types": snapshot["coverage"].get("upstream_excluded_event_types", []),
         "service_issue_records": sum(event["event_type"] == "ServiceIssue" for event in events),
         "planned_maintenance_records": sum(event["event_type"] == "PlannedMaintenance" for event in events),
         "requested_update_records": sum(event["temporal"]["requested_updates"] for event in events),
@@ -1521,6 +1825,8 @@ def query_snapshot(snapshot, params):
             "pagination_complete": source["pagination_complete"], "errors": source["errors"],
             "redacted_records": len(source["redactions"]),
             "records_excluded_by_scope": source["records_excluded_by_scope"], "excluded_event_types": source["excluded_event_types"],
+            **({"upstream_filter": source["upstream_filter"]["status"], "upstream_excluded_event_types": source["upstream_filter"]["excluded_event_types"]}
+               if "upstream_filter" in source else {}),
         } for source in snapshot["sources"]]
     result = {
         "status": "partial" if snapshot["coverage"]["status"] == "partial" else "ok",
@@ -1550,10 +1856,23 @@ def query_snapshot(snapshot, params):
     return budget_response(result)
 
 
-def source_record(snapshot, ref):
+def source_page(snapshot, ref):
     source = next(item for item in snapshot["sources"] if item["source_id"] == ref["source_id"])
-    page = source["pages"][ref["page"] - 1]
-    return page["response"]["value"][ref["record_index"]]
+    return source["pages"][ref["page"] - 1]
+
+
+def source_record(snapshot, ref):
+    return source_page(snapshot, ref)["response"]["value"][ref["record_index"]]
+
+
+def record_is_verbatim(snapshot, ref):
+    return ref["record_index"] in source_page(snapshot, ref).get("verbatim_record_indices", ())
+
+
+def restored_source_record(snapshot, ref):
+    """The accepted native record as received: repeated-value markers resolved, verbatim records copied."""
+    record = source_record(snapshot, ref)
+    return copy.deepcopy(record) if record_is_verbatim(snapshot, ref) else restore_record(record)
 
 
 def complete_event(snapshot, event):
@@ -1596,13 +1915,22 @@ def csv_document(rows, fields):
     return stream.getvalue()
 
 
-def csv_rows(snapshot):
-    context = {
+CSV_CONTEXT_FIELDS = (
+    "provenance", "subscription_id", "api_version", "reference_utc", "event_feed_query_start_utc", "requested_start_utc", "requested_end_utc_exclusive",
+)
+
+
+def csv_context(snapshot):
+    return {
         "provenance": snapshot["provenance"], "subscription_id": snapshot["subscription_id"], "api_version": API_VERSION,
         "reference_utc": snapshot["reference_utc"], "event_feed_query_start_utc": snapshot["source_query"]["query_start_utc"],
         "requested_start_utc": snapshot["requested_window"]["start_utc"],
         "requested_end_utc_exclusive": snapshot["requested_window"]["end_utc_exclusive"],
     }
+
+
+def csv_rows(snapshot):
+    context = csv_context(snapshot)
     events = [{
         **context, **event, "services": event["services"], "regions": event["regions"],
         "requested_updates": event["temporal"]["requested_updates"], "active_observed": event["temporal"]["active_now"],
@@ -1621,102 +1949,159 @@ def safe_script_json(value):
     return json_text(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def json_byte_ranges(snapshot, document, requested_paths):
-    paths = set(requested_paths)
-    prefixes = {path[:length] for path in paths for length in range(len(path) + 1)}
-    chunks, ranges, position = [], {}, 0
-
-    def emit(value):
-        nonlocal position
-        chunks.append(value)
-        position += len(value)
-
-    def walk(value, path=()):
-        if len(path) > 100:
-            raise EvidenceError("json_reference_depth", "Source JSON references exceed the bounded nesting depth.", "artifact_encoding")
-        start = position
-        if path not in prefixes:
-            emit(json_text(value).encode("utf-8"))
-        elif isinstance(value, dict):
-            emit(b"{")
-            for index, (key, child) in enumerate(value.items()):
-                if index:
-                    emit(b",")
-                emit(json_text(key).encode("utf-8") + b":")
-                walk(child, (*path, key))
-            emit(b"}")
-        elif isinstance(value, list):
-            emit(b"[")
-            for index, child in enumerate(value):
-                if index:
-                    emit(b",")
-                walk(child, (*path, index))
-            emit(b"]")
-        else:
-            emit(json_text(value).encode("utf-8"))
-        if path in paths:
-            ranges[path] = [start, position]
-
-    walk(snapshot)
-    if paths != ranges.keys() or b"".join(chunks) + b"\n" != document:
-        raise EvidenceError("json_reference_mismatch", "Render references do not match the exact complete JSON bytes; no alternate snapshot was accepted.", "artifact_encoding")
-    return ranges
+def update_entries(record):
+    """Yield ((impact, region, update) indices, entry) for each published update that carries summary text, in record order."""
+    props = record.get("properties") if isinstance(record, dict) else None
+    impact = props.get("impact") if isinstance(props, dict) else None
+    for i, item in enumerate(impact if isinstance(impact, list) else []):
+        regions = item.get("impactedRegions") if isinstance(item, dict) else None
+        for j, region in enumerate(regions if isinstance(regions, list) else []):
+            updates = region.get("updates") if isinstance(region, dict) else None
+            for k, entry in enumerate(updates if isinstance(updates, list) else []):
+                if isinstance(entry, dict) and isinstance(entry.get("summary"), str):
+                    yield (i, j, k), entry
 
 
-def render_html(snapshot, document, branding):
-    if EVENT_CSV_FIELDS[-1] != "details_json" or RESOURCE_CSV_FIELDS[-1] != "details_json":
-        raise EvidenceError("invalid_csv_render_contract", "Complete CSV details must remain the final column in the render contract.", "artifact_encoding")
-    event_rows, resource_rows = csv_rows(snapshot)
-    source_indices = {source["source_id"]: index for index, source in enumerate(snapshot["sources"])}
-    if len(source_indices) != len(snapshot["sources"]):
+def update_key(entry):
+    return json_text(entry.get("updateDateTime")), entry["summary"]
+
+
+def update_history(record):
+    """Distinct published updates (time and text) of one restored event record across its regions, newest first."""
+    found, seen = [], set()
+    for position, entry in update_entries(record):
+        key = update_key(entry)
+        if key not in seen:
+            seen.add(key)
+            found.append((clock_key(entry.get("updateDateTime")), len(found), position, key))
+    found.sort(key=lambda item: (item[0] is None, -(item[0] or 0), item[1]))
+    return [(position, key) for _, _, position, key in found]
+
+
+def condensed_html_record(restored, omitted):
+    """The event record for the HTML page: omitted update texts become explicit markers, repeats are written once."""
+    keys = {key for _, key in omitted}
+    record = copy.deepcopy(restored)
+    for _, entry in update_entries(record):
+        if update_key(entry) in keys:
+            entry["summary"] = {NOT_IN_HTML: format(len(entry["summary"]), ",") + " characters; the complete text is in the JSON file"}
+    return compact_record(record, guard=False)[0]
+
+
+def source_receipt(source):
+    """A source receipt without its accepted record bodies, which the JSON already holds once."""
+    return {key: value for key, value in source.items() if key != "pages"} | {
+        "pages": [{
+            **{key: value for key, value in page.items() if key != "response"},
+            "response_metadata": {key: value for key, value in page["response"].items() if key != "value"}
+            if isinstance(page.get("response"), dict) else page.get("response"),
+        } for page in source["pages"]],
+    }
+
+
+def html_inputs(snapshot):
+    """Per event: its stored source record text, verbatim flag, restored record, update history and JSON location."""
+    indices = {source["source_id"]: index for index, source in enumerate(snapshot["sources"])}
+    if len(indices) != len(snapshot["sources"]):
         raise EvidenceError("ambiguous_source_reference", "Source IDs must be unique for exact report references.", "artifact_encoding")
+    inputs = []
+    for event in snapshot["events"]:
+        ref = event["source_ref"]
+        stored = source_record(snapshot, ref)
+        verbatim = record_is_verbatim(snapshot, ref)
+        restored = stored if verbatim else restore_record(stored)
+        inputs.append({
+            "stored_json": json_text(stored), "verbatim": verbatim, "restored": restored,
+            "history": update_history(restored), "condensed": {},
+            "json_pointer": "/sources/%d/pages/%d/response/value/%d" % (indices[ref["source_id"]], ref["page"] - 1, ref["record_index"]),
+        })
+    return inputs
 
-    def raw_path(row):
-        ref = row["source_ref"]
-        return ("sources", source_indices[ref["source_id"]], "pages", ref["page"] - 1, "response", "value", ref["record_index"])
 
-    requested_paths = [("sources", index) for index in range(len(snapshot["sources"]))]
-    for collection in ("events", "impacted_resources"):
-        for index, row in enumerate(snapshot[collection]):
-            requested_paths.extend(((collection, index), raw_path(row)))
-    ranges = json_byte_ranges(snapshot, document, requested_paths)
+def updates_in_html(item, limit):
+    count = len(item["history"])
+    return count if limit is None or item["verbatim"] else min(limit, count)
+
+
+def html_disclosure(snapshot, inputs, limit):
+    shortened, total, shown = [], 0, 0
+    for event, item in zip(snapshot["events"], inputs):
+        count, kept = len(item["history"]), updates_in_html(item, limit)
+        total += count
+        shown += kept
+        if kept < count:
+            shortened.append({
+                "event_key": event["event_key"], "tracking_id": event["tracking_id"], "updates": count,
+                "update_texts_in_html": kept, "update_texts_only_in_json": count - kept, "json_pointer": item["json_pointer"],
+            })
+    return {
+        "target_bytes": HTML_TARGET_BYTES,
+        "update_texts": "latest_per_event" if shortened else "complete",
+        "latest_updates_per_event": limit if shortened else None,
+        "events_with_update_history": sum(bool(item["history"]) for item in inputs),
+        "updates": total, "update_texts_in_html": shown, "update_texts_only_in_json": total - shown,
+        "events_with_update_texts_only_in_json": len(shortened),
+        "counting": "An update is one distinct published update (updateDateTime and text) of an event across all its impacted regions.",
+        "complete_text": "Every update text stays in this JSON, in each event's source record at properties.impact[].impactedRegions[].updates[].summary; json_pointer locates each shortened event.",
+        "html_marker": "The HTML page replaces an omitted update text with {\"" + NOT_IN_HTML + "\": \"<n> characters; the complete text is in the JSON file\"}.",
+        "events": shortened,
+    }
+
+
+def render_html(snapshot, branding, snapshot_name=SNAPSHOT_FILE_FALLBACK, inputs=None, limit=None, disclosure=None):
+    shared = len(CSV_CONTEXT_FIELDS)
+    if EVENT_CSV_FIELDS[-1] != "details_json" or RESOURCE_CSV_FIELDS[-1] != "details_json" or EVENT_CSV_FIELDS[:shared] != CSV_CONTEXT_FIELDS or RESOURCE_CSV_FIELDS[:shared] != CSV_CONTEXT_FIELDS:
+        raise EvidenceError("invalid_csv_render_contract", "Shared context columns must lead and complete CSV details must remain the final column in the render contract.", "artifact_encoding")
+    inputs = html_inputs(snapshot) if inputs is None else inputs
+    disclosure = html_disclosure(snapshot, inputs, limit) if disclosure is None else disclosure
+    event_rows, resource_rows = csv_rows(snapshot)
+    context = csv_context(snapshot)
     model = {
-        "context": {key: snapshot[key] for key in ("schema_version", "provenance", "client_name", "subscription_id", "reference_utc", "requested_window", "collection_observed_utc", "observed_last_update_extent", "source_query", "coverage")},
+        "context": {key: snapshot[key] for key in ("schema_version", "provenance", "client_name", "subscription_id", "reference_utc", "requested_window", "collection_observed_utc", "observed_last_update_extent", "source_query", "coverage", "record_encoding") if key in snapshot},
+        "report_html": {key: value for key, value in disclosure.items() if key != "events"} | {"json_file": snapshot_name},
         "summary": summary(snapshot), "events": [], "resources": [], "sources": [],
         "event_csv_fields": EVENT_CSV_FIELDS, "resource_csv_fields": RESOURCE_CSV_FIELDS,
-        "source_json_bytes": len(document),
+        "csv_context": [csv_cell(context[field]) for field in CSV_CONTEXT_FIELDS],
     }
-    # Store source JSON once; UTF-8 byte references preserve every numeric lexeme.
-    for index, (event, row) in enumerate(zip(snapshot["events"], event_rows)):
+    # Each record is embedded once as its exact Python JSON text: the page parses it to display and exports it unchanged.
+    for event, row, item in zip(snapshot["events"], event_rows, inputs):
+        kept = updates_in_html(item, limit)
+        if kept == len(item["history"]):
+            source_json = item["stored_json"]
+        else:
+            if kept not in item["condensed"]:
+                item["condensed"][kept] = json_text(condensed_html_record(item["restored"], item["history"][kept:]))
+            source_json = item["condensed"][kept]
         model["events"].append({
-            **event, "record_range": ranges[("events", index)], "source_record_range": ranges[raw_path(event)],
-            "csv_cells": [csv_cell(row.get(field)) for field in EVENT_CSV_FIELDS if field != "details_json"],
+            "record_json": json_text(event), "source_record_json": source_json,
+            "csv_cells": [csv_cell(row.get(field)) for field in EVENT_CSV_FIELDS[shared:-1]],
+            "history": [list(position) for position, _ in item["history"]], "history_in_html": kept,
+            "json_pointer": item["json_pointer"], **({"verbatim": True} if item["verbatim"] else {}),
         })
-    for index, (resource, row) in enumerate(zip(snapshot["impacted_resources"], resource_rows)):
+    for resource, row in zip(snapshot["impacted_resources"], resource_rows):
         model["resources"].append({
-            **resource, "record_range": ranges[("impacted_resources", index)], "source_record_range": ranges[raw_path(resource)],
-            "csv_cells": [csv_cell(row.get(field)) for field in RESOURCE_CSV_FIELDS if field != "details_json"],
+            "record_json": json_text(resource), "source_record_json": json_text(source_record(snapshot, resource["source_ref"])),
+            "csv_cells": [csv_cell(row.get(field)) for field in RESOURCE_CSV_FIELDS[shared:-1]],
         })
-    for index, source in enumerate(snapshot["sources"]):
-        receipt = {
-            key: value for key, value in source.items() if key != "pages"
-        } | {
-            "pages": [{
-                **{key: value for key, value in page.items() if key != "response"},
-                "response_metadata": {key: value for key, value in page["response"].items() if key != "value"}
-                if isinstance(page.get("response"), dict) else page.get("response"),
-            } for page in source["pages"]],
-        }
-        model["sources"].append({
-            **receipt, "receipt_json": json_text(receipt),
-            "detail_range": ranges[("sources", index)],
-        })
+    for source in snapshot["sources"]:
+        model["sources"].append({"receipt_json": json_text(source_receipt(source))})
     return (
         HTML_TEMPLATE.replace("__CLIENT_NAME__", html.escape(snapshot["client_name"], quote=True))
         .replace("__COMPANY_LOGO__", branding)
-        .replace("__FULL_JSON_BASE64__", base64.b64encode(document).decode("ascii"))
         .replace("__UI_MODEL_JSON__", safe_script_json(model))
     )
+
+
+def report_plan(snapshot, branding, snapshot_name=SNAPSHOT_FILE_FALLBACK):
+    """Every update text goes into the HTML when the page fits HTML_TARGET_BYTES; otherwise only the latest few per event."""
+    inputs = html_inputs(snapshot)
+    longest = max((len(item["history"]) for item in inputs), default=0)
+    for limit in (None, *(limit for limit in HTML_UPDATE_LIMITS if limit < longest)):
+        disclosure = html_disclosure(snapshot, inputs, limit)
+        markup = render_html(snapshot, branding, snapshot_name, inputs, limit, disclosure)
+        if len(markup.encode("utf-8")) <= HTML_TARGET_BYTES:
+            break
+    return disclosure, markup
 
 
 def artifact_directory():
@@ -1779,7 +2164,10 @@ def report_envelope(snapshot, root, paths):
     })
 
 
-def prepare_artifacts(snapshot, branding):
+def prepare_artifacts(snapshot, branding, snapshot_name=SNAPSHOT_FILE_FALLBACK):
+    disclosure, markup = report_plan(snapshot, branding, snapshot_name)
+    # The JSON records what the HTML page leaves out, with the same counts the page shows.
+    snapshot["report_html"] = disclosure
     text = json_text(snapshot) + "\n"
     if json.loads(text) != snapshot:
         raise EvidenceError("json_round_trip_failed", "Complete source-qualified JSON failed its round-trip check.", "artifact_encoding")
@@ -1787,7 +2175,7 @@ def prepare_artifacts(snapshot, branding):
     event_rows, resource_rows = csv_rows(snapshot)
     files = {
         "snapshot_path": document,
-        "report_path": render_html(snapshot, document, branding).encode("utf-8"),
+        "report_path": markup.encode("utf-8"),
         "events_csv_path": csv_document(event_rows, EVENT_CSV_FIELDS).encode("utf-8-sig"),
         "resources_csv_path": csv_document(resource_rows, RESOURCE_CSV_FIELDS).encode("utf-8-sig"),
     }
@@ -1802,7 +2190,7 @@ def write_report(snapshot, branding):
     stem = prefix + "-" + snapshot["reference_utc"].replace("-", "").replace(":", "") + "-" + uuid4().hex[:12]
     paths = {key: directory / (stem + suffix) for key, suffix in SUFFIXES.items()}
     result = report_envelope(snapshot, root, paths)
-    files = prepare_artifacts(snapshot, branding)
+    files = prepare_artifacts(snapshot, branding, paths["snapshot_path"].name)
     temporary, written = [], []
     try:
         directory.mkdir(exist_ok=True)

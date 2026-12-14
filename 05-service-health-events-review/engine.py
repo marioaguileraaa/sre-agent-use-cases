@@ -47,8 +47,18 @@ MAX_HTTP_ATTEMPTS = 250
 MAX_COLLECTION_SECONDS = 180
 MAX_JSON_DEPTH = 50
 EVENT_TYPES = ("ServiceIssue", "PlannedMaintenance")
+# The source applies this filter itself; the API rejects every other eventType filter form tried (400 InvalidODataQueryOptions).
+UPSTREAM_EXCLUDED_EVENT_TYPES = ("HealthAdvisory",)
+UPSTREAM_FILTER = "properties/eventType ne 'HealthAdvisory'"
 TEMPORAL_SCOPES = ("all", "requested_updates", "active_now", "future_maintenance")
 COMPLETE_SOURCE_STATUSES = ("complete", "successful_empty", "successful_empty_in_scope")
+SCHEMA_VERSION = "service-health-events-v2"
+HTML_TARGET_BYTES = 2_500_000
+HTML_UPDATE_LIMITS = (20, 10, 5, 3, 2, 1)
+REPEATED_VALUE_MIN_BYTES = 256
+SAME_AS = "$same_as"
+NOT_IN_HTML = "$not_in_html"
+SNAPSHOT_FILE_FALLBACK = "the -snapshot.json file delivered with this report"
 
 # BEGIN BUILD-TIME ASSETS
 HTML_TEMPLATE = ""
@@ -273,9 +283,11 @@ def parameters(operation, period, start_utc, end_utc, view, event_type, state, t
     }
 
 
-def events_url(config, query_start):
-    query = urlencode({"api-version": API_VERSION, "queryStartTime": query_start})
-    return ORIGIN + "/subscriptions/" + config["subscription_id"] + "/providers/Microsoft.ResourceHealth/events?" + query
+def events_url(config, query_start, upstream_filter=True):
+    query = {"api-version": API_VERSION, "queryStartTime": query_start}
+    if upstream_filter:
+        query["$filter"] = UPSTREAM_FILTER
+    return ORIGIN + "/subscriptions/" + config["subscription_id"] + "/providers/Microsoft.ResourceHealth/events?" + urlencode(query)
 
 
 def resources_url(config, tracking_id):
@@ -320,8 +332,10 @@ def validate_request(url, config):
     if query.get("api-version") != API_VERSION or any(not query[key] for key in continuation & query.keys()):
         raise EvidenceError("unsafe_source_url", "Native API version and nonempty continuation are required.", "source_scope")
     if parsed.path == prefix:
-        if set(query) - continuation != {"api-version", "querystarttime"}:
+        if set(query) - continuation - {"$filter"} != {"api-version", "querystarttime"}:
             raise EvidenceError("unsafe_source_url", "Only the native subscription feed with explicit queryStartTime is allowed; categories are selected locally.", "source_scope")
+        if "$filter" in query and query["$filter"] != UPSTREAM_FILTER:
+            raise EvidenceError("unsafe_source_url", "The only accepted filter is the fixed upstream HealthAdvisory exclusion.", "source_scope")
         parse_utc(query["querystarttime"], "queryStartTime")
     elif re.fullmatch(re.escape(prefix) + r"/[A-Za-z0-9][A-Za-z0-9_-]{0,127}/impactedResources", parsed.path):
         if set(query) - continuation != {"api-version"}:
@@ -344,15 +358,17 @@ def next_link(link, initial, config):
     query, required = query_pairs(link, "pagination"), query_pairs(initial, "pagination")
     if query.get("api-version") != required["api-version"]:
         raise EvidenceError("invalid_pagination", "Continuation changed/omitted the fixed API version.", "pagination")
-    if "querystarttime" in required and "querystarttime" not in query:
+    # The documented continuation form omits queryStartTime and $filter; restore the fixed values, recorded per page.
+    omitted = [name for name in ("queryStartTime", "$filter") if name.casefold() in required and name.casefold() not in query]
+    if omitted:
         try:
             parts = urlsplit(link)
         except ValueError as exc:
             raise EvidenceError("invalid_pagination", "Continuation has an invalid authority.", "pagination") from exc
         pairs = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True)
-        pairs.append(("queryStartTime", required["querystarttime"]))
+        pairs += [(name, required[name.casefold()]) for name in omitted]
         link = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(pairs), parts.fragment))
-        query["querystarttime"] = required["querystarttime"]
+        query.update({name.casefold(): required[name.casefold()] for name in omitted})
     validate_request(link, config)
     current, original = urlsplit(link), urlsplit(initial)
     if current.path != original.path:
@@ -514,6 +530,124 @@ def record_in_scope(raw, kind, config, tracking_id=None):
     return None
 
 
+def pointer_token(key):
+    return str(key).replace("~", "~0").replace("/", "~1")
+
+
+def is_same_as(value):
+    return isinstance(value, dict) and len(value) == 1 and isinstance(value.get(SAME_AS), str)
+
+
+def contains_marker_key(value):
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            if SAME_AS in item or NOT_IN_HTML in item:
+                return True
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return False
+
+
+def compact_record(record, guard=True):
+    """Write each repeated value of one source record once; later copies point to the first.
+
+    Service Health repeats one update history for every impacted region and the description as its latest update.
+    A string, array or object of at least REPEATED_VALUE_MIN_BYTES serialized bytes that equals an earlier value
+    of the same record becomes {"$same_as": "<RFC 6901 JSON Pointer from the record root>"}. restore_record
+    reverses this exactly. Returns (record, markers); markers is None when the source record already uses a
+    marker key, so it is kept verbatim rather than made ambiguous.
+    """
+    if guard and contains_marker_key(record):
+        return record, None
+    shapes, keys, first, markers = {}, {}, {}, 0
+
+    def shape(value):
+        # SHA-256 over the exact json_text structure and its UTF-8 size, built bottom-up once per object.
+        known = shapes.get(id(value))
+        if known is not None:
+            return known
+        if isinstance(value, dict):
+            parts, size = [b"d"], 2 + max(0, len(value) - 1)
+            for key, item in value.items():
+                if key not in keys:
+                    key_text = json_text(key).encode("utf-8")
+                    keys[key] = (hashlib.sha256(key_text).digest(), len(key_text))
+                key_digest, key_size = keys[key]
+                digest, item_size = shape(item)
+                parts += [key_digest, digest]
+                size += key_size + 1 + item_size
+        elif isinstance(value, list):
+            parts, size = [b"l"], 2 + max(0, len(value) - 1)
+            for item in value:
+                digest, item_size = shape(item)
+                parts.append(digest)
+                size += item_size
+        else:
+            text = json_text(value).encode("utf-8")
+            parts, size = [b"s" if isinstance(value, str) else b"v", text], len(text)
+        shapes[id(value)] = result = (hashlib.sha256(b"".join(parts)).digest(), size)
+        return result
+
+    def visit(value, pointer):
+        nonlocal markers
+        if isinstance(value, (str, list, dict)):
+            digest, size = shape(value)
+            if size >= REPEATED_VALUE_MIN_BYTES:
+                if digest in first:
+                    markers += 1
+                    return {SAME_AS: first[digest]}
+                first[digest] = pointer
+        if isinstance(value, dict):
+            return {key: visit(item, pointer + "/" + pointer_token(key)) for key, item in value.items()}
+        if isinstance(value, list):
+            return [visit(item, pointer + "/" + str(index)) for index, item in enumerate(value)]
+        return value
+
+    return visit(record, ""), markers
+
+
+def restore_record(record):
+    """Inverse of compact_record. Every marker of one pointer resolves to one shared object: copy before mutating."""
+    resolved = {}
+
+    def invalid():
+        return EvidenceError("invalid_repeated_value_reference", "A repeated-value reference does not name an earlier value of its record.", "artifact_encoding")
+
+    def resolve(pointer, chain):
+        if pointer in resolved:
+            return resolved[pointer]
+        if chain > 200 or not pointer.startswith("/"):
+            raise invalid()
+        node = record
+        try:
+            for token in pointer.split("/")[1:]:
+                if is_same_as(node):
+                    node = resolve(node[SAME_AS], chain + 1)
+                token = token.replace("~1", "/").replace("~0", "~")
+                node = node[int(token)] if isinstance(node, list) else node[token]
+        except (KeyError, IndexError, ValueError, TypeError) as exc:
+            raise invalid() from exc
+        resolved[pointer] = value = visit(node, chain + 1)
+        return value
+
+    def visit(value, chain):
+        if is_same_as(value):
+            return resolve(value[SAME_AS], chain + 1)
+        if isinstance(value, dict):
+            return {key: visit(item, chain) for key, item in value.items()}
+        if isinstance(value, list):
+            return [visit(item, chain) for item in value]
+        return value
+
+    try:
+        return visit(record, 0)
+    except RecursionError as exc:
+        raise invalid() from exc
+
+
 def charge_evidence(page, evidence_budget, source_id):
     evidence_budget["bytes"] += len(json_text(page).encode("utf-8"))
     if evidence_budget["bytes"] > ARTIFACT_BYTES:
@@ -530,7 +664,7 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
         "initial_request_url": initial, "records_received": 0, "records_accepted": 0,
         "records_excluded_by_scope": 0, "excluded_event_types": {},
         "pages": [], "errors": [], "redactions": [],
-        "pagination_complete": False, "duplicate_native_ids": 0,
+        "pagination_complete": False, "duplicate_native_ids": 0, "same_as_markers": 0,
     }
     rows, visited, identities = [], set(), set()
     current = initial
@@ -567,6 +701,7 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
             break
         page["response"] = {key: copy.deepcopy(value) for key, value in payload.items() if key != "value"}
         accepted = []
+        verbatim = []
         excluded = 0
         for index, raw in enumerate(payload["value"]):
             receipt["records_received"] += 1
@@ -582,7 +717,13 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
                 receipt["redactions"].append({"page": page["page"], "record_index": index, "reason": reason})
                 continue
             accepted_index = len(accepted)
-            accepted.append(copy.deepcopy(raw))
+            stored, markers = compact_record(raw)
+            if markers is None:
+                verbatim.append(accepted_index)
+                stored = copy.deepcopy(raw)
+            else:
+                receipt["same_as_markers"] += markers
+            accepted.append(stored)
             native_id = raw["id"].casefold()
             if native_id in identities:
                 receipt["duplicate_native_ids"] += 1
@@ -595,6 +736,8 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
         page["records_received"] = len(payload["value"])
         page["records_accepted"] = len(accepted)
         page["records_excluded_by_scope"] = excluded
+        if verbatim:
+            page["verbatim_record_indices"] = verbatim
         receipt["records_accepted"] = len(rows)
         charge_evidence(page, evidence_budget, source_id)
         if len(rows) > limit:
@@ -611,6 +754,10 @@ def read_pages(reader, initial, source_id, kind, config, tracking_id=None, evide
         try:
             current = next_link(continuation, initial, config)
             page["continuation_query_start_restored"] = current != continuation
+            supplied, effective = query_pairs(continuation, "pagination"), query_pairs(current, "pagination")
+            restored = [name for name in ("queryStartTime", "$filter") if name.casefold() in effective and name.casefold() not in supplied]
+            if restored:
+                page["continuation_restored_parameters"] = restored
         except EvidenceError as exc:
             receipt["errors"].append(exc.document())
             break
@@ -722,7 +869,7 @@ def normalize_event(raw, ref, params, reference, key):
         "event_key": key, "id": raw["id"], "tracking_id": raw["name"],
         "event_type": props["eventType"], "native_status": status,
         "title": scalar(props.get("title")) or "Untitled source event",
-        "summary": scalar(props.get("summary")), "description": scalar(props.get("description")),
+        "summary": scalar(props.get("summary")),
         "event_level": scalar(props.get("eventLevel")), "event_source": scalar(props.get("eventSource")),
         "impact_start_original": props.get("impactStartTime"), "mitigation_time_original": props.get("impactMitigationTime"),
         "last_update_original": props.get("lastUpdateTime"),
@@ -754,14 +901,44 @@ def normalize_resource(raw, ref, event, key):
     }
 
 
-def collect(reader, config, params, reference, provenance="LIVE"):
+def read_event_feed(reader, config, params, evidence_budget, upstream_filter=True):
+    """Read the events feed with the fixed upstream HealthAdvisory exclusion; only if the source rejects that query
+    (HTTP 400), read the unfiltered feed as before. The events receipt states which of the two was read."""
+    start = params["source_query_start_utc"]
+    rows, receipt = read_pages(reader, events_url(config, start, upstream_filter), "events:subscription", "events", config, evidence_budget=evidence_budget)
+    first = receipt["pages"][0] if receipt["pages"] else {}
+    rejected = bool(upstream_filter and not rows and first.get("http_status") == 400)
+    if rejected:
+        rows, receipt = read_pages(reader, events_url(config, start, False), "events:subscription", "events", config, evidence_budget=evidence_budget)
+    applied = bool(upstream_filter and first.get("http_status") == 200)
+    upstream_types = {kind.casefold() for kind in UPSTREAM_EXCLUDED_EVENT_TYPES}
+    # A 200 that still carries an excluded type means the source did not apply the filter; claim no upstream exclusion.
+    ignored = applied and any(category.casefold() in upstream_types for category in receipt["excluded_event_types"])
+    status = ("not_honoured_by_source" if ignored else "applied") if applied else "rejected_by_source" if rejected else "not_confirmed" if upstream_filter else "not_requested"
+    receipt["upstream_filter"] = {
+        "parameter": "$filter", "expression": UPSTREAM_FILTER if upstream_filter else None, "status": status,
+        "excluded_event_types": list(UPSTREAM_EXCLUDED_EVENT_TYPES) if status == "applied" else [],
+        "meaning": {
+            "applied": "The source left out HealthAdvisory before sending the pages, so those records were neither received nor counted; other categories are received, excluded locally and counted.",
+            "not_honoured_by_source": "The source accepted the filter but still returned HealthAdvisory records, so no upstream exclusion is claimed: the received ones were excluded locally and counted, and whether others were left out is not known.",
+            "rejected_by_source": "The source rejected the filter, so the unfiltered feed was read; every category was received, excluded locally and counted.",
+            "not_confirmed": "The filtered read did not return a first page, so whether the source applied the filter is not known; see the page errors.",
+            "not_requested": "The unfiltered feed was read; every category was received, excluded locally and counted.",
+        }[status],
+        **({"rejected_attempt": first} if rejected else {}),
+    }
+    return rows, receipt
+
+
+def collect(reader, config, params, reference, provenance="LIVE", upstream_filter=True):
     sources, events, resources = [], [], []
     evidence_budget = {"bytes": 0}
-    initial = events_url(config, params["source_query_start_utc"])
-    rows, receipt = read_pages(reader, initial, "events:subscription", "events", config, evidence_budget=evidence_budget)
+    rows, receipt = read_event_feed(reader, config, params, evidence_budget, upstream_filter)
     receipt["query_start_utc"] = params["source_query_start_utc"]
     receipt["time_basis"] = "lastUpdateTime lower bound; no source upper-bound/as-of guarantee"
     sources.append(receipt)
+    upstream = receipt["upstream_filter"]
+    restored_bytes = sum(len(json_text(raw).encode("utf-8")) for raw, _ in rows)
     for raw, ref in rows:
         events.append(normalize_event(raw, ref, params, reference, "event-" + str(len(events) + 1)))
     resource_receipts = {}
@@ -772,6 +949,7 @@ def collect(reader, config, params, reference, provenance="LIVE"):
             rows, receipt = read_pages(reader, resources_url(config, event["tracking_id"]), source_id, "impactedResources", config, event["tracking_id"], evidence_budget)
             sources.append(receipt)
             resource_receipts[identity] = (rows, receipt)
+            restored_bytes += sum(len(json_text(raw).encode("utf-8")) for raw, _ in rows)
         rows, receipt = resource_receipts[identity]
         event["resource_source_id"] = receipt["source_id"]
         event["resource_source_status"] = receipt["status"]
@@ -785,8 +963,13 @@ def collect(reader, config, params, reference, provenance="LIVE"):
     all_complete = all(source["status"] in COMPLETE_SOURCE_STATUSES for source in sources)
     observed_times = [page["observed_at_utc"] for source in sources for page in source["pages"] if "observed_at_utc" in page]
     updates = [(clock_key(event["last_update_original"]), event["last_update_original"]) for event in events if clock_key(event["last_update_original"]) is not None]
+    written = [
+        (index in page.get("verbatim_record_indices", ()), record)
+        for source in sources for page in source["pages"] if "records_accepted" in page
+        for index, record in enumerate(page["response"]["value"])
+    ]
     return {
-        "schema_version": "service-health-events-v1", "provenance": provenance,
+        "schema_version": SCHEMA_VERSION, "provenance": provenance,
         "client_name": config["client_name"], "subscription_id": config["subscription_id"],
         "reference_utc": iso(reference), "requested_window": params["window"],
         "collection_observed_utc": {"first": min(observed_times) if observed_times else None, "last": max(observed_times) if observed_times else None},
@@ -799,7 +982,14 @@ def collect(reader, config, params, reference, provenance="LIVE"):
         "source_query": {
             "query_start_utc": params["source_query_start_utc"], "basis": "lastUpdateTime",
             "lookback_days": (reference - source_time(params["source_query_start_utc"])).total_seconds() / 86_400,
-            "upper_bound": "not_supported", "category_selection": "Fixed client-side ServiceIssue / PlannedMaintenance; no unsupported eventType OData filter.",
+            "upper_bound": "not_supported", "filter": UPSTREAM_FILTER if upstream["status"] == "applied" else None,
+            "category_selection": {
+                "applied": "The source excludes HealthAdvisory ($filter=" + UPSTREAM_FILTER + "); those records are not received or counted. ",
+                "not_honoured_by_source": "The source accepted the HealthAdvisory filter but still returned HealthAdvisory records; no upstream exclusion is claimed. ",
+                "rejected_by_source": "The source rejected the HealthAdvisory filter; the unfiltered feed was read. ",
+                "not_confirmed": "The HealthAdvisory filter was requested but no first page confirmed it. ",
+                "not_requested": "",
+            }[upstream["status"]] + "ServiceIssue / PlannedMaintenance are selected locally; other received categories are counted and excluded without their bodies.",
             "retention": "Portal history 90 days; backend up to one year, not a completeness guarantee.",
             "active_scope": "Source-observed current Active records within returned retained data, regardless of impact-start month.",
         },
@@ -812,6 +1002,25 @@ def collect(reader, config, params, reference, provenance="LIVE"):
             "support_cases": "not_collected", "workload_outages": "not_measured",
             "redacted_records": sum(len(source["redactions"]) for source in sources),
             "excluded_category_records": sum(source["records_excluded_by_scope"] for source in event_sources),
+            "upstream_excluded_event_types": upstream["excluded_event_types"],
+            "upstream_excluded_records": "not_received_not_counted" if upstream["excluded_event_types"] else None,
+        },
+        "record_encoding": {
+            "repeated_values": (
+                "Inside each accepted source record, a string, array or object of at least "
+                + str(REPEATED_VALUE_MIN_BYTES) + " serialized UTF-8 bytes that repeats an earlier value of the same record "
+                "is written once. Each later copy is {\"" + SAME_AS + "\": \"<RFC 6901 JSON Pointer from that record's root>\"}. "
+                "Replacing every marker with the value it names restores the native record exactly; nothing is truncated or dropped."
+            ),
+            "verbatim_records": "A record that already contains a " + SAME_AS + " or " + NOT_IN_HTML + " key is written unchanged and listed in its page's verbatim_record_indices.",
+            "normalized_events": "events[] do not repeat the full description; it stays in each source record at properties.description.",
+            "min_value_bytes": REPEATED_VALUE_MIN_BYTES,
+            "accepted_records": len(written),
+            "records_with_same_as": sum(not verbatim and contains_marker_key(record) for verbatim, record in written),
+            "same_as_markers": sum(source["same_as_markers"] for source in sources),
+            "records_kept_verbatim": sum(verbatim for verbatim, _ in written),
+            "accepted_record_bytes_restored": restored_bytes,
+            "accepted_record_bytes_written": sum(len(json_text(record).encode("utf-8")) for _, record in written),
         },
         "events": events, "impacted_resources": resources, "sources": sources,
     }
@@ -823,6 +1032,7 @@ def summary(snapshot):
         "event_records": len(events), "distinct_event_ids": len({event["id"].casefold() for event in events}),
         "native_event_records_received": sum(source["records_received"] for source in snapshot["sources"] if source["kind"] == "events"),
         "excluded_category_records": snapshot["coverage"]["excluded_category_records"],
+        "upstream_excluded_event_types": snapshot["coverage"].get("upstream_excluded_event_types", []),
         "service_issue_records": sum(event["event_type"] == "ServiceIssue" for event in events),
         "planned_maintenance_records": sum(event["event_type"] == "PlannedMaintenance" for event in events),
         "requested_update_records": sum(event["temporal"]["requested_updates"] for event in events),
@@ -868,6 +1078,8 @@ def query_snapshot(snapshot, params):
             "pagination_complete": source["pagination_complete"], "errors": source["errors"],
             "redacted_records": len(source["redactions"]),
             "records_excluded_by_scope": source["records_excluded_by_scope"], "excluded_event_types": source["excluded_event_types"],
+            **({"upstream_filter": source["upstream_filter"]["status"], "upstream_excluded_event_types": source["upstream_filter"]["excluded_event_types"]}
+               if "upstream_filter" in source else {}),
         } for source in snapshot["sources"]]
     result = {
         "status": "partial" if snapshot["coverage"]["status"] == "partial" else "ok",
@@ -897,10 +1109,23 @@ def query_snapshot(snapshot, params):
     return budget_response(result)
 
 
-def source_record(snapshot, ref):
+def source_page(snapshot, ref):
     source = next(item for item in snapshot["sources"] if item["source_id"] == ref["source_id"])
-    page = source["pages"][ref["page"] - 1]
-    return page["response"]["value"][ref["record_index"]]
+    return source["pages"][ref["page"] - 1]
+
+
+def source_record(snapshot, ref):
+    return source_page(snapshot, ref)["response"]["value"][ref["record_index"]]
+
+
+def record_is_verbatim(snapshot, ref):
+    return ref["record_index"] in source_page(snapshot, ref).get("verbatim_record_indices", ())
+
+
+def restored_source_record(snapshot, ref):
+    """The accepted native record as received: repeated-value markers resolved, verbatim records copied."""
+    record = source_record(snapshot, ref)
+    return copy.deepcopy(record) if record_is_verbatim(snapshot, ref) else restore_record(record)
 
 
 def complete_event(snapshot, event):
@@ -943,13 +1168,22 @@ def csv_document(rows, fields):
     return stream.getvalue()
 
 
-def csv_rows(snapshot):
-    context = {
+CSV_CONTEXT_FIELDS = (
+    "provenance", "subscription_id", "api_version", "reference_utc", "event_feed_query_start_utc", "requested_start_utc", "requested_end_utc_exclusive",
+)
+
+
+def csv_context(snapshot):
+    return {
         "provenance": snapshot["provenance"], "subscription_id": snapshot["subscription_id"], "api_version": API_VERSION,
         "reference_utc": snapshot["reference_utc"], "event_feed_query_start_utc": snapshot["source_query"]["query_start_utc"],
         "requested_start_utc": snapshot["requested_window"]["start_utc"],
         "requested_end_utc_exclusive": snapshot["requested_window"]["end_utc_exclusive"],
     }
+
+
+def csv_rows(snapshot):
+    context = csv_context(snapshot)
     events = [{
         **context, **event, "services": event["services"], "regions": event["regions"],
         "requested_updates": event["temporal"]["requested_updates"], "active_observed": event["temporal"]["active_now"],
@@ -968,102 +1202,159 @@ def safe_script_json(value):
     return json_text(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
-def json_byte_ranges(snapshot, document, requested_paths):
-    paths = set(requested_paths)
-    prefixes = {path[:length] for path in paths for length in range(len(path) + 1)}
-    chunks, ranges, position = [], {}, 0
-
-    def emit(value):
-        nonlocal position
-        chunks.append(value)
-        position += len(value)
-
-    def walk(value, path=()):
-        if len(path) > 100:
-            raise EvidenceError("json_reference_depth", "Source JSON references exceed the bounded nesting depth.", "artifact_encoding")
-        start = position
-        if path not in prefixes:
-            emit(json_text(value).encode("utf-8"))
-        elif isinstance(value, dict):
-            emit(b"{")
-            for index, (key, child) in enumerate(value.items()):
-                if index:
-                    emit(b",")
-                emit(json_text(key).encode("utf-8") + b":")
-                walk(child, (*path, key))
-            emit(b"}")
-        elif isinstance(value, list):
-            emit(b"[")
-            for index, child in enumerate(value):
-                if index:
-                    emit(b",")
-                walk(child, (*path, index))
-            emit(b"]")
-        else:
-            emit(json_text(value).encode("utf-8"))
-        if path in paths:
-            ranges[path] = [start, position]
-
-    walk(snapshot)
-    if paths != ranges.keys() or b"".join(chunks) + b"\n" != document:
-        raise EvidenceError("json_reference_mismatch", "Render references do not match the exact complete JSON bytes; no alternate snapshot was accepted.", "artifact_encoding")
-    return ranges
+def update_entries(record):
+    """Yield ((impact, region, update) indices, entry) for each published update that carries summary text, in record order."""
+    props = record.get("properties") if isinstance(record, dict) else None
+    impact = props.get("impact") if isinstance(props, dict) else None
+    for i, item in enumerate(impact if isinstance(impact, list) else []):
+        regions = item.get("impactedRegions") if isinstance(item, dict) else None
+        for j, region in enumerate(regions if isinstance(regions, list) else []):
+            updates = region.get("updates") if isinstance(region, dict) else None
+            for k, entry in enumerate(updates if isinstance(updates, list) else []):
+                if isinstance(entry, dict) and isinstance(entry.get("summary"), str):
+                    yield (i, j, k), entry
 
 
-def render_html(snapshot, document, branding):
-    if EVENT_CSV_FIELDS[-1] != "details_json" or RESOURCE_CSV_FIELDS[-1] != "details_json":
-        raise EvidenceError("invalid_csv_render_contract", "Complete CSV details must remain the final column in the render contract.", "artifact_encoding")
-    event_rows, resource_rows = csv_rows(snapshot)
-    source_indices = {source["source_id"]: index for index, source in enumerate(snapshot["sources"])}
-    if len(source_indices) != len(snapshot["sources"]):
+def update_key(entry):
+    return json_text(entry.get("updateDateTime")), entry["summary"]
+
+
+def update_history(record):
+    """Distinct published updates (time and text) of one restored event record across its regions, newest first."""
+    found, seen = [], set()
+    for position, entry in update_entries(record):
+        key = update_key(entry)
+        if key not in seen:
+            seen.add(key)
+            found.append((clock_key(entry.get("updateDateTime")), len(found), position, key))
+    found.sort(key=lambda item: (item[0] is None, -(item[0] or 0), item[1]))
+    return [(position, key) for _, _, position, key in found]
+
+
+def condensed_html_record(restored, omitted):
+    """The event record for the HTML page: omitted update texts become explicit markers, repeats are written once."""
+    keys = {key for _, key in omitted}
+    record = copy.deepcopy(restored)
+    for _, entry in update_entries(record):
+        if update_key(entry) in keys:
+            entry["summary"] = {NOT_IN_HTML: format(len(entry["summary"]), ",") + " characters; the complete text is in the JSON file"}
+    return compact_record(record, guard=False)[0]
+
+
+def source_receipt(source):
+    """A source receipt without its accepted record bodies, which the JSON already holds once."""
+    return {key: value for key, value in source.items() if key != "pages"} | {
+        "pages": [{
+            **{key: value for key, value in page.items() if key != "response"},
+            "response_metadata": {key: value for key, value in page["response"].items() if key != "value"}
+            if isinstance(page.get("response"), dict) else page.get("response"),
+        } for page in source["pages"]],
+    }
+
+
+def html_inputs(snapshot):
+    """Per event: its stored source record text, verbatim flag, restored record, update history and JSON location."""
+    indices = {source["source_id"]: index for index, source in enumerate(snapshot["sources"])}
+    if len(indices) != len(snapshot["sources"]):
         raise EvidenceError("ambiguous_source_reference", "Source IDs must be unique for exact report references.", "artifact_encoding")
+    inputs = []
+    for event in snapshot["events"]:
+        ref = event["source_ref"]
+        stored = source_record(snapshot, ref)
+        verbatim = record_is_verbatim(snapshot, ref)
+        restored = stored if verbatim else restore_record(stored)
+        inputs.append({
+            "stored_json": json_text(stored), "verbatim": verbatim, "restored": restored,
+            "history": update_history(restored), "condensed": {},
+            "json_pointer": "/sources/%d/pages/%d/response/value/%d" % (indices[ref["source_id"]], ref["page"] - 1, ref["record_index"]),
+        })
+    return inputs
 
-    def raw_path(row):
-        ref = row["source_ref"]
-        return ("sources", source_indices[ref["source_id"]], "pages", ref["page"] - 1, "response", "value", ref["record_index"])
 
-    requested_paths = [("sources", index) for index in range(len(snapshot["sources"]))]
-    for collection in ("events", "impacted_resources"):
-        for index, row in enumerate(snapshot[collection]):
-            requested_paths.extend(((collection, index), raw_path(row)))
-    ranges = json_byte_ranges(snapshot, document, requested_paths)
+def updates_in_html(item, limit):
+    count = len(item["history"])
+    return count if limit is None or item["verbatim"] else min(limit, count)
+
+
+def html_disclosure(snapshot, inputs, limit):
+    shortened, total, shown = [], 0, 0
+    for event, item in zip(snapshot["events"], inputs):
+        count, kept = len(item["history"]), updates_in_html(item, limit)
+        total += count
+        shown += kept
+        if kept < count:
+            shortened.append({
+                "event_key": event["event_key"], "tracking_id": event["tracking_id"], "updates": count,
+                "update_texts_in_html": kept, "update_texts_only_in_json": count - kept, "json_pointer": item["json_pointer"],
+            })
+    return {
+        "target_bytes": HTML_TARGET_BYTES,
+        "update_texts": "latest_per_event" if shortened else "complete",
+        "latest_updates_per_event": limit if shortened else None,
+        "events_with_update_history": sum(bool(item["history"]) for item in inputs),
+        "updates": total, "update_texts_in_html": shown, "update_texts_only_in_json": total - shown,
+        "events_with_update_texts_only_in_json": len(shortened),
+        "counting": "An update is one distinct published update (updateDateTime and text) of an event across all its impacted regions.",
+        "complete_text": "Every update text stays in this JSON, in each event's source record at properties.impact[].impactedRegions[].updates[].summary; json_pointer locates each shortened event.",
+        "html_marker": "The HTML page replaces an omitted update text with {\"" + NOT_IN_HTML + "\": \"<n> characters; the complete text is in the JSON file\"}.",
+        "events": shortened,
+    }
+
+
+def render_html(snapshot, branding, snapshot_name=SNAPSHOT_FILE_FALLBACK, inputs=None, limit=None, disclosure=None):
+    shared = len(CSV_CONTEXT_FIELDS)
+    if EVENT_CSV_FIELDS[-1] != "details_json" or RESOURCE_CSV_FIELDS[-1] != "details_json" or EVENT_CSV_FIELDS[:shared] != CSV_CONTEXT_FIELDS or RESOURCE_CSV_FIELDS[:shared] != CSV_CONTEXT_FIELDS:
+        raise EvidenceError("invalid_csv_render_contract", "Shared context columns must lead and complete CSV details must remain the final column in the render contract.", "artifact_encoding")
+    inputs = html_inputs(snapshot) if inputs is None else inputs
+    disclosure = html_disclosure(snapshot, inputs, limit) if disclosure is None else disclosure
+    event_rows, resource_rows = csv_rows(snapshot)
+    context = csv_context(snapshot)
     model = {
-        "context": {key: snapshot[key] for key in ("schema_version", "provenance", "client_name", "subscription_id", "reference_utc", "requested_window", "collection_observed_utc", "observed_last_update_extent", "source_query", "coverage")},
+        "context": {key: snapshot[key] for key in ("schema_version", "provenance", "client_name", "subscription_id", "reference_utc", "requested_window", "collection_observed_utc", "observed_last_update_extent", "source_query", "coverage", "record_encoding") if key in snapshot},
+        "report_html": {key: value for key, value in disclosure.items() if key != "events"} | {"json_file": snapshot_name},
         "summary": summary(snapshot), "events": [], "resources": [], "sources": [],
         "event_csv_fields": EVENT_CSV_FIELDS, "resource_csv_fields": RESOURCE_CSV_FIELDS,
-        "source_json_bytes": len(document),
+        "csv_context": [csv_cell(context[field]) for field in CSV_CONTEXT_FIELDS],
     }
-    # Store source JSON once; UTF-8 byte references preserve every numeric lexeme.
-    for index, (event, row) in enumerate(zip(snapshot["events"], event_rows)):
+    # Each record is embedded once as its exact Python JSON text: the page parses it to display and exports it unchanged.
+    for event, row, item in zip(snapshot["events"], event_rows, inputs):
+        kept = updates_in_html(item, limit)
+        if kept == len(item["history"]):
+            source_json = item["stored_json"]
+        else:
+            if kept not in item["condensed"]:
+                item["condensed"][kept] = json_text(condensed_html_record(item["restored"], item["history"][kept:]))
+            source_json = item["condensed"][kept]
         model["events"].append({
-            **event, "record_range": ranges[("events", index)], "source_record_range": ranges[raw_path(event)],
-            "csv_cells": [csv_cell(row.get(field)) for field in EVENT_CSV_FIELDS if field != "details_json"],
+            "record_json": json_text(event), "source_record_json": source_json,
+            "csv_cells": [csv_cell(row.get(field)) for field in EVENT_CSV_FIELDS[shared:-1]],
+            "history": [list(position) for position, _ in item["history"]], "history_in_html": kept,
+            "json_pointer": item["json_pointer"], **({"verbatim": True} if item["verbatim"] else {}),
         })
-    for index, (resource, row) in enumerate(zip(snapshot["impacted_resources"], resource_rows)):
+    for resource, row in zip(snapshot["impacted_resources"], resource_rows):
         model["resources"].append({
-            **resource, "record_range": ranges[("impacted_resources", index)], "source_record_range": ranges[raw_path(resource)],
-            "csv_cells": [csv_cell(row.get(field)) for field in RESOURCE_CSV_FIELDS if field != "details_json"],
+            "record_json": json_text(resource), "source_record_json": json_text(source_record(snapshot, resource["source_ref"])),
+            "csv_cells": [csv_cell(row.get(field)) for field in RESOURCE_CSV_FIELDS[shared:-1]],
         })
-    for index, source in enumerate(snapshot["sources"]):
-        receipt = {
-            key: value for key, value in source.items() if key != "pages"
-        } | {
-            "pages": [{
-                **{key: value for key, value in page.items() if key != "response"},
-                "response_metadata": {key: value for key, value in page["response"].items() if key != "value"}
-                if isinstance(page.get("response"), dict) else page.get("response"),
-            } for page in source["pages"]],
-        }
-        model["sources"].append({
-            **receipt, "receipt_json": json_text(receipt),
-            "detail_range": ranges[("sources", index)],
-        })
+    for source in snapshot["sources"]:
+        model["sources"].append({"receipt_json": json_text(source_receipt(source))})
     return (
         HTML_TEMPLATE.replace("__CLIENT_NAME__", html.escape(snapshot["client_name"], quote=True))
         .replace("__COMPANY_LOGO__", branding)
-        .replace("__FULL_JSON_BASE64__", base64.b64encode(document).decode("ascii"))
         .replace("__UI_MODEL_JSON__", safe_script_json(model))
     )
+
+
+def report_plan(snapshot, branding, snapshot_name=SNAPSHOT_FILE_FALLBACK):
+    """Every update text goes into the HTML when the page fits HTML_TARGET_BYTES; otherwise only the latest few per event."""
+    inputs = html_inputs(snapshot)
+    longest = max((len(item["history"]) for item in inputs), default=0)
+    for limit in (None, *(limit for limit in HTML_UPDATE_LIMITS if limit < longest)):
+        disclosure = html_disclosure(snapshot, inputs, limit)
+        markup = render_html(snapshot, branding, snapshot_name, inputs, limit, disclosure)
+        if len(markup.encode("utf-8")) <= HTML_TARGET_BYTES:
+            break
+    return disclosure, markup
 
 
 def artifact_directory():
@@ -1126,7 +1417,10 @@ def report_envelope(snapshot, root, paths):
     })
 
 
-def prepare_artifacts(snapshot, branding):
+def prepare_artifacts(snapshot, branding, snapshot_name=SNAPSHOT_FILE_FALLBACK):
+    disclosure, markup = report_plan(snapshot, branding, snapshot_name)
+    # The JSON records what the HTML page leaves out, with the same counts the page shows.
+    snapshot["report_html"] = disclosure
     text = json_text(snapshot) + "\n"
     if json.loads(text) != snapshot:
         raise EvidenceError("json_round_trip_failed", "Complete source-qualified JSON failed its round-trip check.", "artifact_encoding")
@@ -1134,7 +1428,7 @@ def prepare_artifacts(snapshot, branding):
     event_rows, resource_rows = csv_rows(snapshot)
     files = {
         "snapshot_path": document,
-        "report_path": render_html(snapshot, document, branding).encode("utf-8"),
+        "report_path": markup.encode("utf-8"),
         "events_csv_path": csv_document(event_rows, EVENT_CSV_FIELDS).encode("utf-8-sig"),
         "resources_csv_path": csv_document(resource_rows, RESOURCE_CSV_FIELDS).encode("utf-8-sig"),
     }
@@ -1149,7 +1443,7 @@ def write_report(snapshot, branding):
     stem = prefix + "-" + snapshot["reference_utc"].replace("-", "").replace(":", "") + "-" + uuid4().hex[:12]
     paths = {key: directory / (stem + suffix) for key, suffix in SUFFIXES.items()}
     result = report_envelope(snapshot, root, paths)
-    files = prepare_artifacts(snapshot, branding)
+    files = prepare_artifacts(snapshot, branding, paths["snapshot_path"].name)
     temporary, written = [], []
     try:
         directory.mkdir(exist_ok=True)

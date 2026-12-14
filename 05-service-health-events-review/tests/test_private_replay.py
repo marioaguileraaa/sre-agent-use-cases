@@ -11,9 +11,9 @@ from support import CONFIG, FakeReader, REFERENCE, tool
 class PrivateReplayHarnessTests(unittest.TestCase):
     def test_replay_is_explicit_provenance_and_missing_receipts_not_empty(self):
         reader = FakeReader()
-        raw = copy.deepcopy(reader.responses[reader.event_url]["payload"])
+        raw = copy.deepcopy(reader.responses[reader.unfiltered_url]["payload"])
         raw.pop("nextLink")
-        original_url = reader.event_url
+        original_url = reader.unfiltered_url
         query = {key: values[0] for key, values in parse_qs(urlsplit(original_url).query).items()}
         receipt = {
             "method": "GET", "path": urlsplit(original_url).path, "parameters": query, "http": 200,

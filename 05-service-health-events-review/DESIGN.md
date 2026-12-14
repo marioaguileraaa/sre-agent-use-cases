@@ -205,7 +205,7 @@ Without a configured logo the top bar shows the **Azure SRE Agent** wordmark and
 - Hero: full-bleed charcoal; a two-column grid (copy and meta chips, then the review-status card) and a full-width distribution bar with legend. Content width 1320 px.
 - KPI row: six cards pulled 64 px up over the hero edge; three columns under 1180 px, two under 640 px.
 - Overview: "Review next" beside a stack of "Named in communications" and "The window matters"; one column under 1040 px.
-- Review: one card with temporal lanes, filters, the result count and the four downloads; below it the register (left) and the selected-communication dossier (right). On wide screens the dossier is sticky with its own scroll; under 1100 px it stacks below the register.
+- Review: one card with temporal lanes, filters, the result count, the three filtered downloads and the name of the complete JSON file; below it the register (left) and the selected-communication dossier (right). A blue note above the card appears only when update histories were shortened. On wide screens the dossier is sticky with its own scroll; under 1100 px it stacks below the register.
 - Then the source and coverage ledger, the method and limits card and a footer with the reference.
 - Spacing follows 4/8 px steps (4, 8, 16, 24, 40) with 12, 14 and 20 px insets inside dense components.
 - Under 640 px the lanes and downloads become two-column grids with 44 px targets, the register keeps a 560 px minimum width and scrolls inside its card with edge shadows, and the page never scrolls sideways at 390 px.
@@ -231,7 +231,7 @@ Controls and download links use a 10 px radius, cards 16 px, pills and temporal 
 - **Named in communications**: top six published services and regions as labelled bars with values.
 - **Temporal lanes**: pressed-state buttons with counts (`aria-pressed`); the selected lane is yellow with a charcoal count.
 - **Register**: sortable headers (`aria-sort`), title buttons with `aria-controls`/`aria-pressed`, type pill and tracking ID under the title, impact start and last update as date over time (no mid-token wrap), resource counts right-aligned, selected row tinted yellow.
-- **Dossier**: type and state pills, title, field grid, published text, plain-text and original-record disclosures, resource associations shown as name, resource group and type with an Azure portal link and the full ID wrapping only after "/", then unknowns and receipt IDs.
+- **Dossier**: type and state pills, title, field grid, published text, the latest description and the update history (newest first, one disclosure per update; a text kept only in the JSON says so), original-record disclosure, resource associations shown as name, resource group and type with an Azure portal link and the full ID wrapping only after "/", then unknowns and receipt IDs.
 - **Source ledger**: a strip of status counts, then one disclosure per receipt; incomplete receipts are tinted amber.
 - **Simulated banner**: hatched amber strip whenever provenance is not LIVE.
 

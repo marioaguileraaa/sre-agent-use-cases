@@ -11,7 +11,7 @@ END = "# END BUILD-TIME ASSETS"
 
 def build():
     template = (ROOT / "report_template.html").read_text(encoding="utf-8")
-    for token in ("__CLIENT_NAME__", "__COMPANY_LOGO__", "__FULL_JSON_BASE64__", "__UI_MODEL_JSON__"):
+    for token in ("__CLIENT_NAME__", "__COMPANY_LOGO__", "__UI_MODEL_JSON__"):
         if template.count(token) != 1:
             raise ValueError("The report template requires exactly one " + token + " placeholder.")
     engine = (ROOT / "engine.py").read_text(encoding="utf-8")

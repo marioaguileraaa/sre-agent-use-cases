@@ -31,12 +31,15 @@ seeing its resource receipt, unknowns and original text together.
 Desktop uses a full-width evidence register and adjacent sticky detail sheet;
 narrow screens stack the hero, counts, filters, list and details with no
 hidden evidence.
-Full JSON always downloads the original embedded export bytes. Filtered
-exports retain complete selected records, not a visible page or rounded JS
-numbers. No external assets or network activity.
+The page names the complete JSON file instead of embedding it and embeds each
+record once, as its exact JSON text. Filtered exports retain every selected
+record as embedded, not a visible page or rounded JS numbers. When update
+histories must be shortened to keep the page within 2.5 MB, each omitted text
+is marked and counted in the page and in the JSON. No external assets or
+network activity.
 
 Actual privacy-masked saved SRE setup/manual-task captures document the
 accepted 2026-10-14 lab rollout in the README; the README report pictures are
-SIMULATED renders of the current design from sanitized sample data. The generic package
+SIMULATED renders of the current design from the offline demo fixtures (`tests/offline_demo.py`). The generic package
 and captures are published in this repository. Customer deployment, historical
 completeness and future timer-fired execution are not established by them.

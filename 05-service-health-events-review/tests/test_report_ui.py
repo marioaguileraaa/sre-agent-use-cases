@@ -1,6 +1,5 @@
 """Opt-in, local-file-only Playwright checks. No Azure calls or live evidence."""
 
-import base64
 import csv
 import io
 import json
@@ -10,11 +9,50 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from support import ATTACK, BIG_INTEGER, FakeReader, csv_records, empty_snapshot, large_retained_snapshot, snapshot, tool
+from support import ATTACK, BIG_INTEGER, FakeReader, csv_records, empty_snapshot, large_retained_snapshot, long_history_snapshot, snapshot, tool
 
 
 @unittest.skipUnless(os.environ.get("CASE05_BROWSER_TESTS") == "1", "Set CASE05_BROWSER_TESTS=1 for the installed local browser.")
 class OfflineReportUITests(unittest.TestCase):
+    def test_shortened_update_history_is_disclosed_in_the_page(self):
+        from playwright.sync_api import sync_playwright
+        document, _ = long_history_snapshot()
+        files = tool.prepare_artifacts(document, tool.logo_markup(), "simulated-long-snapshot.json")
+        disclosure = document["report_html"]
+        first = next(row for row in disclosure["events"] if row["tracking_id"] == "SIM-LONG-009")
+        with tempfile.TemporaryDirectory() as temporary, sync_playwright() as playwright:
+            report = Path(temporary) / "SIMULATED-long-history.html"
+            report.write_bytes(files["report_path"])
+            channel = os.environ.get("CASE05_BROWSER_CHANNEL", "msedge" if os.name == "nt" else "")
+            browser = playwright.chromium.launch(headless=True, **({"channel": channel} if channel else {}))
+            page = browser.new_page(viewport={"width": 1440, "height": 1000})
+            requests, errors = [], []
+            page.on("request", lambda request: requests.append(request.url))
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+            page.goto(report.as_uri(), wait_until="load")
+            self.assertTrue(page.locator("#render-error").is_hidden())
+            note = page.locator("#trim-note")
+            self.assertTrue(note.is_visible())
+            self.assertIn(format(disclosure["update_texts_only_in_json"], ",") + " earlier update texts", note.inner_text())
+            self.assertIn("simulated-long-snapshot.json", note.inner_text())
+            self.assertIn("only in the complete JSON", page.locator("#method-updates").inner_text())
+            page.locator("#search").fill("SIM-LONG-009")
+            page.locator(".event-open").first.click()
+            dossier = page.locator("#event-detail").inner_text()
+            self.assertIn(str(first["updates"]) + " published updates", dossier)
+            self.assertIn(str(first["update_texts_only_in_json"]) + " earlier update texts are only in the complete JSON", dossier)
+            self.assertIn(first["json_pointer"], dossier)
+            self.assertEqual(page.locator("#event-detail .history details").count(), first["updates"])
+            with page.expect_download() as expected:
+                page.locator("#filtered-json").click()
+            exported = json.loads(Path(expected.value.path()).read_bytes())
+            self.assertEqual(exported["report_html"]["update_texts_only_in_json"], disclosure["update_texts_only_in_json"])
+            self.assertIn("$not_in_html", exported["export_scope"])
+            self.assertEqual(errors, [])
+            self.assertFalse([url for url in requests if url.startswith(("http:", "https:"))])
+            browser.close()
+
     def test_large_retained_all_record_exports_match_complete_python_evidence(self):
         document = large_retained_snapshot()
         document["events"][0]["title"] += " \U0001f30d \u00e9 \" \\"
@@ -30,7 +68,7 @@ class OfflineReportUITests(unittest.TestCase):
     def test_opt_in_private_full_model_exports_keep_record_field_and_byte_parity(self):
         from private_replay import worst_case_test_logo
         document = tool.decode_json(Path(os.environ["CASE05_PRIVATE_SNAPSHOT"]).read_bytes())
-        self.assertEqual(document["schema_version"], "service-health-events-v1")
+        self.assertEqual(document["schema_version"], tool.SCHEMA_VERSION)
         self.assertEqual(document["source_query"]["lookback_days"], 365)
         with patch.object(tool, "COMPANY_LOGO_DATA_URI", worst_case_test_logo()):
             self.assert_complete_retained_exports(document)
@@ -50,9 +88,8 @@ class OfflineReportUITests(unittest.TestCase):
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.goto(report.as_uri(), wait_until="load")
             self.assertTrue(page.locator("#render-error").is_hidden())
-            with page.expect_download() as expected:
-                page.locator("#full-json").click()
-            self.assertEqual(Path(expected.value.path()).read_bytes(), files["snapshot_path"])
+            self.assertIn(tool.SNAPSHOT_FILE_FALLBACK, page.locator("#json-file").inner_text())
+            self.assertEqual(page.locator("#full-json").count(), 0)
             with page.expect_download() as expected:
                 page.locator("#filtered-json").click()
             filtered_bytes = Path(expected.value.path()).read_bytes()
@@ -90,14 +127,14 @@ class OfflineReportUITests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
-    def test_invalid_utf8_reference_is_an_explicit_render_error_not_empty_success(self):
+    def test_invalid_embedded_record_is_an_explicit_render_error_not_empty_success(self):
         import re
         from playwright.sync_api import sync_playwright
         document = snapshot()
         markup = tool.prepare_artifacts(document, tool.logo_markup())["report_path"].decode("utf-8")
         match = re.search(r'<script id="report-model" type="application/json">(.*?)</script>', markup, re.S)
         model = json.loads(match[1])
-        model["events"][0]["source_record_range"] = [-1, 4]
+        model["events"][0]["source_record_json"] = model["events"][0]["source_record_json"][:40]
         markup = markup[:match.start(1)] + tool.safe_script_json(model) + markup[match.end(1):]
         with tempfile.TemporaryDirectory() as temporary, sync_playwright() as playwright:
             file = Path(temporary) / "SIMULATED-invalid-reference.html"
@@ -115,7 +152,6 @@ class OfflineReportUITests(unittest.TestCase):
         from playwright.sync_api import sync_playwright
         document = snapshot(FakeReader(extra_events=60))
         files = tool.prepare_artifacts(document, tool.logo_markup())
-        source_snapshot = files["snapshot_path"]
         artifact_root = Path(os.environ["CASE05_UI_ARTIFACTS"]) if os.environ.get("CASE05_UI_ARTIFACTS") else None
         if artifact_root is not None:
             artifact_root.mkdir(parents=True, exist_ok=True)
@@ -142,15 +178,11 @@ class OfflineReportUITests(unittest.TestCase):
             self.assertIsNone(page.evaluate("window.SOURCE_EXECUTED"))
             self.assertFalse(page.locator("img").count())
             self.assertIn("partial", page.locator("#coverage-tag").inner_text().lower())
+            self.assertTrue(page.locator("#trim-note").is_hidden())
+            self.assertIn("every published update", page.locator("#method-updates").inner_text())
+            self.assertIn(tool.SNAPSHOT_FILE_FALLBACK, page.locator("#json-file").inner_text())
+            self.assertEqual(page.locator("#full-json").count(), 0)
             capture("SIMULATED-desktop.png")
-
-            with page.expect_download() as expected:
-                page.locator("#full-json").click()
-            complete = Path(expected.value.path()).read_bytes()
-            self.assertEqual(complete, source_snapshot)
-            self.assertEqual(json.loads(complete)["sources"][0]["pages"][0]["response"]["providerExtension"]["complete_extra_field"], BIG_INTEGER)
-            full_href = page.locator("#full-json").get_attribute("href")
-            self.assertEqual(base64.b64decode(full_href.split(",", 1)[1]), source_snapshot)
 
             with page.expect_download() as expected:
                 page.locator("#events-csv").click()
@@ -184,7 +216,7 @@ class OfflineReportUITests(unittest.TestCase):
             resource_rows = list(csv.DictReader(io.StringIO(Path(expected.value.path()).read_text(encoding="utf-8-sig"))))
             self.assertEqual(len(resource_rows), 2)
             self.assertEqual(json.loads(resource_rows[1]["details_json"])["source_record"]["properties"]["info"][1]["value"], BIG_INTEGER)
-            self.assertEqual(page.locator("#full-json").get_attribute("href"), full_href)
+            self.assertIn("Every update text is included", filtered["export_scope"])
 
             page.locator("#reset").click()
             page.locator("#event-type").select_option("ServiceIssue")
