@@ -26,6 +26,19 @@ evidence of the earlier telemetry implementation. Reaccept the actual scope,
 UAMI reads and all four downloads in each approved customer environment.
 
 > [!NOTE]
+> **Update 14 December 2026 — auto scope, fleet scale and actionable counts.**
+> The tool now reads every subscription and Log Analytics workspace its
+> identity can read (`SUBSCRIPTION_IDS = "auto"`, `LOG_WORKSPACE_IDS = "auto"`);
+> explicit lists stay as overrides. Resource, page and time budgets replace the
+> fixed 500-resource cap, so fleets of about 1,500 machines fit; series
+> resolution adapts to the fleet; and every count in the report filters the
+> fleet register, with an active-filter chip and **Export CSV** of exactly the
+> filtered rows. The one-command deployment discovers the scope and assigns the
+> read roles, optionally once at a management group. Validated read-only in the
+> lab on 14 December 2026: see
+> [Auto scope, scale and the actionable report](#auto-scope-scale-and-the-actionable-report).
+
+> [!NOTE]
 > **Update 16 November 2026 — tool name.** Today's portal limits **Tool Name**
 > to 36 characters, so this guide's tool is now named
 > `infrastructure-operations-report`; the file you paste keeps its name,
@@ -47,9 +60,10 @@ UAMI reads and all four downloads in each approved customer environment.
 - [Setup steps (guide order)](#setup-steps-guide-order)
 - [Sources and metric meaning](#sources-and-metric-meaning)
 - [Package contents](#package-contents)
-- [Step 0 - Fixed scope and read access](#step-0---fixed-scope-and-read-access)
+- [Step 0 - Scope and read access](#step-0---scope-and-read-access)
 - [Optional dated Arc review baselines](#optional-dated-arc-review-baselines)
 - [Step 1 - Create and test the Python tool](#step-1---create-and-test-the-python-tool)
+- [Auto scope, scale and the actionable report](#auto-scope-scale-and-the-actionable-report)
 - [Scale, hard limits and Plan B](#scale-hard-limits-and-plan-b)
 - [Optional company logo](#optional-company-logo)
 - [Step 2 - Create the skill](#step-2---create-the-skill)
@@ -71,28 +85,37 @@ does not deploy the operator-only [`controlled-cpu-load.py`](controlled-cpu-load
 | What | Created by |
 |---|---|
 | Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/agent.bicep) |
-| **Reader** for the identity on the subscription, which also covers the queries to a workspace in that subscription, and **Log Analytics Reader** on a workspace in another subscription ([Step 0](#step-0---fixed-scope-and-read-access)) | [`iac/deploy.ps1`](iac/deploy.ps1) |
-| The tool `infrastructure-operations-report` with your subscription, tenant, the identity's client ID and `LOG_WORKSPACE_IDS`, the skill and the subagent `infra-ops-live`, and the monthly task `Monthly infrastructure operations review` | [`iac/case.json`](iac/case.json), through the agent API |
+| **Reader** for the identity on every subscription with resources in scope and on the subscriptions that hold their data collection rules (DCRs), or once at a management group; **Log Analytics Reader** on the workspaces those DCRs send data to, at most 10 ([Step 0](#step-0---scope-and-read-access)) | [`iac/deploy.ps1`](iac/deploy.ps1) |
+| The tool `infrastructure-operations-report` with your tenant, the identity's client ID, `SUBSCRIPTION_IDS = "auto"` and `LOG_WORKSPACE_IDS = "auto"`, the skill and the subagent `infra-ops-live`, and the monthly task `Monthly infrastructure operations review` | [`iac/case.json`](iac/case.json), through the agent API |
 
-**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
-Access Administrator** on the subscription (and on a workspace in another subscription); and a region where Azure SRE
-Agent is available.
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner**, **User
+Access Administrator** or **Role Based Access Control Administrator** on the subscriptions (or the management group)
+and on the workspaces; and a region where Azure SRE Agent is available.
 
-`-LogWorkspaceIds` takes up to five **Workspace IDs**: the GUID on the Overview page of each Log Analytics workspace
-that receives the VM Insights, Perf or Heartbeat data of your machines. Without it the report has no guest telemetry
-(`guest_logs=not_configured`); you can run the script again later with it.
+The simplest path needs no subscription or workspace list. Before it creates anything, the script asks Azure Resource
+Graph, with no subscription list, for every subscription you can read that holds the resource types of the report, and
+for the DCR associations of their machines. It prints what it found, and `-WhatIf` stops there with the plan:
 
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/03-infrastructure-operations-health
-./iac/deploy.ps1 -Location swedencentral -LogWorkspaceIds <workspace-id> -WhatIf   # the plan; changes nothing
-./iac/deploy.ps1 -Location swedencentral -LogWorkspaceIds <workspace-id>           # about 5 minutes
+./iac/deploy.ps1 -Location swedencentral -WhatIf   # discovery and plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
 ```
 
+| Parameter | Use |
+|---|---|
+| *(none)* | Auto scope. Reader on the discovered subscriptions and on the ones that hold their DCRs; Log Analytics Reader on the workspaces of those DCRs that are not already covered by that Reader, at most 10, the ones with most machines first. The tool keeps `"auto"`, so every run discovers again what the identity can read. |
+| `-ManagementGroupId <id>` | Discovery under that management group, and **Reader** and **Log Analytics Reader** assigned once at the management group: subscriptions added to it later are covered without running the script again. A subscription outside the group that holds DCRs of its machines gets Reader of its own, and a workspace outside it gets Log Analytics Reader. |
+| `-SubscriptionIds a,b` | Override: Reader on these subscriptions (and on the ones that hold their machines' DCRs), and the tool reads only them. Workspaces are still discovered from those DCRs unless you also pass `-LogWorkspaceIds`. |
+| `-LogWorkspaceIds a,b` | Override: up to 10 **Workspace IDs** (the GUID on each workspace's Overview page); the tool queries these for every selected machine. Subscriptions stay auto unless you also pass `-SubscriptionIds`. |
+| `-ExistingAgentId` | Add the case to an agent you already have. Nothing is created in Azure; the case uses the agent's user-assigned identity. |
+
 `-SkipScheduledTask` leaves out the monthly task, so you can create it in [Step 5](#step-5---monthly-task-and-run-now)
-after you accept a first report. `-SubscriptionIds` (one subscription), `-ExistingAgentId` (add the case to an agent
-you already have), `-SkipGrant` and the other parameters are described in
+after you accept a first report. `-SkipGrant` and the other parameters are described in
 [shared/iac](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/README.md#parameters).
+Discovery sees what **your** account can read; the tool later sees what **its identity** can read, which is what the
+roles above grant.
 
 When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
 propagate). Then open **New chat**, type `/agent`, pick `infra-ops-live` and paste the report prompt of
@@ -104,6 +127,13 @@ with the tool as the script saved it, a `coverage` query of the Arc resources ov
 inventory, Arc extensions, Resource Health and the workspace's InsightsMetrics and Heartbeat through Reader. After the
 pagination fix of the same day, a seven-day report also read the native alert history across its two pages, with no
 source errors.
+
+Checked again on 14 December 2026 with `-WhatIf` only, against the lab's existing agent (`-ExistingAgentId`), in 15 to
+22 s per run: discovery found the lab subscription (70 resources, 8 Arc machines) and the workspace its machines' DCRs
+use, covered by Reader on that subscription; the plan was Reader on the subscription and the tool, skill, subagent and
+monthly task. With `-LogWorkspaceIds` the subscriptions stayed auto with the same plan; with `-SubscriptionIds` the
+tool kept one fixed subscription; with `-ManagementGroupId` (the tenant root group) the plan was Reader and Log
+Analytics Reader once at the management group. Nothing was deployed.
 
 ## Business value
 
@@ -202,12 +232,16 @@ does not prove source visibility, complete evidence or working downloads.
    complete case, before the meeting. Open the direct links in
    [Package contents](#package-contents), then **Raw / Download raw file**.
    Verify source/JSON content, not an HTML sign-in page, and preserve folders.
-2. Have an **existing SRE Agent** and an approved monitored subscription.
-   Record the SRE-hosting subscription separately; it need not be the monitored
+2. Have an **existing SRE Agent** and know which subscriptions it should read.
+   By default the tool discovers every subscription its identity can read
+   (`SUBSCRIPTION_IDS = "auto"`); an explicit list is the override. Record the
+   SRE-hosting subscription separately; it need not be a monitored
    subscription. Confirm compatible tenant/UAMI access, not a browser's cached
    subscription choice.
-3. Bring the runtime UAMI **Client ID**, monitored subscription/tenant GUIDs and
-   zero to five approved Log Analytics **workspace GUIDs**. Agree which existing
+3. Bring the runtime UAMI **Client ID** and tenant GUID. Workspaces are
+   discovered from the machines' data collection rules
+   (`LOG_WORKSPACE_IDS = "auto"`), or you bring up to ten approved Log
+   Analytics **workspace GUIDs** as an override. Agree which existing
    sources/tables and historical retention should be available; inventory
    presence and Reader do not establish telemetry or complete visibility.
 4. Arrange the human SRE roles and the customer's authorized source/access
@@ -261,6 +295,25 @@ the displayed observations are real lab evidence.
 [Full-resolution dated overview](images/infra03-current-overview.png).
 
 ## Verified lab outcomes
+
+### December 14 - auto scope, scale and actionable counts
+
+Read-only local runs of the updated tool in the lab on 14 December 2026, with an
+Azure CLI credential standing in for the managed identity and
+`SUBSCRIPTION_IDS = "auto"`, `LOG_WORKSPACE_IDS = "auto"`, for the last seven
+days. The figures and the sample come from the last run, at 12:55:18 UTC:
+
+| Evidence | Result |
+|---|---|
+| Scope discovery | Resource Graph without a subscription list found the lab's one subscription with supported resources (70 resources, 8 Arc machines) and, from the DCR associations, its one workspace (5 machines); nothing was configured by hand. |
+| Inventory and series | 70 resources (10 Arc, 60 Azure), 283 series, 47 native alerts returned and no source errors: the sources of the single-subscription run of the same morning, now found without configuration. Hourly bins: the default, since adaptive resolution does not coarsen for 70 resources. |
+| Time and files | 78 s in total. Two earlier auto-scope runs that day took 363 s and 279 s, while five container-registry metric requests answered HTTP 504 after retries (279 series then; those registry series answered this time). HTML 522,731 bytes, JSON 413,644, resource CSV 117,741, signal CSV 63,879; complete snapshot, no trace profile needed. |
+| Actionable report | In the sanitized [sample](sample-run/infrastructure-operations-sample.html), each of the 83 count buttons was clicked in headless Edge: every number matched the rows of the filtered register, **Export CSV** (checked on 17 of them) wrote exactly those rows, and the source counts matched the filtered **Evidence coverage** table. |
+
+The same day `iac/deploy.ps1 -WhatIf -ExistingAgentId …` discovered the same
+scope and planned Reader on the subscription, also with `-LogWorkspaceIds` or
+`-SubscriptionIds`; with `-ManagementGroupId` it planned Reader and Log
+Analytics Reader once at the management group. Nothing was deployed.
 
 ### October 16 - Arc administration and normal chat
 
@@ -368,7 +421,7 @@ monthly task; the agent never runs the load script.
 ```mermaid
 flowchart LR
     subgraph R["Read-only reporting setup"]
-        S["0<br/>Review fixed scope and reads"] --> T["1<br/>Create and test Python tool"]
+        S["0<br/>Review scope and reads"] --> T["1<br/>Create and test Python tool"]
         T --> K["2<br/>Create skill"]
         K --> A["3<br/>Restrict subagent"]
         A --> Q["4<br/>Validate reports and questions"]
@@ -381,7 +434,7 @@ flowchart LR
 
 | Setup step | Component | Expected result |
 |:---:|---|---|
-| 0 | [Fixed scope/read access](#step-0---fixed-scope-and-read-access) | Subscription, tenant, UAMI and approved workspaces configured; actual reads verified. |
+| 0 | [Scope/read access](#step-0---scope-and-read-access) | Tenant, UAMI, auto scope or explicit subscription/workspace overrides configured; actual reads verified. |
 | 1 | [Python tool](#step-1---create-and-test-the-python-tool) | Complete source, typed parameters and actual report/query results checked. |
 | 2 | [Skill](#step-2---create-the-skill) | Only the read-only report/query tool attached. |
 | 3 | [Subagent](#step-3---restrict-the-subagent) | One explicit skill/tool; no execution or remediation tools inherited. |
@@ -450,17 +503,18 @@ a local copy for configuration/pasting.
 | [`controlled-cpu-load.py`](controlled-cpu-load.py) | **Operator-only** Linux host-confirmed CPU exercise: baseline/headroom checks, target <=82%, duty <=85%, sampled 85% stop ceiling, maximum 480 seconds/eight workers; never an agent tool. |
 | [`tests/`](tests/) | Offline synthetic contract tests and optional ignored real-source shape replays. |
 | [`tests/test_arc_administration.py`](tests/test_arc_administration.py) | Explicitly SIMULATED native envelopes, denials/partial pages, baseline/version boundaries, compatibility, cardinality/bytes and optional installed headless-Edge report checks; never a live collector invocation. |
+| [`tests/test_scope_scale_and_filters.py`](tests/test_scope_scale_and_filters.py) | SIMULATED auto scope (Resource Graph without a subscription list, biggest subscription first), DCR workspace discovery and its cap of 10, denied discovery, explicit overrides, resource/page budgets, adaptive resolution, a 1,500-machine fleet within the 4,800,000-byte limit, codec 3.0 and, with installed Playwright, every report count against the filtered register and its CSV export. |
 | [`tests/test_package_contract.py`](tests/test_package_contract.py) | Offline package contract checks: zero-side-effect `__main__` tool hydration, 16-parameter schema parity, relative link/anchor/image resolution and bilingual EN/ES prompt coverage. |
 | [`PRODUCT.md`](PRODUCT.md) | Scenario-local, confirmed product boundaries; no changes to earlier cases. |
 | [`DESIGN.md`](DESIGN.md) | Report visual contract (Azure SRE Agent report family in this scenario's petrol palette), tokens, responsive and print behavior. |
 | [`images/`](images/) | Captures with red callouts. Report screenshots re-render dated lab snapshots with pseudonymized names and identifiers; portal captures are actual and reviewed; identifiers are masked and visible lab names use the same pseudonyms. Historical UI examples are dated in their captions; the `newui-*.png` captures show today's portal (9 December 2026), taken read-only with this guide's values typed in: nothing was created, tested, sent or run. |
-| [`sample-run/infrastructure-operations-sample.html`](sample-run/infrastructure-operations-sample.html) | Sample report to open in a browser: a real seven-day lab run of this tool (14 December 2026, 70 resources) re-rendered with names and identifiers replaced. |
+| [`sample-run/infrastructure-operations-sample.html`](sample-run/infrastructure-operations-sample.html) | Sample report to open in a browser: a real seven-day lab run of this tool with auto scope (14 December 2026, 70 resources in the one subscription and workspace it discovered) re-rendered with names and identifiers replaced. Every count in it filters the fleet register. |
 
 Raw API handoffs are ignored, private validation inputs. They are not a
 committed dataset or deployed fixture; the only committed report is the sample
 in the table above, whose observations are real lab evidence under pseudonymized names.
 
-## Step 0 - Fixed scope and read access
+## Step 0 - Scope and read access
 
 ### 0.1 Find the identity and prepare the private constants
 
@@ -483,38 +537,44 @@ Configure the constants at the top of
 before deployment:
 
 ```python
-SUBSCRIPTION_ID = "<YOUR_SUBSCRIPTION_ID>"
+SUBSCRIPTION_IDS = "auto"
 TENANT_ID = "<YOUR_TENANT_ID>"
 MANAGED_IDENTITY_CLIENT_ID = "<YOUR_AGENT_CLIENT_ID>"
-LOG_WORKSPACE_IDS = ["<YOUR_APPROVED_ARC_WORKSPACE_GUID>"]
+LOG_WORKSPACE_IDS = "auto"
 ARC_ADMIN_BASELINES = []
 ```
 
 Use the identity's **Client ID**, not its Object/Principal ID. The code uses
 `ManagedIdentityCredential(client_id=...)` explicitly; it does not fall back to a
-cached CLI account or require an injected global credential. Subscription state
-must be **Enabled** and its tenant must match. Add only specifically approved
-workspace GUIDs; there is no automatic discovery of other subscriptions.
+cached CLI account or require an injected global credential.
+
+With `"auto"` (or an empty list) each run discovers the scope again: every
+**Enabled** subscription of the configured tenant where the identity can read
+at least one of the report's resource types, and the Log Analytics workspaces
+the data collection rules (DCRs) of the selected machines send data to. A list
+of GUIDs is an override: the tool reads exactly those subscriptions (each must
+be Enabled and in the tenant) or queries exactly those workspaces for every
+selected machine. See [Auto scope, scale and the actionable report](#auto-scope-scale-and-the-actionable-report).
 
 | Private constant | Actual default / required value |
 |---|---|
-| `SUBSCRIPTION_ID` | Placeholder; exact monitored subscription GUID, not automatically the SRE-hosting subscription |
-| `TENANT_ID` | Placeholder; tenant returned for that Enabled subscription must match |
+| `SUBSCRIPTION_IDS` | `"auto"`; or 1 to 200 distinct subscription GUIDs as an override. Not automatically the SRE-hosting subscription |
+| `TENANT_ID` | Placeholder; discovered subscriptions in other tenants are skipped, and a configured one must match |
 | `MANAGED_IDENTITY_CLIENT_ID` | Placeholder; Client ID of the UAMI actually attached to this SRE Agent |
-| `LOG_WORKSPACE_IDS` | `[]`; zero to five **distinct workspace GUIDs**, not workspace ARM IDs or names. Empty means guest-log sources are unconfigured, not healthy |
+| `LOG_WORKSPACE_IDS` | `"auto"`; or 1 to 10 distinct **workspace GUIDs** (not workspace ARM IDs or names) as an override. No discovered or configured workspace means guest-log sources are not configured, not healthy |
 | `ARC_ADMIN_BASELINES` | `[]`; leave empty until the source owner approves the exact dated review rules below. Native metadata reads still work; version/configuration policy is Unknown |
 | `COMPANY_LOGO_DATA_URI` / `COMPANY_LOGO_ALT_TEXT` | `""` / `"Company logo"`; optional local deployment-copy branding only |
 
-The configuration block above shows one intentionally unresolved workspace
-placeholder. Replace it with an approved GUID, or retain `[]` when guest logs
-are deliberately out of scope and disclose that limitation.
+Auto discovery follows Azure Monitor Agent DCR associations; a workspace that
+only receives data from the legacy Log Analytics agent has no DCR, so add it
+with `LOG_WORKSPACE_IDS` if you need it.
 
 ### 0.2 Verify runtime source rights and human roles separately
 
 | Access | Required purpose |
 |---|---|
-| Runtime: **Reader** on the monitored subscription, or a verified approved equivalent | The tool first GETs subscription identity/state, POSTs fixed Resource Graph inventory and safe Arc-extension metadata queries, GETs per-resource metric definitions/values, and reads subscription-level Resource Health / Alerts Management lists. Verify existing visibility of `Microsoft.HybridCompute/machines` and their `machines/extensions` child resources; resource-only Reader is not proof that subscription-level reads are authorized. No new write role is required for this extension. |
-| Runtime: approved **workspace-context** Log Analytics data reads | Fixed POST `/v1/workspaces/<GUID>/query` reads `InsightsMetrics`, supported `Perf` counters and `Heartbeat`. Check workspace query permission plus access to these tables; merely reading workspace metadata or querying one resource in the portal is insufficient. Existing/inherited Reader on the workspace/parent can already supply applicable reads; verify actual access before adding a role. |
+| Runtime: **Reader** on the monitored subscriptions and on the subscriptions that hold their DCRs (or once at a management group), or a verified approved equivalent | With auto scope the tool first POSTs the fixed Resource Graph discovery queries without a subscription list; with an override it GETs each subscription's identity/state. Then it POSTs the fixed inventory per subscription and the safe Arc-extension metadata queries, GETs per-resource metric definitions/values, and reads subscription-level Resource Health / Alerts Management lists. Verify existing visibility of `Microsoft.HybridCompute/machines` and their `machines/extensions` child resources; resource-only Reader is not proof that subscription-level reads are authorized. No new write role is required for this extension. |
+| Runtime: approved **workspace-context** Log Analytics data reads (**Log Analytics Reader** on a workspace outside those subscriptions) | Fixed POST `/v1/workspaces/<GUID>/query` reads `InsightsMetrics`, supported `Perf` counters and `Heartbeat`. Check workspace query permission plus access to these tables; merely reading workspace metadata or querying one resource in the portal is insufficient. Existing/inherited Reader on the workspace/parent can already supply applicable reads; verify actual access before adding a role. |
 | User: **SRE Agent Author** on the **SRE Agent resource > Access control (IAM)** | Customize the agent, create custom agents, author response plans and configure incident management. |
 | User: **SRE Agent Standard User** on the same agent resource | Chat/run diagnostics, upload knowledge and create/manage scheduled tasks. Combine with Author for the full portal workflow. |
 
@@ -540,7 +600,9 @@ permission-diagnostic headers or resource-context endpoints it does not use.
 
 Both inventory and extension reads use **POST**
 `https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`,
-with only the configured subscription and one of the two fixed query templates.
+with one subscription in scope per request and one of the two fixed query templates. The auto-scope discovery
+queries (subscriptions with supported resources, and DCR associations with their workspaces) are the only POSTs
+without a subscription list; their templates are fixed too.
 The extension query runs only when selected inventory contains an Arc **machine**,
 not merely an Arc connected cluster. It is a metadata read, not a deployment.
 
@@ -611,8 +673,8 @@ promise that SRE runs or log queries are free.
 | Step | Portal surface & field | Value to enter / select | Readback checkpoint |
 |---|---|---|---|
 | `0.1` | **Azure portal > the agent's resource group > the user-assigned managed identity (`id-…` or `<agent-name>-<suffix>`) > Overview** | Copy **Client ID** for code; record **Object (principal) ID** separately for IAM | Client ID is a GUID distinct from Object (principal) ID and is the attached user-assigned identity, never the user's browser login |
-| `0.2` | Private copy of `generate-infrastructure-operations-report.py` top constants | Set `SUBSCRIPTION_ID`, `TENANT_ID`, `MANAGED_IDENTITY_CLIENT_ID`, `LOG_WORKSPACE_IDS` (`0..5` distinct GUIDs), and `ARC_ADMIN_BASELINES` (`[]` unless owner-approved) | All 5 constants are configured in the private deployment copy outside Git; subscription is `Enabled`, tenant matches, and total supported inventory across all 15 resource types is `<= 500` before local filters |
-| `0.3` | **SRE Agent resource > Access control (IAM)** and monitored **Subscription / Log Analytics workspaces > IAM** | Human: **SRE Agent Author + SRE Agent Standard User** (or **Administrator**); UAMI principal: subscription **Reader** + approved workspace/table query read | Active (non-eligible PIM) assignments verified on the exact scopes; no Owner, Contributor, or write connector granted |
+| `0.2` | Private copy of `generate-infrastructure-operations-report.py` top constants | Set `TENANT_ID` and `MANAGED_IDENTITY_CLIENT_ID`; keep `SUBSCRIPTION_IDS` and `LOG_WORKSPACE_IDS` at `"auto"` or set override lists (`1..200` subscriptions, `1..10` workspaces); `ARC_ADMIN_BASELINES` (`[]` unless owner-approved) | All 5 constants are configured in the private deployment copy outside Git; the first report's **Evidence coverage** names the subscriptions and workspaces it read, and says which were not read within the budgets |
+| `0.3` | **SRE Agent resource > Access control (IAM)** and monitored **Subscription / Log Analytics workspaces > IAM** | Human: **SRE Agent Author + SRE Agent Standard User** (or **Administrator**); UAMI principal: **Reader** on the subscriptions (or management group) + approved workspace/table query read | Active (non-eligible PIM) assignments verified on the exact scopes; no Owner, Contributor, or write connector granted |
 
 ## Optional dated Arc review baselines
 
@@ -719,8 +781,9 @@ inventory or unidentifiable returned metadata prevents even that conclusion.
    **`infrastructure-operations-report`** and **Description** to:
 
    ```text
-   Collect read-only infrastructure evidence from the fixed approved Azure
-   subscription and Log Analytics workspaces. Generate offline HTML, resource
+   Collect read-only infrastructure evidence from the Azure subscriptions and
+   Log Analytics workspaces the identity can read (auto-discovered, or a
+   configured list). Generate offline HTML, resource
    CSV, signal CSV and complete JSON, or answer bounded typed evidence queries.
    Preserve source status, UTC window, units, missing data and paging. No changes.
    ```
@@ -802,9 +865,9 @@ other boxes stay empty, so their defaults apply.
 | Step | Portal surface & field | Value to enter / select | Readback checkpoint |
 |---|---|---|---|
 | `1.1` | **Build + configure > Agent Canvas > Create ▾ > Tool › > Python tool > Code** (`Tool Name` & `Description`) | Name: `infrastructure-operations-report`; paste the read-only description | Saved tool name is exact; **Generate / Refine** was not used to rewrite the collector |
-| `1.2` | **Code** editor & **Timeout (seconds)** | Paste the **entire** privately configured `generate-infrastructure-operations-report.py` (`SUBSCRIPTION_ID`, `TENANT_ID`, `MANAGED_IDENTITY_CLIENT_ID`, `LOG_WORKSPACE_IDS`, `ARC_ADMIN_BASELINES`); set timeout `900` | Whole-file paste (including `REPORT_HTML` and Codec 2.0) and `900` second timeout persist on reopen; subscription has `<= 500` total resources across the 15 supported types before local filters |
+| `1.2` | **Code** editor & **Timeout (seconds)** | Paste the **entire** privately configured `generate-infrastructure-operations-report.py` (`SUBSCRIPTION_IDS`, `TENANT_ID`, `MANAGED_IDENTITY_CLIENT_ID`, `LOG_WORKSPACE_IDS`, `ARC_ADMIN_BASELINES`); set timeout `900` | Whole-file paste (including `REPORT_HTML` and Codec 3.0) and `900` second timeout persist on reopen; the resource, page and time budgets of [Auto scope, scale and the actionable report](#auto-scope-scale-and-the-actionable-report) apply |
 | `1.3` | **Parameters** (16 inputs read from `main()`; no parameter editor) | Nothing to configure: check the 16 boxes in **Test playground** (`operation`..`offset`) and, after saving, the tool's **Query parameters** list; `limit` (`20`) and `offset` (`0`) are `int` there while JSON Schema keeps `"integer"` | Reopened tool lists all 16 typed parameters; enums and defaults (`report`, `summary`, `all`, `auto`, `20`, `0`) are enforced by `main()` |
-| `1.4` | **Identity** tab & **Test playground** -> **Create tool** | **Enable Azure Identity** Off; keep explicit `ManagedIdentityCredential(client_id=...)` in code; run the focused `query` and `report` test payloads, then click **Create tool** (grey until **Test**) and reopen | Test returns structured JSON (`<= 3500` bytes) without `configuration_required` or `scope_too_large`; reopened tool matches the saved private file |
+| `1.4` | **Identity** tab & **Test playground** -> **Create tool** | **Enable Azure Identity** Off; keep explicit `ManagedIdentityCredential(client_id=...)` in code; run the focused `query` and `report` test payloads, then click **Create tool** (grey until **Test**) and reopen | Test returns structured JSON (`<= 3500` bytes) without `configuration_required`, `scope_discovery_failed`, `scope_empty` or `scope_too_large`; reopened tool matches the saved private file |
 
 ```json
 {"operation":"query","view":"metrics","hosting":"arc","resource_name":"<ARC_RESOURCE_NAME>","period":"last_2h"}
@@ -825,14 +888,14 @@ The authoritative [schema](tool-parameters.schema.json) and `main()` agree:
 | `hosting` | string / `all` | `all`, `arc`, `azure` |
 | `resource_group` | string / `""` | Case-insensitive exact local match; at most 90 characters |
 | `resource_name` | string / `""` | Case-insensitive **substring**; at most 160 characters |
-| `resource_id` | string / `""` | Exact case-insensitive local ARM ID in the fixed subscription; at most 2,048 characters; not a request URL |
+| `resource_id` | string / `""` | Exact case-insensitive local ARM ID in a subscription in scope; at most 2,048 characters; not a request URL |
 | `resource_type` | string / `""` | Exact case-insensitive supported provider/type; at most 180 characters |
 | `metric` | string / `all` | Exact normalized enum in the linked schema; supported names below |
 | `state` | string / `all` | `all`, `review`, `unknown`, `observed`; observed is not a health certificate |
 | `severity` | string / `all` | `all`, `critical`, `warning`, `info`; only signals/timeline/actions |
 | `period` | string / `auto` | `auto`, `last_2h`, `last_24h`, `last_7d`, `last_30d`, `previous_month`, `custom` |
 | `start_utc`, `end_utc` | strings / `""`, `""` | Custom only; explicit-offset ISO 8601, at most 40 characters each; positive past interval no longer than 31 days |
-| `grain` | string / `auto` | `auto`, `PT5M`, `PT1H`; auto is five minutes up to 48 hours, hourly beyond |
+| `grain` | string / `auto` | `auto`, `PT5M`, `PT1H`; auto is five minutes up to 48 hours, hourly beyond, coarser for large fleets ([adaptive resolution](#auto-scope-scale-and-the-actionable-report)) |
 | `limit` | `integer` (schema), `int` (Python) / `20` | 1..100 inclusive; requested query rows, possibly reduced by transport budget |
 | `offset` | `integer` (schema), `int` (Python) / `0` | 0..50,000 inclusive; fresh-collection offset, not a stable stored cursor |
 
@@ -868,16 +931,18 @@ filter uses each extension's own assessment. Resource `state` keeps the
 existing measurement/native operational semantics, not the separate optional
 administration assessment. There is no new runtime baseline/scope/URL input.
 
-The fixed inventory cap is **500 supported resources before local filters**;
-a resource-name query cannot bypass it. Other bounds are 100 source pages,
+The inventory budget is **2,500 supported resources before local filters**,
+across every subscription read (biggest first; a subscription that does not fit
+is not read, and says so); a resource-name query cannot bypass it. Other bounds
+are 100 source pages,
 50,000 source rows, 800 time bins and 20,000,000 bytes per HTTP body. Requests
 use 10-second connect / 150-second read timeouts, up to three attempts for
 429/500/502/503/504, with bounded retry delays; Logs requests use `Prefer:
 wait=120`. These are source bounds, separate from the configured SRE timeout.
 Limits do not establish permission completeness or historical retention.
 
-The added Arc-extension source has its own **5,000 subscription rows / 10 pages /
-90-second cooperative read deadline**, whichever stops it first, with up to
+The added Arc-extension source has its own **20,000 rows / 20 pages /
+90-second cooperative read deadline** across the subscriptions with selected Arc machines, whichever stops it first, with up to
 three HTTP attempts per page. It checks the clock before requests/attempts and
 during/after response reads; blocking I/O still has bounded connect/read
 timeouts (at most 10/30 seconds for this source), not an instantaneous
@@ -891,131 +956,197 @@ remain explicit.
 playground wrapper is green. Stop on source/configuration failure; do not
 rename partial evidence or a first page as complete.
 
+## Auto scope, scale and the actionable report
+
+### How auto scope works
+
+With `SUBSCRIPTION_IDS = "auto"` the tool asks Azure Resource Graph, **without
+a subscription list**, which subscriptions hold the report's 15 resource types
+and how many of each; names, tenant and state come from `resourcecontainers`
+in the same query (one join). It keeps the **Enabled** subscriptions of the
+configured tenant, orders them **biggest first**, and reads each one's
+inventory with its own paging and its own receipt, within three budgets:
+**2,500 resources**, **200 Resource Graph pages** and **240 seconds**. A
+subscription that does not fit is **not read** and has a receipt that says
+why; the snapshot is then `partial` and the report says so in its opening
+notice. A cheap count of `resourcecontainers` adds how many other visible
+subscriptions hold none of these types, as a number only.
+
+Arc guests **and** Azure services follow the same rule: a subscription is in
+scope when the identity can read at least one supported resource of either
+kind. Platform metrics, Resource Health and the alert history are read per
+subscription that has selected resources, with one receipt each.
+
+With `LOG_WORKSPACE_IDS = "auto"` the workspaces come from the **data
+collection rule associations** of the selected Arc machines, VMs and scale
+sets: one Resource Graph join from `insightsresources` to the DCRs in
+`resources` (a second join on `resources` fails with
+`DisallowedMaxNumberOfRemoteTables`). The machine of each association is
+`split(tolower(id), '/providers/microsoft.insights/')[0]`. The tool ranks the
+workspaces by selected machines, reads at most **10**, and queries each one
+**only for its own machines**, in batches sized so no result can pass the
+50,000-row bound. A legacy Log Analytics agent workspace has no DCR: add it
+with `LOG_WORKSPACE_IDS`.
+
+Explicit lists are overrides: subscriptions are validated one by one (Enabled,
+same tenant) and each configured workspace is queried for every selected
+machine. A denied discovery stops with `scope_discovery_failed` (and its HTTP
+status), an empty one with `scope_empty`; a denied workspace discovery keeps
+the inventory and marks guest telemetry not configured.
+
+**Coverage names subscriptions by display name, never by GUID:** the
+**Evidence coverage** card lists each subscription (S1, S2… with its name,
+resources found and read, or why it was not read) and each workspace (W1…
+with its name and machines). Receipts carry the same labels. Resource IDs keep
+their native form, which includes the subscription ID, because exact IDs are
+the evidence join key.
+
+### Adaptive series resolution
+
+With `grain=auto`, small fleets keep the defaults: **5-minute bins up to 48
+hours, hourly beyond**. As the selected fleet grows, the tool picks the
+smallest bin on the ladder 5 min, 15 min, 30 min, 1 h, 2 h, 6 h, 12 h, 1 day
+that keeps the estimated points (resources x 5 series x bins) within a
+budget of **300,000 points minus 90 per resource** (at least 40,000): each
+resource's own records take room that traces cannot use. The report states the bin width in its header (for example
+*2-hour bins, adaptive for 1,500 resources*) and in **Method and limits**;
+`window.resolution` in the JSON records the basis, the default and the
+estimate. Platform metrics use the smallest grain Azure Monitor advertises at
+or above it. An explicit `PT5M` or `PT1H` is honored as requested. With
+wider bins the pressure and statistical rules count bins of the chosen width,
+and the capacity review keeps the observed time of 72 default bins; the
+report's resolution note says so ([Evidence and algorithm rules](#evidence-and-algorithm-rules)).
+
+| Selected resources | 24 hours | 7 days | Previous month |
+|---|---|---|---|
+| up to about 70 | 5 min | 1 h | 1 h |
+| 300 | 15 min | 1 h | 6 h |
+| 600 | 30 min | 6 h | 12 h |
+| 1,500 | 2 h | 12 h | 1 day |
+
+### Every file within 4,800,000 bytes
+
+The complete snapshot is written when it fits. Otherwise the files keep every
+resource, signal, owner check, source receipt and series summary, and reduce
+only per-bin trace detail, in this order: **compact traces** (every bin of
+the grid with the recorded value and the source maximum, four significant
+digits), then compact traces for the series that matter most (resources to
+review first, then CPU and memory, then the highest maxima), then summaries
+only. The report's opening notice, **Method and limits** and
+`artifact_profile` in the JSON say which profile applied and how many series
+keep their traces. Above 300 resources the resource CSV writes one compact
+line per extension and the decision fields of the heartbeat, health and Arc
+administration objects; the complete records stay in the JSON and the HTML.
+The `infra-ops-columnar` **3.0** codec (nested tables for columns of objects,
+consecutive string references, a front-coded string dictionary) is lossless;
+the browser decodes 1.0, 2.0 and 3.0.
+
+Measured with a SIMULATED fleet of **1,500 Arc machines** (four extensions,
+CPU, memory and two volumes each, heartbeats and signals): a seven-day report
+uses 12-hour bins and writes compact traces for every series, about
+**4.3 MB** of HTML and JSON, **2.3 MB** of resource CSV and **1.7 MB** of
+signal CSV; a 24-hour report uses 2-hour bins at about **4.1 MB**; a
+previous-month report uses daily bins and keeps compact traces for the 3,340
+series (of 7,125) that matter most, at about **3.6 MB**. These are synthetic
+measurements, not a customer fleet.
+
+### Every count filters the fleet register
+
+The verdict counts, the hero sentence and legend, the KPI cards, the owner
+checks by reason and by severity, the fleet by resource type (each type and
+each review/unknown/observed segment), the subscriptions in **Evidence
+coverage** and the review/unknown/observed counts of the register are
+buttons. Each one shows **the resources it counts** in the fleet register,
+clears the other register filters so the number on screen is the number of
+rows, and adds an **Active filter** chip with ✕; **Clear all** removes every
+filter. The source counts (the *Source requests complete* card, the coverage
+bars and the source errors in the verdict) filter the **Evidence coverage**
+table the same way. **Export CSV** writes exactly the filtered rows, every
+page, not only the displayed one; the review, event, signal and source CSVs
+follow the same filter. A count of zero is plain text, not a button.
+
 ## Scale, hard limits and Plan B
 
 ### Is there a maximum number of Arc VMs per report?
 
-**This implementation accepts at most 500 relevant inventory resources in one
-fixed subscription, before any local filter.** This is a repository safety
-bound (`MAX_RESOURCES`), **not an Azure Arc product, licensing, plan or
-subscription maximum**, and not a promise that a 500-machine full-month report
-will fit every other bound.
-
-The count includes **all 15 supported resource types**:
-
-| Inventory family | Counts toward the same 500-resource gate |
-|---|---|
-| Arc | `Microsoft.HybridCompute/machines` and `Microsoft.Kubernetes/connectedClusters`; a connected cluster is not an extra collection of ARM guest VMs |
-| Azure compute | `Microsoft.Compute/virtualMachines`, `virtualMachineScaleSets`, `Microsoft.ContainerService/managedClusters` |
-| Apps/plans | `Microsoft.App/containerApps`, `Microsoft.Web/sites`, `Microsoft.Web/serverfarms` |
-| Managed services | Storage accounts, Key Vault vaults, container registries, SQL databases, PostgreSQL flexible servers, MySQL flexible servers and Redis |
-
-For example, 400 Arc resources plus 150 supported Azure resources hit the
-**550-resource inventory** gate even with `hosting=arc`. An estate of **more
-than 800 Arc servers in the same subscription** also fails before telemetry
-collection. Buying a different Arc plan, changing a logo, requesting `query`,
-lowering `limit`, or asking for one VM does not remove that gate.
+**About 1,500 machines fit one report; the inventory budget is 2,500
+supported resources across all subscriptions read, before any local filter.**
+These are repository budgets (`MAX_RESOURCES`, `SCOPE_PAGE_BUDGET`,
+`SCOPE_BUDGET_SECONDS`), **not Azure Arc product, licensing, plan or
+subscription maximums**. The count includes **all 15 supported resource
+types** (Arc machines and connected clusters, VMs, scale sets, AKS, Container
+Apps, App Service sites and plans, storage, Key Vault, registries, SQL,
+PostgreSQL, MySQL and Redis): 1,500 Arc machines plus 800 Azure resources is
+2,300. A subscription whose inventory does not fit what is left of the budget
+is not read (biggest subscriptions first) and the report is `partial`; with
+an explicit single subscription above the budget the run stops with
+`scope_too_large` and no partial inventory. To report on more, split the
+scope with `SUBSCRIPTION_IDS` into separate reports, each labeled.
 
 The actual order in
 [`generate-infrastructure-operations-report.py`](generate-infrastructure-operations-report.py)
 is:
 
 ```text
-Validate fixed Enabled subscription/tenant
-  -> _arg_inventory: fixed subscription-wide query over supported types
-     -> reject inventory > 500; verify paging/counts
-  -> _normalize_resources: independently reject > 500
+Resolve scope: auto discovery (ARG without subscriptions) or validate each configured subscription
+  -> per subscription, biggest first: fixed inventory query, paged, within resource/page/time budgets
+  -> _normalize_resources: exact IDs inside the subscription, independently reject > budget
   -> _resource_matches: apply hosting / resource group / name / ID / type
-  -> collect selected resources' native metrics and guest-log sources
-  -> apply remaining evidence/view filters and write/report or page/query
+  -> adaptive resolution for the selected resources
+  -> Arc extensions, platform metrics, workspace discovery and batched guest logs, health and alerts
+  -> apply remaining evidence/view filters; fit the four files; write the report or page the query
 ```
 
 `_inventory_query()` has **no resource-group/tag/profile/hosting predicate**.
-The exposed filters are not interpolated into it. `LOG_WORKSPACE_IDS` selects
-log sources, not inventory machines. HTML filters run even later, after a
-report exists. Do not restrict the UAMI's visibility to hide machines and then
-call the smaller permission-filtered inventory the complete approved estate.
+The exposed filters are not interpolated into it. Workspaces select log
+sources, not inventory machines. HTML filters run even later, after a report
+exists. Do not restrict the UAMI's visibility to hide machines and then call
+the smaller permission-filtered inventory the complete approved estate.
 
 ### Which bound failed?
 
 | Bound in the published implementation | What it constrains / visible outcome |
 |---|---|
-| One fixed Enabled subscription and matching tenant | No cross-subscription runtime selector or automatic discovery. Configuration/auth/scope failure stops the collection. |
-| **500** relevant inventory resources | Checked during ARG accumulation and normalization, **before local filters**. `source=inventory`, `code=scope_too_large`, `status=error`, `artifacts_created=false`; no partial inventory/report is accepted. |
-| ARG pages of up to **1,000**, at most **100 pages** | Page size is not the supported estate size; the 500 guard can reject the first response. Declared counts/truncation/continuations are checked, but permission visibility still needs independent review. |
-| Zero to **five distinct workspace GUIDs** | Each configured workspace is queried for the selected compute IDs. `[]` is valid configuration but produces `guest_logs=not_configured` when compute is selected. |
-| Guest `Heartbeat`, `Perf`, `InsightsMetrics` queries | Fixed templates aggregate per resource/counter or dimension/time bin. Each uses `take 50001`; more than **50,000** returned aggregate rows is rejected as `invalid_log_result`. There is no implemented log-row pagination/partition profile to recover that result automatically. |
-| ARM health/alert source lists | At most **100 pages / 50,000 rows** per list. Cap or broken continuation becomes a disclosed source error, not complete page-one evidence. |
-| Arc extension metadata | One additional fixed ARG query over visible subscription extensions, only after the 500-resource gate and only when Arc machines are selected. At most **5,000 source rows / 10 pages / 90-second cooperative read deadline**, up to three attempts/page. Partial pages/denials remain explicit; no per-extension fan-out. Matched extensions are child evidence, not inventory machines. |
-| Measurement window / grain | At most **31 days / 800 requested bins**. Auto uses five-minute bins through 48 hours, hourly beyond. Too-dense input fails as `window_too_dense` before source calls. Native traces also reject more than 800 points as `metric_bin_bound`. |
-| Native metric dimensions | Required dimensions can request `top=1000`; **1,000 or more returned traces for a metric** is rejected as `metric_dimension_bound`, because reaching the top bound is not complete coverage. |
-| HTTP/body/retry bounds | Per request: 10-second connect / 150-second read timeout; body at most **20,000,000 bytes**; at most three attempts for 429/500/502/503/504 with bounded delays. Four workers collect platform sources; workspace/table calls remain separate. |
-| Whole invocation time | Customer-configured SRE tool timeout is separate from request timeouts. There is **no Case03 shared 240-second/300-attempt budget** like Case04. A runtime timeout can end the run without accepted artifacts; do not infer completion. |
-| Query envelope | **3,500 default-serialized UTF-8 bytes**, requested `limit=1..100`, `offset=0..50000`. Whole rows can be reduced with exact paging; `query_row_too_large` means one row cannot fit. Smaller `limit` does not reduce upstream inventory or source rows. |
-| Each complete plain artifact | **4,800,000 encoded bytes**, including embedded evidence/optional logo and the applicable CSV encoding. `artifact_size_exceeded` occurs before writing; no record/window is silently discarded. |
-
-Local resource filters do not rewrite the fixed extension query either.
-Its **subscription rows read** and **selected matched rows** can differ;
-unselected parents still consume that source's bound. A small resource filter
-is not an upstream extension-partition solution.
-
-There is no separately declared safe maximum of **series or total points for
-the entire estate**. A machine with several volumes/counters can contribute
-many series; native dimensions and guest tags can increase cardinality. The
-50,000-row **per workspace/table result**, 800-bin **per-window/trace** bounds,
-complete artifact bytes and runtime time all matter. A resource inventory is
-not one time series per VM, and the compact query's last-two-point sample is
-not the amount of data collected.
-
-Extension cardinality and nested resource-CSV bytes also matter independently
-of resource count. A 500-resource inventory is not a guarantee that all
-extensions, monthly traces or four complete files fit. The offline 5,000-row
-extension boundary test deliberately exercises an oversized resource CSV and
-requires `artifact_size_exceeded` **before any file is written**, rather than
-discarding child rows. There is still no parameter-only path for more than
-800 Arc servers in the same subscription.
-
-Illustrative sizing only: **100 machines x four series x 720 hourly bins =
-288,000 series-points** before source gaps, extra volumes, tags or other
-sources. That is not a measured customer result, permission proof or capacity
-guarantee; the actual grouped table responses can hit their own row bound
-before exports are built.
+| Scope discovery | Auto: Resource Graph without a subscription list; Enabled subscriptions of the configured tenant only. Denied: `scope_discovery_failed`; nothing visible: `scope_empty`. Configured: each subscription must be Enabled and in the tenant, or it is skipped with an error receipt. |
+| **2,500** resources / **200** pages / **240 s** for the inventory | Checked per subscription before it is read (from the discovered count) and during paging. A subscription that does not fit is `not_read` with its reason; the snapshot is `partial`. If none can be read: `scope_too_large` or the first error. |
+| ARG pages of up to **1,000**, at most **100 pages** per subscription | Declared counts/truncation/continuations are checked; permission visibility still needs independent review. |
+| Up to **10** workspaces | Auto: ranked by selected machines, each queried only for its machines; the rest are listed as not read. Configured: 1 to 10 GUIDs, each queried for every selected machine. |
+| Guest `Heartbeat`, `Perf`, `InsightsMetrics` queries | Fixed templates aggregate per resource/counter or dimension/time bin, in batches of up to 200 machines sized so that 10 series x bins stays within **50,000** rows. A failed batch is an `error`/`partial` receipt, never zero. |
+| ARM health/alert source lists | Per subscription read, at most **100 pages / 50,000 rows** each. Cap or broken continuation becomes a disclosed source error, not complete page-one evidence. |
+| Arc extension metadata | Fixed ARG query per subscription with selected Arc machines: at most **20,000 rows / 20 pages / 90 seconds** in total. Partial pages/denials remain explicit; no per-extension fan-out. |
+| Measurement window / grain | At most **31 days / 800 requested bins**. Auto grain adapts to the fleet (above). Too-dense explicit input fails as `window_too_dense` before source calls. Native traces also reject more than 800 points as `metric_bin_bound`. |
+| Native metric dimensions | Required dimensions can request `top=1000`; **1,000 or more returned traces for a metric** is rejected as `metric_dimension_bound`. |
+| HTTP/body/retry bounds | Per request: 10-second connect / 150-second read timeout; inside the collection budget each attempt reads for at most 125 s (Log Analytics), 60 s (ARM lists and metrics) or 30 s (Resource Graph pages), and none starts or keeps reading past the budget. Body at most **20,000,000 bytes**; at most three attempts for 429/500/502/503/504 with bounded delays. Eight workers collect platform sources, four run log batches. |
+| Whole collection | **720 seconds** from the start; sources not started by then are receipts with `source_budget_exceeded` or `not_collected`, so the four files are still written within the 900-second tool timeout. |
+| Query envelope | **3,500 default-serialized UTF-8 bytes**, requested `limit=1..100`, `offset=0..50000`. Whole rows can be reduced with exact paging; `query_row_too_large` means one row cannot fit. |
+| Each plain artifact | **4,800,000 encoded bytes**. Trace detail is reduced first and disclosed (above); an oversized CSV still fails as `artifact_size_exceeded` before anything is written. |
 
 ### Supported decisions, not hidden workarounds
 
 | Situation | What can actually be done now | What must not be claimed |
 |---|---|---|
-| Small estate; total relevant inventory <=500 | After approved access, start with a focused two-hour read, then accept the exact requested report/window and all files. Validate real source rows/time/bytes; do not assume "under 500" is sufficient. | A short successful test proves neither monthly fit nor all sensors/history. |
-| Inventory fits, but detailed collection is expensive | An explicitly requested `hosting`, resource-group/name/ID/type filter is applied **after inventory but before per-resource metric reads and guest ID lists**. It can reduce that later work for a **new named subset**; the inventory still includes all relevant resources. | It does not fix `inventory/scope_too_large`, and a subset is not the full-estate monthly report. |
-| Many Arc servers, including >800 in one subscription | Stop on `inventory/scope_too_large`; retain the sanitized error and requested scope. The frozen package has **no supported parameter-only solution**. Request a maintainer-reviewed upstream-scoping or larger-scale design. | No Arc license upgrade, ordinary RG filter, `hosting=arc`, tag filter or "just set the cap to 900" is an implemented fix. |
-| Several **existing approved subscriptions**, each within the inventory bound | Separate fixed-scope deployments/reports may be accepted independently, with explicit tenant/UAMI/source rights and each subscription/window clearly labeled. Review their ordinary remaining limits separately. | They are not one combined report, not automatically configured profiles and not a solution for 800 Arc servers still in one subscription. Do not move customer resources for a demo. |
-| Valid inventory; long interval / too many points | For an explicitly agreed long-window report use the supported **hourly `PT1H` / auto** grain, preserving the complete requested interval. A separate short diagnostic reduces points; it does not reduce inventory. | Do not replace a failed full month with a 24-hour report, remove peaks/source errors or call it the original month. Native grain still has to be advertised/accepted. |
-| Large files despite a valid interval/grain | Preserve the failed complete-report request. Seek a validated lossless implementation/transport fix; inspect every artifact, not just HTML. | No silent split into Arc/Azure, truncated evidence, ZIP/Storage fallback or smaller query-page "fix". |
-| Mixed Arc/native estate, missing Arc logs | Verify the approved workspace GUIDs, exact guest `_ResourceId`, permitted tables, ingestion and retention. Keep usable native metrics independent from unavailable guest data. | Removing workspace IDs is not a scale fix for required Arc CPU/memory, and Connected is not measured guest health. |
-| Focused `metric=cpu_percent` question | Native metric selection can reduce applicable native metric-value requests; guest queries still read their fixed CPU/memory/disk templates, and the selected metric is filtered afterward. | A CPU-only question is not an upstream Arc inventory/log partition and does not avoid the 500 or per-table row guard. |
+| Fleet within the budgets | Start with a focused two-hour read, then accept the exact requested report/window and all files. Read the bin width and any trace profile in the report header and **Method and limits**. | A short successful test proves neither monthly fit nor all sensors/history. |
+| Inventory fits, but detailed collection is expensive | An explicitly requested `hosting`, resource-group/name/ID/type filter is applied **after inventory but before per-resource metric reads and guest ID lists**. | It does not change the inventory budget, and a subset is not the full-estate report. |
+| More than the budgets | Subscriptions that do not fit are listed as not read. Split the estate with `SUBSCRIPTION_IDS` into labeled reports. | A report with subscriptions not read is not the full estate; do not raise a constant without measuring time, rows and bytes again. |
+| Valid inventory; long interval / many points | Let `grain=auto` choose the bin width, or keep the agreed explicit grain; the trace profile keeps the files within the limit. | Do not replace a failed full month with a 24-hour report or call compact traces raw samples. |
+| Mixed Arc/native estate, missing Arc logs | Verify the discovered (or configured) workspaces, exact guest `_ResourceId`, permitted tables, ingestion and retention. Keep usable native metrics independent from unavailable guest data. | Connected is not measured guest health. |
 
-For a valid inventory, the initial diagnostic can be:
+For a first diagnostic:
 
 ```json
 {"operation":"query","view":"coverage","hosting":"arc","period":"last_2h","limit":5}
 ```
 
-It still fails at the same inventory gate when the fixed relevant scope is
-too large. If it succeeds, inspect `scope.inventory_resources` versus
+If it succeeds, inspect `scope.subscriptions_read` versus
+`scope.subscriptions_found`, `scope.inventory_resources` versus
 `scope.selected_resources`, source receipts and `total_matched`; a five-row
 page is not five machines or the whole ledger. Use the full JSON/report for
-complete evidence when supported.
+complete evidence.
 
-**Not implemented / separate approval required:** upstream RG/tag/explicit-ID
-collection profiles, a hierarchical fleet summary, larger validated caps,
-automatic workspace/time partitions, incremental persistence, alternative
-external storage or a multi-subscription aggregate. A maintainer must review
-the fixed ARG predicate and endpoint guard together, validate paging/counts,
-resource-ID joins and guest-log predicates, source visibility, worst-case
-series/points/rows, query and artifact byte limits, runtime/retry cost and
-complete exports. Raising one constant or duplicating the same fixed query
-does not establish that contract. No such code, deployment or IAM change is
-made by this documentation.
+**Not implemented / separate approval required:** upstream RG/tag collection
+profiles, a hierarchical multi-report fleet summary, budgets above the measured
+1,500-machine profile, incremental persistence or alternative external storage.
+No such code, deployment or IAM change is made by this documentation.
 
 ### Recognize missing evidence before accepting a report
 
@@ -1086,7 +1217,7 @@ to verify the header and actual downloads.
 2. Type the **Name** **`infra-ops-live`** and fill the **Description** (select
    **Edit**, type, then **Save**) with a description such as
    `Read-only, source-qualified infrastructure reports and bounded questions
-   for the fixed approved Arc/Azure scope. No execution or remediation.`
+   for the Arc/Azure scope the agent identity can read. No execution or remediation.`
    The `SKILL.md` editor shows a front matter generated from these fields.
 3. Open/download
    [`skills/infra-ops-live/SKILL.md`](skills/infra-ops-live/SKILL.md) and paste its
@@ -1330,7 +1461,7 @@ The fleet register's summary row (red **2**) shows the **eight matching machines
 scope still states **10 collected Arc resources / 63 inventory resources**.
 The other two Arc resources are connected Kubernetes clusters, not additional
 servers. This is filtering within one retained snapshot, not a narrower
-recollection or a way around the pre-filter 500-resource gate. Some rows have
+recollection or a way around the pre-filter resource budget. Some rows have
 no collected runtime measurements; their review target does not supply them.
 
 ![Arc resource inspector, sanitized: red 1 marks agent, OS, kernel, state/read clocks and support Unknown; red 2 marks dated lab-only baseline provenance and cautions; red 3 marks native extension metadata with separate policy Unknown](images/infra03-arc-administration-details.png)
@@ -1766,6 +1897,11 @@ after this response.
 - **Capacity reviews:** >=72 bins and >=90% bin coverage, CPU mean <10% and
   source maximum <25%, physical available memory mean >50% and minimum >30%.
   Missing source maxima/physical memory prevents an unjustified candidate.
+- **Wider adaptive bins:** pressure still needs three consecutive bins and a
+  statistical flag 12 prior bins, now of the wider width (a short window may
+  have too few to evaluate); the capacity review keeps the observed time of 72
+  default bins (for example 3 two-hour bins instead of 72 five-minute bins),
+  with the same 90% coverage. The report's resolution note says so.
 - **Health/time:** current inventory, Arc connection and platform health are
   collection-time facts. Heartbeat is evaluated at the measurement window end.
   Alert API lookback is approximately 30 days and can omit a calendar month's
@@ -1784,7 +1920,7 @@ is produced.
 | Output | Contents |
 |---|---|
 | HTML | Offline interactive dated snapshot; embedded evidence, no external scripts/fonts/CDNs/tokens. |
-| Resource CSV | Complete selected resource inventory, ownership, monitoring/health observations and tags; appended agent/OS/status-change/admin columns and a JSON-valued `arc_extensions` column with every accepted child row. Existing columns retain their order and meaning. |
+| Resource CSV | Complete selected resource inventory, ownership, subscription display name, monitoring/health observations and tags; appended agent/OS/status-change/admin columns and a JSON-valued `arc_extensions` column with every accepted child row. Above 300 resources the extension column has one compact line per extension and the heartbeat, health and administration objects keep their decision fields; the complete records are in the JSON and HTML. |
 | Signal CSV | Complete selected normalized signals, source/evidence IDs and review criteria. |
 | JSON | Complete collected normalized inventory, time series, alerts/events, signals/actions, policy and source errors, plus safe `extensions`, dated `arc_baselines` provenance and separate administration assessments. |
 
@@ -1811,15 +1947,18 @@ window/grain on every row. Trace CSV also carries native primary aggregation,
 count semantics and observed/expected bins, including when exported separately.
 
 Plain artifacts are checked against **4,800,000 bytes before writing**.
-The `infra-ops-columnar` **2.0** codec covers the complete nested snapshot:
-shared strings/keys, record tables, exact constants/runs/sparse columns, regular
-UTC timestamp progressions and lossless IEEE-754 numeric columns with explicit
-missing/null/integer/float markers. Base64 columns are data inside the plain
-JSON, not a ZIP/archive or alternate storage destination. No bin, field, empty
-sample, precision or source error is dropped.
+The `infra-ops-columnar` **3.0** codec covers the complete nested snapshot:
+a front-coded shared string dictionary, record tables (nested for columns of
+objects), exact constants/runs/sparse columns, consecutive string references,
+regular UTC timestamp progressions and lossless IEEE-754 numeric columns with
+explicit missing/null/integer/float markers. Base64 columns are data inside the
+plain JSON, not a ZIP/archive or alternate storage destination. When the
+complete snapshot does not fit, only per-bin trace detail is reduced, in the
+disclosed order of [Every file within 4,800,000 bytes](#every-file-within-4800000-bytes);
+no resource, signal, owner check, series summary or source error is dropped.
 
 `_unpack_snapshot()` reconstructs the normalized data; the HTML uses the same
-decoder automatically and still accepts earlier codec 1.0 snapshots. Query
+decoder automatically and still accepts earlier codec 1.0 and 2.0 snapshots. Query
 responses retain their ordinary structured JSON shape. A monthly failure must
 not be relabeled successful by splitting Arc/Azure or narrowing the scope.
 Only an explicitly requested different report may change scope/window/grain.
@@ -1850,8 +1989,8 @@ versions/flags, numeric ordering, stale/future/exact-expiry baselines,
 unsupported-OS Unknowns, old metric/Heartbeat assessment compatibility and
 complete Python/browser round trips.
 
-Measured boundary cases include **500 accepted resources / 501 and 801
-rejected before local filters**, **5,000 extension rows over five ARG pages**
+Measured boundary cases include **2,500 accepted resources / 2,501 rejected
+before local filters**, **5,000 extension rows over five ARG pages**
 (not 5,000 VMs), and a synthetic September report with **100 resources,
 400 extensions, 60 series and 43,200 retained points**. Its source-shaped
 InsightsMetrics input is 28,800 rows, below the existing per-table 50,000 cap;
@@ -1870,13 +2009,21 @@ The latest local run for this extension (October 16, 2026 baseline receipt): **1
 [`tests/test_package_contract.py`](tests/test_package_contract.py) package-contract
 suite (zero-side-effect `__main__` tool hydration, 16-parameter schema parity,
 relative link/anchor/image resolution and bilingual EN/ES prompt checks), the
-current offline suite totals **145 tests run; 135 passed, 10 pre-existing optional/private/platform skips; suite OK**. These results are offline
+current offline suite totaled **145 tests run; 135 passed, 10 pre-existing optional/private/platform skips; suite OK** before the auto-scope
+update. With [`tests/test_scope_scale_and_filters.py`](tests/test_scope_scale_and_filters.py)
+(auto scope, workspace discovery, denied discovery, overrides, budgets, adaptive
+resolution and the capacity rule at wider bins, the 1,500-machine fleet within the limit, codec 3.0 and every report
+count against the filtered register and its CSV export), the run of
+14 December 2026 totals **157 tests run; 147 passed, 10 pre-existing optional/private/platform skips; suite OK**. These results are offline
 implementation evidence, not customer access, task execution or native
 download receipts.
 
 | Observation | Interpretation / next check |
 |---|---|
-| `configuration_required` / `subscription_scope_mismatch` | Check the monitored Enabled subscription/tenant and attached UAMI **Client ID**, not Object ID, hosting-subscription assumption or cached CLI context. Never substitute another identity. |
+| `configuration_required` / `subscription_scope_mismatch` | Check `SUBSCRIPTION_IDS`/`LOG_WORKSPACE_IDS` (`"auto"` or GUID lists), the configured Enabled subscriptions/tenant and the attached UAMI **Client ID**, not Object ID, hosting-subscription assumption or cached CLI context. Never substitute another identity. |
+| `scope_discovery_failed` / `scope_empty` | Auto scope could not list, or found no Enabled subscription with supported resources visible to the identity. Check the identity's Reader (on subscriptions or a management group) and the tenant, or set `SUBSCRIPTION_IDS`. |
+| A subscription is listed as **Not read** | It did not fit the 2,500-resource, 200-page or 240-second inventory budget (bigger subscriptions are read first). Split the estate with `SUBSCRIPTION_IDS` into labeled reports; the report stays `partial`. |
+| `workspace_discovery` error, or guest telemetry not configured | The identity cannot read the DCR associations or the DCRs (Reader on the subscriptions that hold them), or no workspace receives data from the selected machines. Grant Reader there or set `LOG_WORKSPACE_IDS`. |
 | Portal creation/chat/task operation returns 403 | Verify the **user's** Author + Standard User roles on the SRE Agent resource. An enabled **Build + configure** button, Owner or Contributor are not SRE data-action roles; do not broaden the reporting UAMI to fix portal access. |
 | The tool name is cut when you type it | Today's portal limits **Tool Name** to 36 characters, so the previous name `generate-infrastructure-operations-report` (41 characters) is cut to `generate-infrastructure-operations-r`. Name the tool `infrastructure-operations-report`. If you already saved a cut name, use exactly that saved name in the skill, the subagent instructions, **Choose tools** and the monthly task's **Task details**. |
 | `dependency_missing` / syntax error / disabled Test | Check declared packages, complete standalone paste, indentation, all 16 input types/defaults and saved code. No generated replacement or shell/install capability in the specialist. |
@@ -1899,8 +2046,9 @@ download receipts.
 | Resource Health lists a continuation | Follow validated pages; the first page is not a whole-subscription count. |
 | No native alert history for early calendar-month dates | Source retention/lookback blind spot, not proof of no incidents. |
 | `monitor_alerts` is `error` with `invalid_pagination` (*nextLink changed resource path or origin* or *changed source query scope*) | The tool was saved before 11 December 2026. When the 30-day alert list has more than one page, Alerts Management returns the next page as `https://management.azure.com:443/...&ctoken=...`, and those versions rejected the explicit port and the `ctoken` parameter. Update the tool from this folder (run `./iac/deploy.ps1` again, or paste the current file) and the alert history reads all its pages. |
-| `scope_too_large` / source page or row cap | Inventory exceeds the fixed bound before local resource filters, or a source is incomplete. Escalate the source/implementation limit; a smaller query page cannot prove complete collection. |
-| Report size exceeds the limit | Preserve the failed requested scope/window and escalate for a validated lossless fix. A separately requested narrower report is different evidence, not successful delivery of the failed month. Never truncate, split Arc/Azure, drop series or ZIP. |
+| `scope_too_large` / source page or row cap | No subscription inventory fits the budget (for example one configured subscription above 2,500 resources), or a source is incomplete. Split the scope with `SUBSCRIPTION_IDS`; a smaller query page cannot prove complete collection. |
+| Report size exceeds the limit | Trace detail is already reduced first (compact, then capped, then summaries); this error means a CSV or the resource/signal records alone pass 4,800,000 bytes. Preserve the failed requested scope/window; a separately requested narrower report is different evidence. Never truncate, split Arc/Azure, drop series or ZIP. |
+| The report says traces are compact or capped | Expected for large fleets or long windows: summaries for every series are complete, and **Method and limits** and `artifact_profile` say how many series keep per-bin traces. Ask for a shorter window or a narrower `SUBSCRIPTION_IDS` report when a full-resolution trace is needed. |
 | Python succeeds but downloads return an error | Publication failed. Verify runtime-owned paths and actual sharing; do not invent links or broaden permissions/storage. |
 | Automation shows Success / No thread found | Inspect the actual thread, tool result and all files; status alone does not prove the outcome. |
 | Alert fires but the subagent does not run | Verify connected incident provider, exact plan filters, handler and overlaps. Do not treat a manual chat as routing proof. |

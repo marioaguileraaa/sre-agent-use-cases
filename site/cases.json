@@ -116,20 +116,20 @@
       ]
     },
     "03-infrastructure-operations-health": {
-      "iac": { "needs": "Owner on the subscription." },
+      "iac": { "needs": "Owner on the subscriptions it reads, or on a management group." },
       "family": "operations",
       "name": "Server health and capacity",
       "latin": "infra-ops-live",
       "key": "No single view of server health, in Azure and on-premises",
       "symptom": "We run servers in Azure and on-premises, and nobody has one view of CPU, memory and what is about to run out.",
-      "does": "It collects CPU, memory, capacity, health and alerts for Azure virtual machines and Azure Arc servers, and explains them in one monthly operations review that flags unusual behaviour and says clearly where data is missing.",
+      "does": "It collects CPU, memory, capacity, health and alerts for Azure virtual machines, Azure services and Azure Arc servers in every subscription it can read. One monthly review flags unusual behaviour, says clearly where data is missing, and every count opens the resources behind it, ready to export.",
       "runs": "Monthly, on the 1st",
-      "reads": "Azure Monitor, Log Analytics and Azure Arc",
-      "delivers": "HTML report, two CSVs and JSON",
+      "reads": "Azure Monitor, Log Analytics and Azure Arc, in every subscription it can read",
+      "delivers": "HTML report where every count filters the list, two CSVs and JSON",
       "image": "site/img/plates/03.webp",
       "thumb": "site/img/plates/03-thumb.webp",
       "full": "03-infrastructure-operations-health/sample-run/infrastructure-operations-sample.html",
-      "caption": "Real lab run with names and identifiers replaced.",
+      "caption": "Real lab run with auto scope, names and identifiers replaced.",
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "09-update-manager-patching-failure-investigation"

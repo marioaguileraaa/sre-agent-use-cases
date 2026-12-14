@@ -23,8 +23,8 @@ Paste into **Task details**:
 ```text
 Use infra-ops-live and infrastructure-operations-report only.
 Make EXACTLY ONE tool call: operation="report", period="previous_month",
-grain="auto", hosting="all", metric="all", other defaults. The fixed full scope
-includes both Arc and Azure. Do not call operation="query", collect another
+grain="auto", hosting="all", metric="all", other defaults. The full scope (auto or
+configured subscriptions and workspaces) includes both Arc and Azure. Do not call operation="query", collect another
 snapshot, page, retry with a different period or request a narrower report.
 If status="error", stop with the sanitized source/code and no invented files.
 Otherwise IMMEDIATELY show all four file downloads using the returned

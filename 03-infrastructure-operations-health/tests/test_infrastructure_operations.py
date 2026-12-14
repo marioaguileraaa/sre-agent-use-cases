@@ -524,10 +524,13 @@ class SignalAndQueryTests(unittest.TestCase):
         data["dense"] = [{"value": 0.000123456789 * (index + 0.123456789), "time": f"2026-09-01T{index % 24:02d}:00:00Z"}
                          for index in range(200)]
         data["safe_keys"] = [{"__proto__": {"polluted": "data only"}}, {"constructor": "data only", "missing": None}]
+        # Shared prefixes that reach a character outside the BMP: JavaScript slices UTF-16 units.
+        data["names"] = ["server-alpha-\U0001F600-0001", "server-alpha-\U0001F600-0002", "\U0001F600-server-alpha-1", "\U0001F600-server-alpha-2"]
         decode = tool.REPORT_HTML.split("function decode(doc){", 1)[1].split("\nlet snapshot;", 1)[0]
         script = "function decode(doc){" + decode + "\nconst fs=require('node:fs');const input=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(decode(input)));"
-        for document in (tool._pack_snapshot(data), tool._pack_snapshot_v1(data)):
-            result = subprocess.run(["node", "-e", script], input=json.dumps(document), text=True, capture_output=True, check=False)
+        for document in (tool._pack_snapshot(data), tool._pack_snapshot_v1(data), tool._pack_snapshot_v3(data)):
+            result = subprocess.run(["node", "-e", script], input=json.dumps(document), text=True, encoding="utf-8",
+                                    capture_output=True, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout), data)
 
@@ -677,7 +680,7 @@ class ReadOnlyCollectorTests(unittest.TestCase):
 
     def test_complete_main_query_is_bounded_without_any_real_http_client(self):
         client = self.client()
-        with patch.object(tool, "SUBSCRIPTION_ID", SUBSCRIPTION), patch.object(tool, "TENANT_ID", TENANT), \
+        with patch.object(tool, "SUBSCRIPTION_IDS", [SUBSCRIPTION]), patch.object(tool, "TENANT_ID", TENANT), \
              patch.object(tool, "MANAGED_IDENTITY_CLIENT_ID", CLIENT), patch.object(tool, "LOG_WORKSPACE_IDS", [WORKSPACE]), \
              patch.object(tool, "_utc_now", return_value=REFERENCE), patch.object(tool, "AzureReadClient", return_value=client):
             response = tool.main(operation="query", view="resources", period="last_2h")

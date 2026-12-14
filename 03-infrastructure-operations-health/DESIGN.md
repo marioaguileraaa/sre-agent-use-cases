@@ -195,11 +195,11 @@ A sticky 60px top bar (optional company logo, Azure SRE Agent mark, section nav 
 
 Reading order:
 1. **Verdict band:** H1, one sentence with the key counts, chips for provenance (LIVE or SIMULATED), collection time, window and bin width, scope; a verdict card (Action required, Needs attention, Coverage gaps, No review flagged or No resources collected) with its breakdown; the Review / Unknown / Observed distribution bar.
-2. **KPI cards** (six, overlapping the band by 64px): resources collected, resources to review, no runtime evidence, owner checks, native alerts, source requests complete.
+2. **KPI cards** (six, overlapping the band by 64px): resources collected, resources to review, no runtime evidence, owner checks, resources with native alerts, source requests complete. Each card with a non-zero count is a button with a *Show N resources →* line.
 3. **Snapshot notice**, then **At a glance:** owner checks by reason and fleet by resource type as labelled horizontal bars with values.
 4. **Fleet register:** filters, hosting segmented control, live summary, sortable register and resource inspector in one card.
 5. **Time recorder**, then **Owner review** (what to check next, most severe first) beside the **Event log**.
-6. **Evidence coverage** (status bars and source ledger), **exports**, **Method and limits**, footer.
+6. **Evidence coverage** (scope card with subscriptions and workspaces by display name, status bars and source ledger), **exports**, **Method and limits**, footer.
 
 Spacing follows a 4/8px rhythm: 8, 12, 16, 20 and 44px between sections.
 
@@ -229,8 +229,11 @@ The frame sits at the left of the top bar. An empty configuration displays exact
 ### Verdict band and KPI cards
 Counts come straight from the snapshot summary; nothing is scored or weighted. KPI numbers take the severity text colour only when the count carries meaning (review, unknown, critical or partial/error sources).
 
+### Actionable counts
+Every count is a button that shows the resources it counts in the fleet register: hero sentence and legend numbers and verdict breakdown (dotted underline), KPI cards, reason and type bars (label, total and each assessment segment), owner-check severity stamps, register summary stamps and subscriptions in the scope card. A click clears the other register filters so the number on screen equals the rows, scrolls to the register when the count is elsewhere, and announces the result in the live region. An **Active filter** row of petrol chips, each with a ✕ button (30px target, accessible name *Remove filter: …*), and **Clear all** sits between the summary line and the register. Source counts filter the coverage ledger with the same chip. Zero counts stay plain text. Print hides the ✕ and *Show* hints but keeps the chips.
+
 ### Fleet register and inspector
-Search, type, state, owner and Arc administration filters with persistent labels; Reset; the hosting segmented control; a live summary of the current view. Column headers are sort buttons with `aria-sort`; missing measurements always sort last. Resource names open the inspector and hand it keyboard focus; checkboxes pin up to three resources for the recorder. Each row shows name, hosting, type and resource group; the inspector shows facts, the selected metric, Pin / Resource JSON / Open in Azure portal, the full ARM ID (wrapped only at `/`) and expandable Arc administration, measurements, signals and native state.
+Search, type, state, owner and Arc administration filters with persistent labels; Reset; the active-filter chips; the hosting segmented control; a live summary of the current view. Column headers are sort buttons with `aria-sort`; missing measurements always sort last. Resource names open the inspector and hand it keyboard focus; checkboxes pin up to three resources for the recorder. Each row shows name, hosting, type and resource group; the inspector shows facts, the selected metric, Pin / Resource JSON / Open in Azure portal, the full ARM ID (wrapped only at `/`) and expandable Arc administration, measurements, signals and native state.
 
 ### Time recorder
 Petrol, blue and plum traces keep named source/unit/grain/coverage legends. Solid lines follow the recorded primary aggregation; optional dashed lines show supplied source maxima only. Missing or noncontiguous bins remain gaps; isolated samples stay visible as small markers. A keyboard-operable range control inspects recorded bins; it never interpolates.
@@ -239,7 +242,7 @@ Petrol, blue and plum traces keep named source/unit/grain/coverage legends. Soli
 Owner review items are evidence-linked checks, most severe first, with the resource as a button and the owner tag; no remediation runs from the report. Native alert-rule titles show the rule name, rule kind and resource group, with the full ID beneath in the event log. Event provenance keeps native events separate from local observations. Coverage summarises results by status before the ledger; complete, partial, error, not collected, not supported and not configured stay distinct.
 
 ### Exports
-Filtered CSVs carry snapshot provenance, collection date and window; the trace CSV adds unit, source, aggregation, grain and coverage. Complete JSON is the complete embedded snapshot. Export, sort and selection feedback use a polite live region.
+**Export CSV** writes exactly the filtered register rows (every page). Filtered CSVs carry snapshot provenance, collection date and window; the trace CSV adds unit, source, aggregation, grain and coverage. Complete JSON is the complete embedded snapshot. Export, sort and selection feedback use a polite live region.
 
 ## Do's and Don'ts
 

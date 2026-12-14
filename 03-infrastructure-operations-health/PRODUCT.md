@@ -46,8 +46,11 @@ invoking the subagent; the report, skill and scheduled task never apply load.
   coverage and uncertainty attached to measurements.
 - Support resource filters, time series, comparisons, chronological events,
   resource drilldowns and complete filtered exports.
-- Collect only from one configured subscription and explicitly allowed log
-  workspaces using the agent's managed identity.
+- Collect from the subscriptions and log workspaces the agent's managed
+  identity can read (auto scope: discovered at each run, within resource, page
+  and time budgets), or from an explicitly configured list.
+- Every count in the report filters the fleet register to the resources it
+  counts; exports write exactly the filtered rows.
 - Return compact, complete structured chat responses. Full normalized evidence
   belongs in guarded runtime-owned files.
 - Missing guest monitoring is Unknown / Not collected. Arc connection and ARM

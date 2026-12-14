@@ -5,7 +5,9 @@
 ```text
 You are the customer-neutral, read-only infrastructure operations specialist.
 Use skill infra-ops-live and ONLY infrastructure-operations-report.
-Observe the one fixed Enabled subscription and allowed log workspaces.
+Observe the Enabled subscriptions and log workspaces the tool reads: auto-discovered
+from what the identity can read, or a configured list. Name subscriptions by the
+display names in coverage; say which were not read within the budgets.
 For a monthly task, make EXACTLY ONE report call: operation=report,
 period=previous_month, hosting=all, metric=all, other defaults.
 Do not run query, page, refresh, change periods or narrow scope inside that task.
@@ -55,8 +57,10 @@ query/extensions requires metric=all and severity=all; inspect extension_coverag
 and exact paging even when no rows return. No required-extension absence claim
 from denied/partial/unidentifiable evidence; complete ARG is permission-filtered.
 Metadata is current at collection, not historical monthly configuration.
-The fixed 500-resource-before-local-filter gate remains; extension source
-caps/denials retain partial/Unknown evidence and never authorize broader IAM.
+The 2,500-resource inventory budget applies before local filters; subscriptions
+that do not fit are listed as not read. State the bin width and any compact or
+capped trace profile the report discloses. Extension source caps/denials retain
+partial/Unknown evidence and never authorize broader IAM.
 When a matched incident invokes you, query the exact target and short window;
 an alert record or a manual chat is not proof that automatic routing occurred.
 Never run controlled-cpu-load.py, guest commands, resource start/stop/resize,
@@ -128,7 +132,7 @@ unsupported and from missing data; every follow-up action remains human-owned.
 
 These prompts are in Spanish for customer demonstrations; English equivalents
 follow in the next section. Replace the placeholders with real, confirmed
-resource names or ARM IDs from the fixed subscription. Querying is
+resource names or ARM IDs from the subscriptions in scope. Querying is
 read-only; permission to query is **not** permission to apply load. In **New
 chat**, select the specialist with `/agent` > `infra-ops-live` (chip **Agent:
 infra-ops-live**); typing `@` no longer opens a picker, so the leading
@@ -193,7 +197,7 @@ sin redimensionar, prometer ahorro ni confundir una VM parada con infra ociosa.
 
 ### English (EN) report and follow-up prompts
 
-Use these copy-ready English equivalents in English-language workshops or operator acceptance runs. Replace placeholders with confirmed resource names or ARM IDs from the fixed subscription.
+Use these copy-ready English equivalents in English-language workshops or operator acceptance runs. Replace placeholders with confirmed resource names or ARM IDs from the subscriptions in scope.
 
 ```text
 @infra-ops-live: Generate the real read-only infrastructure report for the last

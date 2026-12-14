@@ -142,7 +142,7 @@ class ArcBaselineTests(unittest.TestCase):
     def test_default_is_empty_and_invalid_configuration_stops_before_authentication(self):
         self.assertEqual(config()["arc_baselines"], [])
         invalid = baseline(valid_until_utc="2027-01-01T00:00:00Z")
-        with patch.object(tool, "SUBSCRIPTION_ID", SUBSCRIPTION), patch.object(tool, "TENANT_ID", TENANT), \
+        with patch.object(tool, "SUBSCRIPTION_IDS", [SUBSCRIPTION]), patch.object(tool, "TENANT_ID", TENANT), \
              patch.object(tool, "MANAGED_IDENTITY_CLIENT_ID", CLIENT), \
              patch.object(tool, "ARC_ADMIN_BASELINES", [invalid]), patch.object(tool, "AzureReadClient") as client:
             response = tool.main(operation="query")
@@ -528,7 +528,7 @@ class ArcAssessmentAndExportTests(unittest.TestCase):
 
         def request(method, url, source, body=None, deadline=None):
             if source == "inventory":
-                return page([{**machine_row(), "id": ARC_ID + str(index)} for index in range(801)])
+                return page([{**machine_row(), "id": ARC_ID + str(index)} for index in range(tool.MAX_RESOURCES + 1)])
             return original(method, url, source, body, deadline)
 
         client.request = request
@@ -537,15 +537,15 @@ class ArcAssessmentAndExportTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "scope_too_large")
         self.assertEqual(caught.exception.source, "inventory")
         self.assertFalse(any(call[2] == "arc_extensions" for call in client.calls))
-        self.assertEqual(tool.MAX_RESOURCES, 500)
+        self.assertEqual(tool.MAX_RESOURCES, 2500)
         self.assertEqual(len(tool.RESOURCE_TYPES), 15)
 
 
 class ArcCardinalityTests(unittest.TestCase):
-    def test_actual_500_resource_boundary_is_independent_of_extension_rows(self):
-        rows = [{**machine_row(), "id": ARC_ID + str(index), "name": "test-arc-" + str(index)} for index in range(500)]
+    def test_actual_resource_budget_boundary_is_independent_of_extension_rows(self):
+        rows = [{**machine_row(), "id": ARC_ID + str(index), "name": "test-arc-" + str(index)} for index in range(tool.MAX_RESOURCES)]
         resources = tool._normalize_resources(rows, SUBSCRIPTION)
-        self.assertEqual(len(resources), 500)
+        self.assertEqual(len(resources), tool.MAX_RESOURCES)
         with self.assertRaises(tool.EvidenceError) as caught:
             tool._normalize_resources(rows + [{**machine_row(), "id": ARC_ID + "extra"}], SUBSCRIPTION)
         self.assertEqual(caught.exception.code, "scope_too_large")

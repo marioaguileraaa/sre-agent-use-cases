@@ -22,10 +22,10 @@ from pathlib import Path
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
-SUBSCRIPTION_ID = "<YOUR_SUBSCRIPTION_ID>"
+SUBSCRIPTION_IDS = "auto"
 TENANT_ID = "<YOUR_TENANT_ID>"
 MANAGED_IDENTITY_CLIENT_ID = "<YOUR_AGENT_CLIENT_ID>"
-LOG_WORKSPACE_IDS = []
+LOG_WORKSPACE_IDS = "auto"
 ARC_ADMIN_BASELINES = []
 COMPANY_LOGO_DATA_URI = ""
 COMPANY_LOGO_ALT_TEXT = "Company logo"
@@ -37,13 +37,37 @@ LOGS_AUDIENCE = "https://api.loganalytics.io/.default"
 OUTPUT_DIRECTORY = Path("infrastructure-operations-reports")
 TRANSPORT_BUDGET_BYTES = 3500
 MAX_ARTIFACT_BYTES = 4_800_000
-MAX_RESOURCES = 500
+AUTO_SCOPE = "auto"
+MAX_SUBSCRIPTIONS = 200
+MAX_WORKSPACES = 10
+# Inventory budgets across every subscription read; the biggest subscriptions are read first.
+MAX_RESOURCES = 2500
+SCOPE_PAGE_BUDGET = 200
+SCOPE_BUDGET_SECONDS = 240
+# Whole collection; leaves room under the 900-second tool timeout to build and write the four files.
+COLLECTION_BUDGET_SECONDS = 720
+PLATFORM_WORKERS = 8
+LOG_WORKERS = 4
+LOG_BATCH_RESOURCES = 200
+LOG_SERIES_PER_RESOURCE = 10
 MAX_SOURCE_ROWS = 50000
 MAX_PAGES = 100
 MAX_BINS = 800
-MAX_ARC_EXTENSION_ROWS = 5000
-MAX_ARC_EXTENSION_PAGES = 10
+MAX_ARC_EXTENSION_ROWS = 20000
+MAX_ARC_EXTENSION_PAGES = 20
 ARC_EXTENSION_BUDGET_SECONDS = 90
+# Adaptive series resolution (grain=auto): the smallest bin on this ladder that keeps the estimated points of the
+# selected resources within the budget. Every resource's own records (inventory, extensions, signals, summaries) take
+# room that traces cannot use, so the budget shrinks as the fleet grows; small fleets keep 5-minute or hourly bins.
+GRAIN_LADDER = (300, 900, 1800, 3600, 7200, 21600, 43200, 86400)
+SERIES_POINT_BUDGET = 300_000
+SERIES_POINT_COST_PER_RESOURCE = 90
+MIN_SERIES_POINT_BUDGET = 40_000
+ESTIMATED_SERIES_PER_RESOURCE = 5
+# Above this many points the complete per-bin detail cannot fit the limit, so the compact trace profile is tried directly.
+FULL_POINT_LIMIT = 100_000
+# Above this many resources the resource CSV carries a compact extension summary instead of full extension records.
+FLEET_PROFILE_RESOURCES = 300
 ARG_VERSION = "2022-10-01"
 METRICS_VERSION = "2023-10-01"
 DEFINITIONS_VERSION = "2018-01-01"
@@ -261,20 +285,40 @@ def _guid(value, name):
     return value.casefold()
 
 
+def _scope_ids(value, name, maximum):
+    """None means auto: discover at each run. An explicit list stays a fixed override."""
+    if value == AUTO_SCOPE or value == []:
+        return None
+    if not isinstance(value, list) or not 1 <= len(value) <= maximum:
+        raise EvidenceError("configuration_required", f'Set {name} to "auto" or to 1-{maximum} GUIDs.', "configuration")
+    ids = [_guid(item, name) for item in value]
+    if len(set(ids)) != len(ids):
+        raise EvidenceError("configuration_required", f"{name} cannot contain duplicates.", "configuration")
+    return ids
+
+
 def _config():
     result = {
-        "subscription_id": _guid(SUBSCRIPTION_ID, "SUBSCRIPTION_ID"),
         "tenant_id": _guid(TENANT_ID, "TENANT_ID"),
         "client_id": _guid(MANAGED_IDENTITY_CLIENT_ID, "MANAGED_IDENTITY_CLIENT_ID"),
+        "subscription_ids": _scope_ids(SUBSCRIPTION_IDS, "SUBSCRIPTION_IDS", MAX_SUBSCRIPTIONS),
+        "workspace_ids": _scope_ids(LOG_WORKSPACE_IDS, "LOG_WORKSPACE_IDS", MAX_WORKSPACES),
     }
-    if not isinstance(LOG_WORKSPACE_IDS, list) or len(LOG_WORKSPACE_IDS) > 5:
-        raise EvidenceError("configuration_required", "Configure zero to five explicitly allowed workspace GUIDs.", "configuration")
-    workspaces = [_guid(value, "LOG_WORKSPACE_IDS") for value in LOG_WORKSPACE_IDS]
-    if len(set(workspaces)) != len(workspaces):
-        raise EvidenceError("configuration_required", "LOG_WORKSPACE_IDS cannot contain duplicates.", "configuration")
-    result["workspace_ids"] = workspaces
     result["arc_baselines"] = _arc_baselines()
     return result
+
+
+def _scope_subscriptions(config):
+    """Subscriptions the endpoint guard accepts: configured, discovered during this run, or a legacy single one."""
+    values = list(config.get("subscription_ids") or []) + list(config.get("resolved_subscriptions") or [])
+    if config.get("subscription_id"):
+        values.append(config["subscription_id"])
+    return {value.casefold() for value in values}
+
+
+def _scope_workspaces(config):
+    values = list(config.get("workspace_ids") or []) + list(config.get("resolved_workspaces") or [])
+    return {value.casefold() for value in values}
 
 
 def _version_parts(value):
@@ -422,26 +466,142 @@ def _parameters(operation, view, hosting, resource_group, resource_name, resourc
         "grain": interval, "grain_seconds": seconds, "expected_bins": bins,
         "first_bin_utc": _iso(datetime.fromtimestamp(first_bin, UTC)),
         "partial_edge_bins": start.timestamp() != first_bin or end.timestamp() % seconds != 0,
+        "resolution": {"basis": "requested" if params["grain"] != "auto" else "default"},
     }
     return params
 
 
+def _grain_text(seconds):
+    if seconds % 86400 == 0:
+        return "P" + str(seconds // 86400) + "D"
+    if seconds % 3600 == 0:
+        return "PT" + str(seconds // 3600) + "H"
+    return "PT" + str(seconds // 60) + "M"
+
+
+def _window_bins(window, seconds):
+    start, end = _time(window["start_utc"], "parameters"), _time(window["end_utc"], "parameters")
+    first_bin = int(start.timestamp()) // seconds * seconds
+    return first_bin, math.ceil((end.timestamp() - first_bin) / seconds)
+
+
+def _point_budget(count):
+    return max(MIN_SERIES_POINT_BUDGET, SERIES_POINT_BUDGET - SERIES_POINT_COST_PER_RESOURCE * count)
+
+
+def _adapt_resolution(params, resources):
+    """grain=auto: keep the default 5-minute/hourly bins for small fleets; coarsen along GRAIN_LADDER as the fleet grows."""
+    window = params["window"]
+    count = len(resources)
+    budget = _point_budget(count)
+    default = window["grain_seconds"]
+    chosen = default
+    if params["grain"] == "auto":
+        for candidate in GRAIN_LADDER:
+            if candidate < default:
+                continue
+            chosen = candidate
+            if count * ESTIMATED_SERIES_PER_RESOURCE * _window_bins(window, candidate)[1] <= budget:
+                break
+    first_bin, bins = _window_bins(window, chosen)
+    end = _time(window["end_utc"], "parameters")
+    params["window"] = dict(
+        window, grain=_grain_text(chosen), grain_seconds=chosen, expected_bins=bins,
+        first_bin_utc=_iso(datetime.fromtimestamp(first_bin, UTC)),
+        partial_edge_bins=_time(window["start_utc"], "parameters").timestamp() != first_bin or end.timestamp() % chosen != 0,
+        resolution={
+            "basis": "requested" if params["grain"] != "auto" else "adaptive" if chosen != default else "default",
+            "selected_resources": count, "default_grain_seconds": default, "grain_seconds": chosen,
+            "estimated_points": count * ESTIMATED_SERIES_PER_RESOURCE * bins, "point_budget": budget,
+            "note": "Bin width follows the selected fleet size and window so every artifact stays within the plain sharing limit; "
+                    "platform metrics use the smallest advertised grain at or above it."
+                    + ("" if chosen == default else
+                       " With wider bins, sustained pressure means 3 consecutive bin means of this width, the median/MAD spike flag "
+                       "needs 12 prior bins of this width (not evaluable in a shorter window), and the capacity review keeps its "
+                       "observed-time requirement."),
+        },
+    )
+    return params["window"]
+
+
+GUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+
 def _resource_id(value, subscription_id, source):
+    """subscription_id: one GUID, a collection of allowed GUIDs, or None for any subscription (parameter syntax only)."""
+    if subscription_id is None:
+        allowed = None
+    elif isinstance(subscription_id, str):
+        allowed = {subscription_id.casefold()}
+    else:
+        allowed = {value.casefold() for value in subscription_id}
+    match = re.match(r"/subscriptions/(" + GUID_PATTERN + ")/resourcegroups/", value.casefold()) if isinstance(value, str) else None
     if (
         not isinstance(value, str) or not value or len(value) > 2048
         or re.search(r"[\x00-\x1f\x7f?#\\%]", value)
         or any(part in ("", ".", "..") for part in value.split("/")[1:])
-        or not value.casefold().startswith("/subscriptions/" + subscription_id + "/resourcegroups/")
+        or match is None or (allowed is not None and match[1] not in allowed)
         or "/providers/" not in value.casefold()
     ):
-        raise EvidenceError("invalid_resource_id", "Resource ID is malformed or outside the fixed subscription.", source)
+        raise EvidenceError("invalid_resource_id", "Resource ID is malformed or outside the subscriptions in scope.", source)
     return value.rstrip("/").casefold()
 
 
-def _inventory_query():
-    types = ", ".join("'" + value + "'" for value in RESOURCE_TYPES)
+def _resource_subscription(resource_id):
+    return resource_id.split("/")[2]
+
+
+def _type_list():
+    return ", ".join("'" + value + "'" for value in RESOURCE_TYPES)
+
+
+def _subscription_discovery_query():
+    """Auto scope: ARG without the subscriptions field, so it covers every subscription the identity can read.
+    One join only: names, tenant and state come from resourcecontainers."""
     return (
-        "resources | where type in~ (" + types + ") "
+        "resources | where type in~ (" + _type_list() + ") "
+        "| summarize resources=count(), arc_machines=countif(type =~ 'microsoft.hybridcompute/machines') "
+        "by subscriptionId=tolower(subscriptionId) "
+        "| join kind=leftouter (resourcecontainers | where type =~ 'microsoft.resources/subscriptions' "
+        "| project subscriptionId=tolower(subscriptionId), name, tenantId=tolower(tenantId), "
+        "state=tostring(properties.state)) on subscriptionId "
+        "| project subscriptionId, name, tenantId, state, resources, arc_machines "
+        "| order by resources desc, subscriptionId asc"
+    )
+
+
+def _subscription_count_query():
+    return (
+        "resourcecontainers | where type =~ 'microsoft.resources/subscriptions' "
+        "| summarize subscriptions=count() by tenantId=tolower(tenantId), state=tostring(properties.state) "
+        "| order by tenantId asc, state asc"
+    )
+
+
+def _workspace_discovery_query(subscriptions=None):
+    """Workspaces that receive data from the DCRs associated with in-scope machines. One join only:
+    a second join on resources fails with DisallowedMaxNumberOfRemoteTables."""
+    where = "" if not subscriptions else "| where subscriptionId in~ (" + ", ".join("'" + value + "'" for value in subscriptions) + ") "
+    return (
+        "insightsresources | where type =~ 'microsoft.insights/datacollectionruleassociations' " + where
+        + "| where id has '/providers/microsoft.hybridcompute/machines/' or id has '/providers/microsoft.compute/virtualmachines/' "
+        "or id has '/providers/microsoft.compute/virtualmachinescalesets/' "
+        "| extend rule=tolower(tostring(properties.dataCollectionRuleId)), "
+        "machine=tostring(split(tolower(id), '/providers/microsoft.insights/')[0]) "
+        "| where isnotempty(rule) "
+        "| join kind=inner (resources | where type =~ 'microsoft.insights/datacollectionrules' "
+        "| extend rule=tolower(id) | mv-expand destination=properties.destinations.logAnalytics "
+        "| project rule, workspaceResourceId=tolower(tostring(destination.workspaceResourceId)), "
+        "workspaceId=tolower(tostring(destination.workspaceId))) on rule "
+        "| where isnotempty(workspaceResourceId) and isnotempty(workspaceId) "
+        "| distinct machine, workspaceResourceId, workspaceId "
+        "| order by workspaceResourceId asc, machine asc"
+    )
+
+
+def _inventory_query():
+    return (
+        "resources | where type in~ (" + _type_list() + ") "
         "| project id, name, type, resourceGroup, location, tags, properties=bag_pack("
         "'status', properties.status, 'provisioningState', properties.provisioningState, "
         "'osName', properties.osName, 'osType', coalesce(properties.osType, properties.storageProfile.osDisk.osType), "
@@ -486,7 +646,7 @@ def _owner(tags):
     return None
 
 
-def _normalize_resources(rows, subscription_id):
+def _normalize_resources(rows, subscription_id, subscription=None):
     normalized, ids = [], set()
     for row in rows:
         resource_id = _resource_id(row.get("id"), subscription_id, "inventory")
@@ -507,6 +667,7 @@ def _normalize_resources(rows, subscription_id):
         normalized.append({
             "resource_id": resource_id, "name": row["name"], "resource_type": resource_type,
             "resource_group": row["resourceGroup"], "location": row["location"],
+            "subscription": subscription,
             "hosting": "arc" if resource_type in ARC_TYPES else "azure",
             "owner": _owner(tags), "tags": tags,
             "os": props.get("osName") or props.get("osType"),
@@ -523,7 +684,7 @@ def _normalize_resources(rows, subscription_id):
             "series_count": 0, "review_signals": 0,
         })
     if len(normalized) > MAX_RESOURCES:
-        raise EvidenceError("scope_too_large", "Inventory exceeds 500 relevant resources; narrow the configured scope.", "inventory")
+        raise EvidenceError("scope_too_large", f"Inventory exceeds the {MAX_RESOURCES}-resource budget; narrow the configured scope.", "inventory")
     return sorted(normalized, key=lambda row: (row["hosting"], row["name"].casefold(), row["resource_id"]))
 
 
@@ -652,13 +813,16 @@ class AzureReadClient:
     def request(self, method, url, source, body=None, deadline=None):
         scope = _validate_endpoint(method, url, body, self.config)
         headers = {"Authorization": "Bearer " + self._token(scope), "Accept": "application/json"}
+        # With a deadline, every attempt's read timeout is capped: Log Analytics keeps its server wait, ARM lists and
+        # metrics a minute, Resource Graph pages 30 seconds.
+        read_cap = 125 if url.startswith(LOGS_ORIGIN + "/") else 60 if method == "GET" else 30
         if url.startswith(LOGS_ORIGIN + "/"):
             headers["Prefer"] = "wait=120"
         for attempt in range(3):
             remaining = deadline - time.monotonic() if deadline is not None else None
             if remaining is not None and remaining <= 0:
-                raise EvidenceError("source_budget_exceeded", "Arc extension collection exhausted its 90-second read budget.", source)
-            timeout = (10, 150) if remaining is None else (min(10, remaining / 2), min(30, remaining / 2))
+                raise EvidenceError("source_budget_exceeded", "The source exhausted its read budget.", source)
+            timeout = (10, 150) if remaining is None else (min(10, remaining / 2), min(read_cap, remaining / 2))
             try:
                 with self._session().request(
                     method, url, headers=headers, json=body, timeout=timeout,
@@ -674,7 +838,7 @@ class AzureReadClient:
                     chunks, length = [], 0
                     for chunk in response.iter_content(chunk_size=65536):
                         if deadline is not None and time.monotonic() >= deadline:
-                            raise EvidenceError("source_budget_exceeded", "Arc extension collection exhausted its 90-second read budget.", source)
+                            raise EvidenceError("source_budget_exceeded", "The source exhausted its read budget.", source)
                         length += len(chunk)
                         if length > 20_000_000:
                             raise EvidenceError("source_too_large", "Source exceeded the bounded response size; nothing was truncated into success.", source)
@@ -706,14 +870,22 @@ def _validate_endpoint(method, url, body, config):
         raise EvidenceError("unsafe_endpoint", "Only fixed public read-only Azure source endpoints are allowed.", "http_client")
     path = unquote(parsed.path).casefold()
     if parsed.netloc.casefold() == "management.azure.com":
-        prefix = "/subscriptions/" + config["subscription_id"]
+        allowed = _scope_subscriptions(config)
         if method == "POST":
+            scoped = isinstance(body, dict) and set(body) == {"subscriptions", "query", "options"} and (
+                body.get("query") in (_inventory_query(), _arc_extension_query())
+                and isinstance(body.get("subscriptions"), list) and len(body["subscriptions"]) == 1
+                and isinstance(body["subscriptions"][0], str) and body["subscriptions"][0] in allowed
+            )
+            # Discovery reads metadata across every subscription the identity can see (no subscriptions field).
+            discovery = isinstance(body, dict) and set(body) == {"query", "options"} and body.get("query") in (
+                _subscription_discovery_query(), _subscription_count_query(),
+                _workspace_discovery_query(), _workspace_discovery_query(config.get("subscription_ids")),
+            )
             if (
                 path != "/providers/microsoft.resourcegraph/resources"
-                or not isinstance(body, dict) or body.get("subscriptions") != [config["subscription_id"]]
-                or body.get("query") not in (_inventory_query(), _arc_extension_query())
+                or not (scoped or discovery)
                 or parse_qsl(parsed.query) != [("api-version", ARG_VERSION)]
-                or set(body) != {"subscriptions", "query", "options"}
                 or not isinstance(body.get("options"), dict)
                 or set(body["options"]) - {"$top", "resultFormat", "$skipToken"}
                 or type(body["options"].get("$top")) is not int or body["options"]["$top"] != 1000
@@ -722,8 +894,11 @@ def _validate_endpoint(method, url, body, config):
                     not isinstance(body["options"]["$skipToken"], str) or not 1 <= len(body["options"]["$skipToken"]) <= 8192
                 )
             ):
-                raise EvidenceError("unsafe_endpoint", "ARM POST is allowed only for the fixed inventory/Arc extension metadata reads.", "http_client")
-        elif not (
+                raise EvidenceError("unsafe_endpoint", "ARM POST is allowed only for the fixed discovery, inventory and Arc extension metadata reads.", "http_client")
+            return ARM_ORIGIN + "/.default"
+        match = re.match(r"/subscriptions/([^/]+)", path)
+        prefix = "/subscriptions/" + match[1] if match and match[1] in allowed else None
+        if prefix is None or not (
             path == prefix
             or path.startswith(prefix + "/resourcegroups/") and path.endswith((
                 "/providers/microsoft.insights/metricdefinitions",
@@ -734,39 +909,45 @@ def _validate_endpoint(method, url, body, config):
                 prefix + "/providers/microsoft.alertsmanagement/alerts",
             )
         ):
-            raise EvidenceError("unsafe_endpoint", "ARM endpoint is outside the fixed read-only subscription scope.", "http_client")
+            raise EvidenceError("unsafe_endpoint", "ARM endpoint is outside the read-only subscription scope.", "http_client")
         return ARM_ORIGIN + "/.default"
     if parsed.netloc.casefold() == "api.loganalytics.azure.com" and method == "POST" and not parsed.query:
-        permitted = {"/v1/workspaces/" + workspace + "/query" for workspace in config["workspace_ids"]}
+        permitted = {"/v1/workspaces/" + workspace + "/query" for workspace in _scope_workspaces(config)}
         if path in permitted and isinstance(body, dict) and set(body) == {"query", "timespan"}:
             return LOGS_AUDIENCE
-    raise EvidenceError("unsafe_endpoint", "Log queries must target an explicitly configured workspace.", "http_client")
+    raise EvidenceError("unsafe_endpoint", "Log queries must target a workspace in scope.", "http_client")
 
 
-def _validate_subscription(client, config):
-    payload = client.request("GET", ARM_ORIGIN + "/subscriptions/" + config["subscription_id"] + "?api-version=2022-12-01", "subscription")
+def _validate_subscription(client, config, subscription_id=None):
+    subscription_id = subscription_id or config["subscription_id"]
+    payload = client.request("GET", ARM_ORIGIN + "/subscriptions/" + subscription_id + "?api-version=2022-12-01", "subscription")
     if (
-        str(payload.get("subscriptionId", "")).casefold() != config["subscription_id"]
+        str(payload.get("subscriptionId", "")).casefold() != subscription_id
         or str(payload.get("tenantId", "")).casefold() != config["tenant_id"]
         or payload.get("state") != "Enabled"
     ):
         raise EvidenceError("subscription_scope_mismatch", "The subscription must be Enabled and match the configured tenant.", "subscription")
+    return payload
 
 
-def _arg_pages(client, config, query, source, max_rows, max_pages, deadline=None):
+def _arg_pages(client, config, query, source, max_rows, max_pages, deadline=None, subscription=None, row_check=None):
+    """Validated ARG paging. With a subscription, rows must be native IDs inside it; without one (discovery),
+    the query covers every subscription the identity can read and row_check validates the projected rows."""
     seen_tokens, seen_ids = set(), set()
     token, expected_total, returned = None, None, 0
     url = ARM_ORIGIN + "/providers/Microsoft.ResourceGraph/resources?api-version=" + ARG_VERSION
+    if subscription is None and row_check is None:
+        subscription = config["subscription_id"]
     for page_number in range(1, max_pages + 1):
         if deadline is not None and time.monotonic() >= deadline:
-            raise EvidenceError("source_budget_exceeded", "Arc extension collection exhausted its 90-second read budget.", source)
+            raise EvidenceError("source_budget_exceeded", "The source exhausted its read budget.", source)
         options = {"$top": 1000, "resultFormat": "objectArray"}
         if token is not None:
             options["$skipToken"] = token
-        body = {"subscriptions": [config["subscription_id"]], "query": query, "options": options}
+        body = {"query": query, "options": options} if row_check is not None else {"subscriptions": [subscription], "query": query, "options": options}
         payload = client.request("POST", url, source, body, **({"deadline": deadline} if deadline is not None else {}))
         if deadline is not None and time.monotonic() >= deadline:
-            raise EvidenceError("source_budget_exceeded", "Arc extension collection exhausted its 90-second read budget.", source)
+            raise EvidenceError("source_budget_exceeded", "The source exhausted its read budget.", source)
         page, count, total = payload.get("data"), payload.get("count"), payload.get("totalRecords")
         if (
             not isinstance(page, list) or any(not isinstance(row, dict) for row in page)
@@ -778,11 +959,11 @@ def _arg_pages(client, config, query, source, max_rows, max_pages, deadline=None
         elif total != expected_total:
             raise EvidenceError("snapshot_changed", "Resource Graph declared total changed during paging; repeat the collection.", source)
         if source == "inventory" and total > max_rows:
-            raise EvidenceError("scope_too_large", "Inventory exceeds 500 infrastructure resources; no partial inventory was accepted.", source)
+            raise EvidenceError("scope_too_large", f"Inventory exceeds the {max_rows}-resource budget left; no partial subscription inventory was accepted.", source)
         for row in page:
-            row_id = _resource_id(row.get("id"), config["subscription_id"], source)
+            row_id = row_check(row) if row_check is not None else _resource_id(row.get("id"), subscription, source)
             if row_id in seen_ids:
-                raise EvidenceError("invalid_pagination", "Resource Graph repeated a resource across pages.", source)
+                raise EvidenceError("invalid_pagination", "Resource Graph repeated a row across pages.", source)
             seen_ids.add(row_id)
         returned += len(page)
         if returned > max_rows:
@@ -808,35 +989,182 @@ def _arg_pages(client, config, query, source, max_rows, max_pages, deadline=None
     raise EvidenceError("invalid_pagination", "Resource Graph exceeded the source page bound.", source)
 
 
-def _arg_inventory(client, config):
+def _arg_inventory(client, config, subscription=None, max_rows=MAX_RESOURCES, max_pages=MAX_PAGES, deadline=None):
     rows, pages = [], 0
-    for page, pages, _, _ in _arg_pages(client, config, _inventory_query(), "inventory", MAX_RESOURCES, MAX_PAGES):
+    for page, pages, _, _ in _arg_pages(client, config, _inventory_query(), "inventory", max_rows, max_pages,
+                                        deadline, subscription or config["subscription_id"]):
         rows.extend(page)
     return rows, pages
+
+
+def _discovery_rows(client, config, query, source, check):
+    rows, pages = [], 0
+    for page, pages, _, _ in _arg_pages(client, config, query, source, MAX_SOURCE_ROWS, MAX_PAGES, row_check=check):
+        rows.extend(page)
+    return rows, pages
+
+
+def _subscription_row(row):
+    subscription = row.get("subscriptionId")
+    if not isinstance(subscription, str) or not re.fullmatch(GUID_PATTERN, subscription):
+        raise EvidenceError("invalid_discovery", "Subscription discovery returned a row without a subscription ID.", "subscription_discovery")
+    for key in ("resources", "arc_machines"):
+        if type(row.get(key)) is not int or row[key] < 0:
+            raise EvidenceError("invalid_discovery", "Subscription discovery returned invalid resource counts.", "subscription_discovery")
+    return subscription
+
+
+def _display_name(value):
+    text = " ".join(str(value or "").split())[:90]
+    return None if not text or re.fullmatch(GUID_PATTERN, text.casefold()) or re.search(r"[\x00-\x1f\x7f]", text) else text
+
+
+def _resolve_subscriptions(client, config, reference, sources):
+    """Ordered subscriptions to read, biggest first. Each carries a label and its display name, never its GUID in files."""
+    explicit = config.get("subscription_ids") or ([config["subscription_id"]] if config.get("subscription_id") else None)
+    if explicit:
+        found, first_error = [], None
+        for index, subscription in enumerate(explicit, 1):
+            label = "S" + str(index)
+            try:
+                payload = _validate_subscription(client, config, subscription)
+            except EvidenceError as exc:
+                first_error = first_error or exc
+                sources.append(_source("subscription", "error", reference, error=exc, subscription=label,
+                                       note="Configured subscription is not readable, not Enabled or in another tenant; it was not read."))
+                continue
+            found.append({"id": subscription, "label": label, "name": _display_name(payload.get("displayName")),
+                          "resources_found": None, "arc_machines": None})
+        if not found:
+            raise first_error
+        return _unique_names(found)
+    try:
+        rows, pages = _discovery_rows(client, config, _subscription_discovery_query(), "subscription_discovery", _subscription_row)
+    except EvidenceError as exc:
+        raise EvidenceError(
+            "scope_discovery_failed",
+            "Auto scope could not list the subscriptions the identity can read (" + exc.code + "). Grant Reader, or set SUBSCRIPTION_IDS.",
+            "subscription_discovery", exc.http_status,
+        ) from exc
+    found, other_tenant, disabled = [], 0, 0
+    for row in rows:
+        if row.get("tenantId") and str(row["tenantId"]).casefold() != config["tenant_id"]:
+            other_tenant += 1
+            continue
+        if row.get("state") and row["state"] != "Enabled":
+            disabled += 1
+            continue
+        found.append({"id": row["subscriptionId"], "name": _display_name(row.get("name")),
+                      "resources_found": row["resources"], "arc_machines": row["arc_machines"]})
+    found.sort(key=lambda row: (-row["resources_found"], row["name"] or "", row["id"]))
+    for index, row in enumerate(found, 1):
+        row["label"] = "S" + str(index)
+    visible = None
+    try:
+        counts, _ = _discovery_rows(client, config, _subscription_count_query(), "subscription_discovery",
+                                    lambda row: (str(row.get("tenantId")), str(row.get("state"))))
+        visible = sum(row.get("subscriptions", 0) for row in counts
+                      if str(row.get("tenantId", "")).casefold() == config["tenant_id"] and row.get("state") == "Enabled"
+                      and type(row.get("subscriptions")) is int)
+    except EvidenceError:
+        visible = None
+    note = "Auto scope: " + str(len(found)) + " Enabled subscription(s) with supported resources visible to the identity, read biggest first."
+    if visible is not None and visible >= len(found):
+        note += " " + str(visible - len(found)) + " other visible subscription(s) have no supported resources."
+    if other_tenant or disabled:
+        note += " Skipped: " + str(other_tenant) + " in another tenant, " + str(disabled) + " not Enabled."
+    sources.append(_source("subscription_discovery", "complete", reference, len(found), pages=pages, note=note,
+                           subscriptions_visible=visible))
+    if not found:
+        raise EvidenceError("scope_empty", "Auto scope found no Enabled subscription with supported resources visible to the managed identity. "
+                            "Grant Reader on the subscriptions (or a management group), or set SUBSCRIPTION_IDS.", "subscription_discovery")
+    return _unique_names(found)
+
+
+def _unique_names(subscriptions):
+    """Display names identify subscriptions in files and filters; a repeated name gets its label."""
+    names = Counter(row["name"] for row in subscriptions if row["name"])
+    for row in subscriptions:
+        if row["name"] and names[row["name"]] > 1:
+            row["name"] = row["name"] + " (" + row["label"] + ")"
+    return subscriptions
+
+
+def _collect_inventory(client, config, subscriptions, reference, sources):
+    """Per-subscription paging and receipts within the resource, page and time budgets."""
+    deadline = time.monotonic() + SCOPE_BUDGET_SECONDS
+    inventory, remaining, pages_used, first_error = [], MAX_RESOURCES, 0, None
+    for subscription in subscriptions:
+        label = subscription["label"]
+        name = subscription["name"] or label
+        reason = None
+        if time.monotonic() >= deadline:
+            reason = "the " + str(SCOPE_BUDGET_SECONDS) + "-second scope time budget was used"
+        elif pages_used >= SCOPE_PAGE_BUDGET:
+            reason = "the " + str(SCOPE_PAGE_BUDGET) + "-page scope budget was used"
+        elif subscription["resources_found"] is not None and subscription["resources_found"] > remaining:
+            reason = str(subscription["resources_found"]) + " resources exceed the " + str(remaining) + " left in the " + str(MAX_RESOURCES) + "-resource budget"
+        if reason:
+            subscription.update(status="not_read", resources_read=0)
+            sources.append(_source("inventory", "not_collected", reference, subscription=label, subscription_name=name,
+                                   note="Not read: " + reason + ". Bigger subscriptions are read first; this one is outside the report."))
+            continue
+        try:
+            rows, pages = _arg_inventory(client, config, subscription["id"], remaining,
+                                         min(MAX_PAGES, SCOPE_PAGE_BUDGET - pages_used), deadline)
+            normalized = _normalize_resources(rows, subscription["id"], name)
+        except EvidenceError as exc:
+            first_error = first_error or exc
+            subscription.update(status="error", resources_read=0)
+            sources.append(_source("inventory", "error", reference, error=exc, subscription=label, subscription_name=name,
+                                   note="This subscription's inventory was not accepted; no partial subscription inventory is used."))
+            continue
+        pages_used += pages
+        remaining -= len(normalized)
+        inventory.extend(normalized)
+        subscription.update(status="read", resources_read=len(normalized))
+        sources.append(_source("inventory", "complete", reference, len(normalized), pages=pages, subscription=label,
+                               subscription_name=name,
+                               note="Fixed relevant infrastructure types; local scope filters do not become user KQL."))
+    if not any(row.get("status") == "read" for row in subscriptions):
+        if first_error is not None:
+            raise first_error
+        raise EvidenceError("scope_too_large", "No subscription inventory fits the resource, page and time budgets; set SUBSCRIPTION_IDS to a narrower list.", "inventory")
+    return sorted(inventory, key=lambda row: (row["hosting"], row["name"].casefold(), row["resource_id"]))
 
 
 def _collect_arc_extensions(client, config, resources, reference):
     rows, pages, scanned, declared = [], 0, 0, None
     deadline = time.monotonic() + ARC_EXTENSION_BUDGET_SECONDS
     error = None
-    try:
-        for page, number, total, _ in _arg_pages(
-            client, config, _arc_extension_query(), "arc_extensions",
-            MAX_ARC_EXTENSION_ROWS, MAX_ARC_EXTENSION_PAGES, deadline,
-        ):
-            current = _normalize_arc_extensions(page, resources, config["subscription_id"], reference)
-            rows.extend(current)
-            pages, scanned, declared = number, scanned + len(page), total
-    except EvidenceError as exc:
-        error = exc
+    subscriptions = sorted({_resource_subscription(row["resource_id"]) for row in resources
+                            if row["resource_type"] == "microsoft.hybridcompute/machines"})
+    for subscription in subscriptions:
+        current_total = None
+        try:
+            for page, _, total, _ in _arg_pages(
+                client, config, _arc_extension_query(), "arc_extensions",
+                MAX_ARC_EXTENSION_ROWS - scanned, MAX_ARC_EXTENSION_PAGES - pages, deadline, subscription,
+            ):
+                current_total = total
+                rows.extend(_normalize_arc_extensions(page, resources, subscription, reference))
+                pages, scanned = pages + 1, scanned + len(page)
+        except EvidenceError as exc:
+            error = exc
+        if current_total is not None:
+            declared = (declared or 0) + current_total
+        if error is not None:
+            break
     status = "complete" if error is None else "partial" if pages or error.code in ("source_budget_exceeded", "source_too_large") else "error"
     receipt = _source(
         "arc_extensions", status, reference, len(rows), error=error,
         pages=pages, subscription_rows_read=scanned, declared_subscription_rows=declared,
         selected_machines=sum(row["resource_type"] == "microsoft.hybridcompute/machines" for row in resources),
+        subscriptions=len(subscriptions),
         row_limit=MAX_ARC_EXTENSION_ROWS, page_limit=MAX_ARC_EXTENSION_PAGES,
         time_budget_seconds=ARC_EXTENSION_BUDGET_SECONDS,
-        note="Point-in-time, permission-filtered ARG metadata; exact native parent IDs. Complete pages are retained on a later failure. "
+        note="Point-in-time, permission-filtered ARG metadata for the subscriptions with selected Arc machines; exact native parent IDs. "
+             "Complete pages are retained on a later failure. "
              "Zero returned extensions is not proof of absence without approved visibility. No settings, protected settings, status messages or guest logs are read. "
              "Provisioning/version/auto-upgrade metadata is not proof of sensor health or update availability.",
     )
@@ -884,14 +1212,14 @@ def _next_link(link, initial_url, source):
     return urlunsplit(("https", "management.azure.com", parsed.path, parsed.query, ""))
 
 
-def _arm_list(client, url, source):
+def _arm_list(client, url, source, deadline=None):
     rows, links, ids = [], set(), set()
     current = url
     for page_number in range(1, MAX_PAGES + 1):
         if current in links:
             raise EvidenceError("invalid_pagination", "Source repeated a page.", source)
         links.add(current)
-        payload = client.request("GET", current, source)
+        payload = client.request("GET", current, source, None, deadline) if deadline is not None else client.request("GET", current, source)
         page = payload.get("value")
         if not isinstance(page, list) or any(not isinstance(row, dict) for row in page):
             raise EvidenceError("invalid_response", "Source list must contain an array of objects.", source)
@@ -1060,12 +1388,10 @@ def _log_query(table, resource_ids, window):
     )
 
 
-def _query_logs(client, workspace_id, table, resource_ids, window):
+def _query_logs(client, workspace_id, table, resource_ids, window, deadline=None):
     url = LOGS_ORIGIN + "/v1/workspaces/" + workspace_id + "/query"
-    payload = client.request("POST", url, table, {
-        "query": _log_query(table, resource_ids, window),
-        "timespan": window["start_utc"] + "/" + window["end_utc"],
-    })
+    body = {"query": _log_query(table, resource_ids, window), "timespan": window["start_utc"] + "/" + window["end_utc"]}
+    payload = client.request("POST", url, table, body, deadline) if deadline is not None else client.request("POST", url, table, body)
     return _log_rows(payload, table)
 
 
@@ -1390,7 +1716,7 @@ def _normalize_platform(payload, resource, specs, window):
     return normalized
 
 
-def _collect_platform(client, resource, params, reference):
+def _collect_platform(client, resource, params, reference, deadline=None):
     sources, series = [], []
     if resource["resource_type"] not in PLATFORM_METRICS:
         return [], [_source("platform_metrics", "not_supported", reference, resource_id=resource["resource_id"],
@@ -1400,7 +1726,8 @@ def _collect_platform(client, resource, params, reference):
         + "/providers/Microsoft.Insights/metricDefinitions?api-version=" + DEFINITIONS_VERSION
     )
     try:
-        payload = client.request("GET", definitions_url, "metric_definitions")
+        payload = (client.request("GET", definitions_url, "metric_definitions", None, deadline) if deadline is not None
+                   else client.request("GET", definitions_url, "metric_definitions"))
         specs, absent = _metric_specs(payload, resource, params["window"], params["metric"])
     except EvidenceError as exc:
         return [], [_source("metric_definitions", "error", reference, resource_id=resource["resource_id"], error=exc,
@@ -1413,7 +1740,9 @@ def _collect_platform(client, resource, params, reference):
         groups.setdefault(key, []).append(spec)
     for group in groups.values():
         try:
-            payload = client.request("GET", _platform_url(resource, group, params["window"]), "platform_metrics")
+            url = _platform_url(resource, group, params["window"])
+            payload = (client.request("GET", url, "platform_metrics", None, deadline) if deadline is not None
+                       else client.request("GET", url, "platform_metrics"))
             current = _normalize_platform(payload, resource, group, params["window"])
             series.extend(current)
             observations = sum(row["summary"]["observed_bins"] for row in current)
@@ -1819,6 +2148,9 @@ def _arc_administration(resources, extensions, sources, baselines, reference):
 
 def _resource_signals(resources, series, sources, alerts, reference, window, metric_filter="all"):
     result = []
+    # Capacity review: 72 bins at the default resolution; wider adaptive bins keep the same observed time.
+    default_seconds = (window.get("resolution") or {}).get("default_grain_seconds") or window["grain_seconds"]
+    minimum_bins = math.ceil(72 * default_seconds / window["grain_seconds"])
     by_resource = {}
     for item in series:
         if item["summary"]["observed_bins"]:
@@ -1896,14 +2228,14 @@ def _resource_signals(resources, series, sources, alerts, reference, window, met
         memories = [item for item in observed if item["metric"] == "memory_available_percent"]
         if compute and cpus and memories:
             eligible = all(
-                item["summary"]["observed_bins"] >= 72
+                item["summary"]["observed_bins"] >= minimum_bins
                 and item["summary"]["observed_bins"] >= 0.9 * item["summary"]["expected_bins"]
                 and item["summary"]["maximum_observation"] is not None
                 and item["summary"]["mean"] < 10
                 and item["summary"]["maximum_observation"] < 25
                 for item in cpus
             ) and all(
-                item["summary"]["observed_bins"] >= 72
+                item["summary"]["observed_bins"] >= minimum_bins
                 and item["summary"]["observed_bins"] >= 0.9 * item["summary"]["expected_bins"]
                 and item["summary"]["minimum_observation"] is not None
                 and item["summary"]["minimum_observation"] > 30
@@ -1914,7 +2246,7 @@ def _resource_signals(resources, series, sources, alerts, reference, window, met
                 result.append(_signal(
                     resource_id, "capacity_review", window["end_utc"], "info", "observed",
                     "Candidate for a workload/capacity review",
-                    "At least 72 bins and 90% bin coverage: observed CPU mean <10%, maximum <25%, "
+                    "At least 72 bins (the same observed time with wider adaptive bins) and 90% bin coverage: observed CPU mean <10%, maximum <25%, "
                     "available physical memory mean >50% and minimum >30%. Check peaks, schedules, "
                     "resilience and workload constraints. No automatic resizing or cost savings are inferred.",
                     {"cpu_series_ids": [item["series_id"] for item in cpus],
@@ -1974,7 +2306,7 @@ def _review_actions(resources, signals):
 
 
 def _finish_snapshot(resources, series, sources, heartbeats, health, alerts, events,
-                     config, params, reference, inventory_total, extensions=None):
+                     config, params, reference, inventory_total, extensions=None, scope=None):
     extensions = extensions if extensions is not None else []
     known = {row["resource_id"]: row for row in resources}
     for heartbeat in heartbeats:
@@ -1995,31 +2327,49 @@ def _finish_snapshot(resources, series, sources, heartbeats, health, alerts, eve
     signals = _metric_signals(series) + _resource_signals(resources, series, sources, alerts, reference, params["window"], params["metric"]) + administration_signals
     severity_order = {"critical": 0, "warning": 1, "info": 2}
     signals.sort(key=lambda row: (severity_order[row["severity"]], row["state"] != "review", row["resource_id"], row["time_utc"], row["signal_id"]))
+    observed_series, signals_by_resource = Counter(), {}
+    for item in series:
+        if item["summary"]["observed_bins"]:
+            observed_series[item["resource_id"]] += 1
+    for item in signals:
+        signals_by_resource.setdefault(item["resource_id"], []).append(item)
     for resource in resources:
-        resource_series = [item for item in series if item["resource_id"] == resource["resource_id"] and item["summary"]["observed_bins"]]
-        resource_signals = [item for item in signals if item["resource_id"] == resource["resource_id"]]
-        resource["series_count"] = len(resource_series)
+        resource_signals = signals_by_resource.get(resource["resource_id"], [])
+        resource["series_count"] = observed_series[resource["resource_id"]]
         resource["review_signals"] = sum(item["state"] == "review" for item in resource_signals)
         resource["assessment"] = (
             "review" if resource["review_signals"] else
             "unknown" if any(item["state"] == "unknown" and item["kind"] != "arc_administration_unknown"
-                             for item in resource_signals) or not resource_series else "observed"
+                             for item in resource_signals) or not resource["series_count"] else "observed"
         )
     events = sorted(events, key=lambda row: (row["time_utc"], row["resource_id"], row["event_id"]))
     actions = _review_actions(resources, signals)
     errors = [source for source in sources if source["status"] == "error"]
     incomplete = [source for source in sources if source["status"] == "partial"]
     counts = Counter(row["assessment"] for row in resources)
+    scope = scope or {}
+    subscriptions = scope.get("subscriptions") or []
+    capped = [row for row in subscriptions if row.get("status") in ("not_read", "error")]
     return {
         "schema_version": "1.0", "provenance": "LIVE",
-        "status": "partial" if errors or incomplete or counts["unknown"] else "complete",
+        "status": "partial" if errors or incomplete or counts["unknown"] or capped else "complete",
         "collected_utc": _iso(reference), "window": params["window"],
         "scope": {
-            "subscription_id": config["subscription_id"], "tenant_id": config["tenant_id"],
+            "tenant_id": config["tenant_id"],
+            "subscription_mode": scope.get("subscription_mode", "configured"),
+            "workspace_mode": scope.get("workspace_mode", "configured"),
+            "subscriptions": [{key: row.get(key) for key in ("label", "name", "resources_found", "resources_read", "arc_machines", "status")}
+                              for row in subscriptions],
+            "subscriptions_found": len(subscriptions) or 1,
+            "subscriptions_read": sum(row.get("status") == "read" for row in subscriptions) if subscriptions else 1,
+            "subscriptions_not_read": len(capped),
+            "workspaces": [{key: row.get(key) for key in ("label", "name", "machines", "selected_machines", "status")}
+                           for row in scope.get("workspaces") or []],
             "inventory_resources": inventory_total, "selected_resources": len(resources),
             "filters": {key: params[key] for key in ("hosting", "resource_group", "resource_name", "resource_id", "resource_type", "metric")
                         if params[key] not in ("", "all")},
-            "workspace_ids": config["workspace_ids"],
+            "budgets": {"max_resources": MAX_RESOURCES, "scope_pages": SCOPE_PAGE_BUDGET, "scope_seconds": SCOPE_BUDGET_SECONDS,
+                        "max_workspaces": MAX_WORKSPACES, "collection_seconds": COLLECTION_BUDGET_SECONDS},
             "inventory_types": list(RESOURCE_TYPES),
         },
         "summary": {
@@ -2039,6 +2389,7 @@ def _finish_snapshot(resources, series, sources, heartbeats, health, alerts, eve
         },
         "qualifications": [
             "Offline dated snapshot, not live polling. Fresh queries are new collections, not stored cursors.",
+            "Scope is what the identity could read (auto discovery) or the configured lists; Resource Graph is permission-filtered. Subscriptions outside the resource, page or time budgets are listed as not read, never silently dropped.",
             "Observed means data was collected without a configured review flag, not certified healthy infrastructure.",
             "Current inventory, Arc connection and Azure platform health are point-in-time; time series and event timestamps have their own window.",
             "Guest physical memory, Windows commit, disk free space and Azure disk/service utilization are distinct metrics.",
@@ -2055,23 +2406,129 @@ def _finish_snapshot(resources, series, sources, heartbeats, health, alerts, eve
     }
 
 
+def _workspace_row(row):
+    machine, resource, workspace = row.get("machine"), row.get("workspaceResourceId"), row.get("workspaceId")
+    if (
+        not isinstance(machine, str) or not re.match(r"/subscriptions/" + GUID_PATTERN + "/resourcegroups/", machine)
+        or not isinstance(resource, str)
+        or not re.fullmatch(r"/subscriptions/" + GUID_PATTERN + r"/resourcegroups/[^/]+/providers/microsoft\.operationalinsights/workspaces/[^/]+", resource)
+        or not isinstance(workspace, str) or not re.fullmatch(GUID_PATTERN, workspace)
+    ):
+        raise EvidenceError("invalid_discovery", "Workspace discovery returned an invalid association row.", "workspace_discovery")
+    return machine, resource, workspace
+
+
+def _resolve_workspaces(client, config, reference, sources, compute):
+    """Explicit LOG_WORKSPACE_IDS are queried for every selected machine. Auto: the workspaces the DCRs of the
+    selected machines send data to, ranked by those machines and capped at MAX_WORKSPACES; each is queried only for them."""
+    explicit = config.get("workspace_ids")
+    if explicit is not None:
+        return [{"id": workspace, "label": "W" + str(index), "name": None, "display": "W" + str(index), "machines": None,
+                 "selected_machines": len(compute), "status": "configured", "ids": None}
+                for index, workspace in enumerate(explicit, 1)]
+    try:
+        rows, pages = _discovery_rows(client, config, _workspace_discovery_query(config.get("subscription_ids")),
+                                      "workspace_discovery", _workspace_row)
+    except EvidenceError as exc:
+        sources.append(_source("workspace_discovery", "error", reference, error=exc,
+                               note="Workspaces could not be discovered from data collection rule associations. Guest telemetry is Unknown; "
+                                    "set LOG_WORKSPACE_IDS to read specific workspaces."))
+        return []
+    selected = {row["resource_id"] for row in compute}
+    groups = {}
+    for row in rows:
+        group = groups.setdefault(row["workspaceId"], {"id": row["workspaceId"], "name": row["workspaceResourceId"].rsplit("/", 1)[1][:90], "machines": set()})
+        group["machines"].add(row["machine"])
+    candidates = sorted((group for group in groups.values() if group["machines"] & selected),
+                        key=lambda group: (-len(group["machines"] & selected), group["name"], group["id"]))
+    kept = candidates[:MAX_WORKSPACES]
+    names = Counter(group["name"] for group in kept)
+    result = []
+    for index, group in enumerate(kept, 1):
+        label = "W" + str(index)
+        display = group["name"] if names[group["name"]] == 1 else group["name"] + " (" + label + ")"
+        result.append({"id": group["id"], "label": label, "name": group["name"], "display": display,
+                       "machines": len(group["machines"]), "selected_machines": len(group["machines"] & selected),
+                       "status": "discovered", "ids": group["machines"] & selected})
+    config["resolved_workspaces"] = [row["id"] for row in result]
+    unassociated = len(selected - set().union(*(row["ids"] for row in result))) if result else len(selected)
+    note = ("Auto scope: " + str(len(groups)) + " workspace(s) receive data from the DCR associations of visible machines; "
+            + str(len(kept)) + " with selected machines are queried, each only for its own machines"
+            + (" (the " + str(MAX_WORKSPACES) + " with most machines; " + str(len(candidates) - len(kept)) + " not read)" if len(candidates) > len(kept) else "")
+            + ". " + str(unassociated) + " selected compute resource(s) have no DCR association to a queried workspace.")
+    sources.append(_source("workspace_discovery", "partial" if len(candidates) > len(kept) else "complete", reference, len(result),
+                           pages=pages, note=note, workspaces=[row["display"] for row in result]))
+    return result
+
+
+def _log_batch(table, window):
+    if table == "Heartbeat":
+        return LOG_BATCH_RESOURCES
+    return max(1, min(LOG_BATCH_RESOURCES, MAX_SOURCE_ROWS // (LOG_SERIES_PER_RESOURCE * max(1, window["expected_bins"]))))
+
+
+def _collect_guest_logs(client, workspaces, compute, params, reference, deadline, sources):
+    """Fixed templates per workspace and table, in batches sized so no result can exceed the row bound."""
+    series, heartbeats, window = [], [], params["window"]
+
+    def run(workspace, table, chunk):
+        if time.monotonic() >= deadline:
+            raise EvidenceError("source_budget_exceeded", "The collection time budget was used before this batch.", table)
+        return _query_logs(client, workspace["id"], table, chunk, window, deadline)
+
+    for workspace in workspaces:
+        ids = sorted(row["resource_id"] for row in compute if workspace["ids"] is None or row["resource_id"] in workspace["ids"])
+        for table in ("Heartbeat", "Perf", "InsightsMetrics"):
+            size = _log_batch(table, window)
+            chunks = [ids[start:start + size] for start in range(0, len(ids), size)]
+            records, good, failures, notes = 0, 0, [], []
+            with ThreadPoolExecutor(max_workers=LOG_WORKERS) as executor:
+                futures = [executor.submit(run, workspace, table, chunk) for chunk in chunks]
+                for future in futures:
+                    try:
+                        rows = future.result()
+                        if table == "Heartbeat":
+                            heartbeats.extend(_normalize_heartbeat(rows, workspace["display"], compute, window))
+                        else:
+                            current, current_notes = _normalize_guest(rows, table, workspace["display"], compute, window)
+                            series.extend(current)
+                            notes.extend(current_notes)
+                        records += len(rows)
+                        good += 1
+                    except EvidenceError as exc:
+                        failures.append(exc)
+            status = ("error" if not good else "partial") if failures else "complete" if records else "not_collected"
+            sources.append(_source(
+                table, status, reference, records, workspace=workspace["display"], error=failures[0] if failures else None,
+                batches=str(good) + "/" + str(len(chunks)), resources_queried=len(ids), notes=notes[:50], notes_total=len(notes),
+                note="Exact _ResourceId join; no hostname guesses. Empty Perf does not negate valid VM Insights observations."
+                     if not failures else "Failed batches are Unknown, not zero. Other independently successful guest/platform sources remain usable.",
+            ))
+    return series, heartbeats
+
+
 def _collect_live(config, params, reference):
     client = AzureReadClient(config)
     try:
-        _validate_subscription(client, config)
-        raw_inventory, pages = _arg_inventory(client, config)
-        inventory = _normalize_resources(raw_inventory, config["subscription_id"])
+        deadline = time.monotonic() + COLLECTION_BUDGET_SECONDS
+        sources = []
+        auto_subscriptions = not (config.get("subscription_ids") or config.get("subscription_id"))
+        subscriptions = _resolve_subscriptions(client, config, reference, sources)
+        config["resolved_subscriptions"] = [row["id"] for row in subscriptions]
+        inventory = _collect_inventory(client, config, subscriptions, reference, sources)
         if params["resource_id"]:
-            _resource_id(params["resource_id"], config["subscription_id"], "parameters")
+            _resource_id(params["resource_id"], None, "parameters")
         resources = [row for row in inventory if _resource_matches(row, params)]
-        sources = [_source("inventory", "complete", reference, len(inventory), pages=pages,
-                           note="Fixed relevant infrastructure types; local scope filters do not become user KQL.")]
+        _adapt_resolution(params, resources)
+        scope = {"subscription_mode": "auto" if auto_subscriptions else "configured",
+                 "workspace_mode": "auto" if config.get("workspace_ids") is None else "configured",
+                 "subscriptions": subscriptions, "workspaces": []}
         series, heartbeats, health, alerts, events, extensions = [], [], {}, [], [], []
         if not resources:
             sources.append(_source("telemetry", "not_collected", reference,
-                                   note="No fixed-scope resources matched the requested local filters; no metric requests were made."))
+                                   note="No resources in scope matched the requested local filters; no metric requests were made."))
             return _finish_snapshot(resources, series, sources, heartbeats, health, alerts, events,
-                                    config, params, reference, len(inventory))
+                                    config, params, reference, len(inventory), scope=scope)
         if any(row["resource_type"] == "microsoft.hybridcompute/machines" for row in resources):
             extensions, receipt = _collect_arc_extensions(client, config, resources, reference)
             sources.append(receipt)
@@ -2081,70 +2538,78 @@ def _collect_live(config, params, reference):
                 note="Administrator-owned deployment constants, never fetched URLs. Empty/unmatched/expired baselines are Unknown, not compliant or obsolete. "
                      "Valid intervals are at most 31 days; exact OS/SKU/version/location scopes do not overlap.",
             ))
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            for current, current_sources in executor.map(
-                lambda resource: _collect_platform(client, resource, params, reference), resources
-            ):
+        metered = [row for row in resources if row["resource_type"] in PLATFORM_METRICS]
+        unmetered = len(resources) - len(metered)
+        if unmetered:
+            sources.append(_source("platform_metrics", "not_supported", reference, resources=unmetered,
+                                   note=str(unmetered) + " Arc resource(s): Arc guest metrics come from the log workspaces; no Azure host CPU/memory endpoint is assumed."))
+
+        def platform(resource):
+            if time.monotonic() >= deadline:
+                return [], [_source("platform_metrics", "not_collected", reference, resource_id=resource["resource_id"],
+                                    note="Not requested: the collection time budget was used. Unknown, not zero.")]
+            return _collect_platform(client, resource, params, reference, deadline)
+
+        with ThreadPoolExecutor(max_workers=PLATFORM_WORKERS) as executor:
+            for current, current_sources in executor.map(platform, metered):
                 series.extend(current)
                 sources.extend(current_sources)
         compute = [row for row in resources if row["resource_type"] in COMPUTE_TYPES]
-        if compute and not config["workspace_ids"]:
+        workspaces = _resolve_workspaces(client, config, reference, sources, compute) if compute else []
+        scope["workspaces"] = workspaces
+        if compute and not workspaces:
             sources.append(_source("guest_logs", "not_configured", reference,
-                                   note="No workspace allowlist is configured. Arc guest telemetry is Unknown; native platform metrics remain independent."))
-        for workspace in config["workspace_ids"] if compute else []:
-            ids = [row["resource_id"] for row in compute]
-            for table in ("Heartbeat", "Perf", "InsightsMetrics"):
-                try:
-                    rows = _query_logs(client, workspace, table, ids, params["window"])
-                    if table == "Heartbeat":
-                        heartbeats.extend(_normalize_heartbeat(rows, workspace, compute, params["window"]))
-                        notes = []
-                    else:
-                        current, notes = _normalize_guest(rows, table, workspace, compute, params["window"])
-                        series.extend(current)
-                    sources.append(_source(table, "complete" if rows else "not_collected", reference, len(rows),
-                                           workspace_id=workspace, notes=notes,
-                                           note="Exact _ResourceId join; no hostname guesses. Empty Perf does not negate valid VM Insights observations."))
-                except EvidenceError as exc:
-                    sources.append(_source(table, "error", reference, workspace_id=workspace, error=exc,
-                                           note="This source is unavailable. Other independently successful guest/platform sources remain usable."))
-        try:
-            health_url = (
-                ARM_ORIGIN + "/subscriptions/" + config["subscription_id"]
-                + "/providers/Microsoft.ResourceHealth/availabilityStatuses?api-version=" + HEALTH_VERSION
-            )
-            rows, pages = _arm_list(client, health_url, "resource_health")
-            health, health_events = _normalize_health(rows, resources, params["window"], reference)
-            events.extend(health_events)
-            sources.append(_source("resource_health", "complete", reference, len(rows), matched_resources=len(health), pages=pages,
-                                   note="Current Azure platform availability only. Unsupported/unreturned Arc health is not synthesized from connection state."))
-        except EvidenceError as exc:
-            sources.append(_source("resource_health", "error", reference, error=exc,
-                                   note="Current platform availability is Unknown; not a guest/application outage claim."))
-        try:
-            alerts_url = (
-                ARM_ORIGIN + "/subscriptions/" + config["subscription_id"]
-                + "/providers/Microsoft.AlertsManagement/alerts?"
-                + urlencode({"api-version": ALERTS_VERSION, "timeRange": "30d"})
-            )
-            rows, pages = _arm_list(client, alerts_url, "monitor_alerts")
-            alerts, alert_events = _normalize_alerts(rows, resources, params["window"])
-            events.extend(alert_events)
-            oldest = reference - timedelta(days=30)
-            clipped = _time(params["window"]["start_utc"], "monitor_alerts") < oldest
-            sources.append(_source(
-                "monitor_alerts", "partial" if clipped else "complete", reference, len(rows),
-                pages=pages, matched_alerts=len(alerts), native_history_query="30d",
-                approximate_history_start_utc=_iso(oldest),
-                requested_history_partly_outside_retention=clipped,
-                note="API queries approximately the last 30 days; timeline is locally windowed. Returned current conditions are not the complete lifetime alert estate. "
-                     "A calendar month can extend beyond that lookback; missing older history is not zero incidents.",
-            ))
-        except EvidenceError as exc:
-            sources.append(_source("monitor_alerts", "error", reference, error=exc,
-                                   note="Alert history/returned current conditions are Unknown. Local review flags do not substitute for native alerts."))
+                                   note="No workspace is configured or discovered for the selected machines. Guest telemetry is Unknown; native platform metrics remain independent."))
+        current, found = _collect_guest_logs(client, workspaces, compute, params, reference, deadline, sources)
+        series.extend(current)
+        heartbeats.extend(found)
+        names = {row["id"]: (row["label"], row["name"] or row["label"]) for row in subscriptions}
+        for subscription in sorted({_resource_subscription(row["resource_id"]) for row in resources}):
+            label, name = names.get(subscription, ("S?", "S?"))
+            try:
+                if time.monotonic() >= deadline:
+                    raise EvidenceError("source_budget_exceeded", "The collection time budget was used before this list.", "resource_health")
+                health_url = (
+                    ARM_ORIGIN + "/subscriptions/" + subscription
+                    + "/providers/Microsoft.ResourceHealth/availabilityStatuses?api-version=" + HEALTH_VERSION
+                )
+                rows, pages = _arm_list(client, health_url, "resource_health", deadline)
+                current_health, health_events = _normalize_health(rows, resources, params["window"], reference)
+                health.update(current_health)
+                events.extend(health_events)
+                sources.append(_source("resource_health", "complete", reference, len(rows), matched_resources=len(current_health), pages=pages,
+                                       subscription=label, subscription_name=name,
+                                       note="Current Azure platform availability only. Unsupported/unreturned Arc health is not synthesized from connection state."))
+            except EvidenceError as exc:
+                sources.append(_source("resource_health", "error", reference, error=exc, subscription=label, subscription_name=name,
+                                       note="Current platform availability is Unknown; not a guest/application outage claim."))
+            try:
+                if time.monotonic() >= deadline:
+                    raise EvidenceError("source_budget_exceeded", "The collection time budget was used before this list.", "monitor_alerts")
+                alerts_url = (
+                    ARM_ORIGIN + "/subscriptions/" + subscription
+                    + "/providers/Microsoft.AlertsManagement/alerts?"
+                    + urlencode({"api-version": ALERTS_VERSION, "timeRange": "30d"})
+                )
+                rows, pages = _arm_list(client, alerts_url, "monitor_alerts", deadline)
+                current_alerts, alert_events = _normalize_alerts(rows, resources, params["window"])
+                alerts.extend(current_alerts)
+                events.extend(alert_events)
+                oldest = reference - timedelta(days=30)
+                clipped = _time(params["window"]["start_utc"], "monitor_alerts") < oldest
+                sources.append(_source(
+                    "monitor_alerts", "partial" if clipped else "complete", reference, len(rows),
+                    pages=pages, matched_alerts=len(current_alerts), native_history_query="30d",
+                    approximate_history_start_utc=_iso(oldest), subscription=label, subscription_name=name,
+                    requested_history_partly_outside_retention=clipped,
+                    note="API queries approximately the last 30 days; timeline is locally windowed. Returned current conditions are not the complete lifetime alert estate. "
+                         "A calendar month can extend beyond that lookback; missing older history is not zero incidents.",
+                ))
+            except EvidenceError as exc:
+                sources.append(_source("monitor_alerts", "error", reference, error=exc, subscription=label, subscription_name=name,
+                                       note="Alert history/returned current conditions are Unknown. Local review flags do not substitute for native alerts."))
         return _finish_snapshot(resources, series, sources, heartbeats, health, alerts, events,
-                                config, params, reference, len(inventory), extensions)
+                                config, params, reference, len(inventory), extensions, scope=scope)
     finally:
         client.close()
 
@@ -2153,7 +2618,10 @@ def _envelope(snapshot):
     return {
         "status": snapshot["status"], "provenance": snapshot["provenance"], "collected_utc": snapshot["collected_utc"],
         "window": {key: snapshot["window"][key] for key in ("start_utc", "end_utc", "grain")},
-        "scope": {key: snapshot["scope"][key] for key in ("subscription_id", "tenant_id", "inventory_resources", "selected_resources", "filters")},
+        "scope": {key: snapshot["scope"].get(key) for key in (
+            "subscription_mode", "subscriptions_read", "subscriptions_found", "workspace_mode",
+            "inventory_resources", "selected_resources", "filters",
+        )},
         "summary": snapshot["summary"],
         "qualification": "A dated collection, not live polling. Observed != healthy; native alerts != local rule flags. Unknown is not zero. Full evidence and units are in the report JSON.",
         "response_budget_bytes": TRANSPORT_BUDGET_BYTES,
@@ -2204,8 +2672,9 @@ def _query_row(view, row):
             "action_id", "resource_id", "resource_name", "owner", "severity", "state", "title", "kinds", "review", "automatic_action",
         )} | {"evidence_signals_total": len(row["evidence_signal_ids"])}
     result = {key: row[key] for key in ("source", "status", "records", "note")}
-    for key in ("resource_id", "workspace_id", "native_metrics", "grain_seconds", "error", "requested_history_partly_outside_retention",
-                "pages", "subscription_rows_read", "declared_subscription_rows", "selected_machines",
+    for key in ("resource_id", "workspace", "subscription", "subscription_name", "native_metrics", "grain_seconds", "error",
+                "requested_history_partly_outside_retention", "pages", "batches", "resources_queried", "resources",
+                "subscription_rows_read", "declared_subscription_rows", "selected_machines",
                 "row_limit", "page_limit", "time_budget_seconds"):
         if key in row:
             result[key] = row[key]
@@ -2336,9 +2805,12 @@ def _unpack_snapshot_v1(document):
 _CODEC_MISSING = object()
 
 
-def _pack_snapshot(snapshot):
-    """Codec 2.0: recursive records, exact constants/runs/sparse columns and UTC progressions."""
+def _pack_snapshot(snapshot, version="2.0"):
+    """Codec 2.0: recursive records, exact constants/runs/sparse columns and UTC progressions.
+    Codec 3.0 adds nested tables for columns of objects, consecutive dictionary references and a front-coded
+    string dictionary; it stays lossless and keeps large fleets within the plain artifact limit."""
     strings, lookup = [], {}
+    v3 = version == "3.0"
 
     def intern(value):
         if value not in lookup:
@@ -2405,6 +2877,12 @@ def _pack_snapshot(snapshot):
         first = fingerprints.index(default)
         sparse = [[index, value] for index, value in enumerate(encoded) if fingerprints[index] != default]
         candidates = [[1, encoded], [2, runs], [3, encoded[first], sparse]]
+        if v3 and all(type(value) is list and len(value) == 2 and value[0] == 0 for value in encoded) and all(
+            value[1] == encoded[0][1] + index for index, value in enumerate(encoded)
+        ):
+            candidates.append([7, encoded[0][1]])
+        if v3 and all(isinstance(value, dict) for value in values):
+            candidates.append([6, encode(list(values), depth)])
         if all(value is _CODEC_MISSING or value is None or type(value) is float
                or type(value) is int and abs(value) <= 9_007_199_254_740_991 for value in values):
             mask, numbers = bytearray((len(values) + 3) // 4), bytearray()
@@ -2417,7 +2895,20 @@ def _pack_snapshot(snapshot):
         return min(candidates, key=lambda value: len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)))
 
     encoded = encode(snapshot)
-    return {"format": "infra-ops-columnar", "encoding_version": "2.0", "strings": strings, "snapshot": encoded}
+    if not v3:
+        return {"format": "infra-ops-columnar", "encoding_version": "2.0", "strings": strings, "snapshot": encoded}
+    coded, previous = [], ""
+    for value in strings:
+        shared = len(os.path.commonprefix([previous, value]))
+        # Browsers slice UTF-16 code units: share only prefixes without characters above U+FFFF.
+        shared = next((index for index, character in enumerate(value[:shared]) if ord(character) > 0xFFFF), shared)
+        coded.append([shared, value[shared:]] if shared >= 6 else value)
+        previous = value
+    return {"format": "infra-ops-columnar", "encoding_version": "3.0", "strings": coded, "snapshot": encoded}
+
+
+def _pack_snapshot_v3(snapshot):
+    return _pack_snapshot(snapshot, "3.0")
 
 
 def _unpack_snapshot(document):
@@ -2427,7 +2918,23 @@ def _unpack_snapshot(document):
     if version == "1.0":
         return _unpack_snapshot_v1(document)
     strings = document.get("strings")
-    if version != "2.0" or not isinstance(strings, list) or any(not isinstance(value, str) for value in strings):
+    if version not in ("2.0", "3.0") or not isinstance(strings, list):
+        raise EvidenceError("invalid_snapshot_encoding", "Unsupported snapshot encoding or string dictionary.", "artifact_encoding")
+    v3 = version == "3.0"
+    if v3:
+        decoded, previous = [], ""
+        for item in strings:
+            if isinstance(item, str):
+                value = item
+            elif (isinstance(item, list) and len(item) == 2 and type(item[0]) is int and 0 < item[0] <= len(previous)
+                  and isinstance(item[1], str)):
+                value = previous[:item[0]] + item[1]
+            else:
+                raise EvidenceError("invalid_snapshot_encoding", "Front-coded string dictionary entry is invalid.", "artifact_encoding")
+            decoded.append(value)
+            previous = value
+        strings = decoded
+    elif any(not isinstance(value, str) for value in strings):
         raise EvidenceError("invalid_snapshot_encoding", "Unsupported snapshot encoding or string dictionary.", "artifact_encoding")
 
     def invalid(message):
@@ -2513,6 +3020,13 @@ def _unpack_snapshot(document):
                 seen.add(pair[0])
                 result[pair[0]] = decode(pair[1], depth)
             return result
+        if v3 and tag == 6 and len(encoded) == 2:
+            rows = decode(encoded[1], depth)
+            if not isinstance(rows, list) or len(rows) != count or any(not isinstance(row, dict) for row in rows):
+                invalid("Encoded nested object column does not cover the declared row count.")
+            return rows
+        if v3 and tag == 7 and len(encoded) == 2 and type(encoded[1]) is int:
+            return [index(encoded[1] + offset) for offset in range(count)]
         if tag == 4 and len(encoded) == 3 and type(encoded[1]) is int and type(encoded[2]) is int:
             try:
                 return [_iso(datetime.fromtimestamp(encoded[1] + encoded[2] * offset, UTC)) for offset in range(count)]
@@ -2551,7 +3065,7 @@ def _unpack_snapshot(document):
 
 def _json_document(snapshot):
     plain = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    encoded = json.dumps(_pack_snapshot(snapshot), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    encoded = json.dumps(_pack_snapshot_v3(snapshot), ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return encoded if len(encoded.encode("utf-8")) < len(plain.encode("utf-8")) else plain
 
 
@@ -2580,7 +3094,7 @@ def _csv_document(rows, fields):
 
 CSV_CONTEXT_FIELDS = ("provenance", "snapshot_collected_utc", "window_start_utc", "window_end_utc", "window_grain")
 RESOURCE_CSV_FIELDS = (
-    "resource_id", "name", "hosting", "resource_type", "resource_group", "location",
+    "resource_id", "name", "hosting", "resource_type", "resource_group", "location", "subscription",
     "owner", "os", "size", "power_state", "provisioning_state", "arc_connection",
     "assessment", "series_count", "review_signals", "heartbeat", "health", "tags",
     "os_type", "os_sku", "os_version", "arc_agent_version", "arc_status_changed_utc", "arc_administration", "arc_extensions",
@@ -2588,10 +3102,36 @@ RESOURCE_CSV_FIELDS = (
 
 
 def _resource_export_rows(snapshot):
+    """Above FLEET_PROFILE_RESOURCES the CSV keeps one compact line per extension and the decision fields of the
+    heartbeat, health and Arc administration objects; the complete records stay in the JSON and the HTML."""
+    compact = len(snapshot["resources"]) > FLEET_PROFILE_RESOURCES
     extensions = {}
     for row in snapshot.get("extensions", []):
-        extensions.setdefault(row["resource_id"], []).append(row)
-    return [dict(row, arc_extensions=extensions.get(row["resource_id"], [])) for row in snapshot["resources"]]
+        extensions.setdefault(row["resource_id"], []).append(" · ".join(str(part) for part in (
+            (row.get("publisher") or "?") + "/" + (row.get("extension_type") or "?"),
+            row.get("instance_view_version") or row.get("type_handler_version") or "version unknown",
+            row.get("provisioning_state") or "provisioning unknown",
+            "auto-upgrade " + {True: "on", False: "off"}.get(row.get("enable_automatic_upgrade"), "unknown"),
+            row.get("assessment") or "unknown",
+        )) if compact else row)
+    if not compact:
+        return [dict(row, arc_extensions=extensions.get(row["resource_id"], [])) for row in snapshot["resources"]]
+
+    def pick(value, keys):
+        return {key: value.get(key) for key in keys} if isinstance(value, dict) else value
+
+    return [dict(
+        row, arc_extensions=extensions.get(row["resource_id"], []),
+        heartbeat=pick(row.get("heartbeat"), ("source", "count", "last_sample_utc", "age_at_window_end_minutes")),
+        health=pick(row.get("health"), ("availability_state", "title", "reason_type", "reported_utc", "changed_utc")),
+        arc_administration=pick(row.get("arc_administration"), (
+            "assessment", "baseline_id", "baseline_status", "agent_version_status", "agent_review_target",
+            "extension_source_status", "extensions_observed", "unknowns")),
+    ) for row in snapshot["resources"]]
+
+
+SIGNAL_CSV_FIELDS = ("signal_id", "resource_id", "kind", "metric", "severity", "state", "time_utc",
+                     "end_utc", "title", "source", "series_id", "details", "evidence")
 
 
 def _csv_context(snapshot, rows):
@@ -2656,7 +3196,7 @@ REPORT_HTML = r"""<!doctype html>
 DIRECTION: Azure SRE Agent report family (top bar, verdict band, KPI cards, white sections) in this scenario's own petrol-on-cool-paper palette.
 FIRST VIEWPORT: slim bar with optional company logo; petrol verdict band with the recorded numbers, dated chips, verdict and assessment bar; KPI cards on its edge.
 SIGNATURE: Unknown is drawn hollow or hatched wherever it appears, so missing evidence never reads as zero or as healthy.
-BODY: review drivers, filterable fleet register with inspector, time recorder, owner review, event log, evidence coverage, exports and limits.
+BODY: review drivers, filterable fleet register with inspector (every count in the report filters it, with active-filter chips and exact CSV export), time recorder, owner review, event log, evidence coverage with the scope card, exports and limits.
 -->
 <html lang="en">
 <head>
@@ -2749,6 +3289,16 @@ details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;f
 .coverage-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start;padding:20px 22px 16px}.coverage-head .bars{max-width:620px}.source-table{min-width:700px}.source-table td{max-width:460px}.source-table .source-description{font-size:13px;color:var(--muted)}.source-table .source-description p{margin:6px 0 0}.source-table .source-name{font-size:14px;font-weight:650;overflow-wrap:break-word}.source-error{color:var(--crit);display:block;font-size:13px;margin-top:5px}
 .exports{display:flex;align-items:center;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;padding:20px 22px}.exports h3{margin:0 0 4px;font-size:17px}.exports p{font-size:14px;color:var(--muted);margin:0;max-width:70ch}.exports .inline-buttons{margin:0}
 .limits{margin:0;padding:0 0 0 18px;color:var(--muted);font-size:13.5px;max-width:75ch}.limits li{margin:0 0 6px}.status-live{min-height:20px;font-size:13px;color:var(--muted);margin-top:10px}
+.countf{border:0;background:none;min-height:0;padding:0 2px;margin:0 -2px;font:inherit;font-weight:inherit;color:inherit;border-radius:4px;text-decoration:underline;text-decoration-style:dotted;text-decoration-thickness:1.5px;text-underline-offset:3px;white-space:nowrap}.countf:hover:not(:disabled){background:none;text-decoration-style:solid}.hero .countf{color:#fff}
+.kpis button.kpi{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;width:100%;text-align:left;font:inherit;color:inherit;white-space:normal;min-height:0;cursor:pointer}.kpis button.kpi:hover{border-color:#8fb3a8;background:#fbfdfc}.kpi .go{display:block;margin-top:8px;font-size:12.5px;font-weight:600;color:var(--link)}
+.brow .bl.fb{border:0;background:none;min-height:0;padding:0;font:inherit;text-align:left;color:var(--link);text-decoration:underline;text-decoration-color:#9bbab1;text-underline-offset:3px;white-space:normal}.brow .bl.fb:hover{background:none;color:var(--petrol)}
+.brow .bt button{display:block;height:100%;min-width:3px;min-height:0;padding:0;border:0;border-radius:0}.brow .bt button:hover{filter:brightness(.9)}.brow b button,.brow .tot{border:0;background:none;min-height:0;padding:0 2px;font:inherit;font-weight:700;color:var(--link);text-decoration:underline;text-underline-offset:3px}
+.active-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 20px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);background:#f7faf9}.active-row[hidden]{display:none}
+.fchip{display:inline-flex;align-items:center;gap:2px;background:var(--wash);border:1px solid #a9c9bf;color:var(--petrol);border-radius:999px;padding:1px 2px 1px 12px;font-weight:650;font-size:13px;max-width:100%}.fchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fchip button{border:0;background:transparent;width:30px;height:30px;min-height:0;border-radius:50%;padding:0;display:inline-grid;place-items:center;color:inherit;flex:none}.fchip button:hover{background:#cfe3dc}.fchip svg{width:14px;height:14px}
+.clear-all{border:0;background:none;min-height:0;padding:4px 6px;font-size:13px;color:var(--link);text-decoration:underline}
+.review-chips{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px;border-bottom:1px solid var(--line-soft)}.review-chips .stamp{border:0;min-height:30px;cursor:pointer}.review-chips .stamp.zero{cursor:default;opacity:.6}
+.scope-card{margin-bottom:16px}.scope-card .scope-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px 28px}.scope-card h3{font-size:15px;margin:0 0 8px}.scope-list{list-style:none;margin:0;padding:0;font-size:14px}.scope-list li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line-soft)}.scope-list li span{min-width:0;overflow-wrap:anywhere}.scope-list .muted{color:var(--muted);font-size:13px}
 .foot{max-width:1320px;margin:0 auto;padding:4px clamp(16px,4vw,40px) 40px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px 20px;color:var(--muted);font-size:13px}
 @media(max-width:1240px){.bar-nav a{padding:0 8px}.bar-nav a span{min-width:0}}
 @media(max-width:1180px){.bar-nav{display:none}.desk{grid-template-columns:1fr}.inspector{border-left:0;border-top:1px solid var(--line);border-radius:0 0 var(--radius) var(--radius)}.filters{grid-template-columns:repeat(3,minmax(0,1fr))}.filters .search-field{grid-column:1/-1}}
@@ -2764,7 +3314,7 @@ details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;f
 .bar{position:static;min-height:0;padding:0 0 10px;border-bottom:0}.hero{padding:24px 26px 88px;border-radius:12px;break-inside:avoid}.hero-in{grid-template-columns:minmax(0,1fr) 220px;gap:14px 26px}.hero h1{font-size:30px}.lead{font-size:14px}.verdict{padding:14px 16px}.verdict b{font-size:20px}
 .page{padding:0}.kpis{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:-66px;gap:10px}.kpi{box-shadow:none;break-inside:avoid;padding:12px 14px}.kpi .v{font-size:26px}.card{box-shadow:none}.sec{margin-top:22px}.sh{break-after:avoid}.grid2{grid-template-columns:1fr 1fr}.grid2 .card{break-inside:avoid}
 .desk,.lower{display:block}.lower .work-section+.work-section{margin-top:16px}.inspector{border-left:0;border-top:1px solid var(--line)}.table-wrap{overflow:visible;background:none}.brow .bl{display:block;overflow:visible}.fleet-table,.source-table{min-width:0}table{font-size:11px}td,th{padding:6px 8px}thead{display:table-header-group}
-tr,.brow,.review-list li,.event-list li,.recorder,.coverage-head,#glance{break-inside:avoid}th .sort::after{display:none}.notice{break-inside:avoid}.chart-frame svg{height:220px}.fleet-table .resource-name{font-size:11.5px;max-width:none}.secondary-text,.missing,.source-table .source-description{font-size:9.5px}.stamp{font-size:9.5px;padding:0 7px}.review-list{columns:2;column-gap:0}.review-list li{padding:10px 14px;font-size:11px}.review-list p{font-size:11px}.review-row strong,.event-list strong{font-size:12px}}
+tr,.brow,.review-list li,.event-list li,.recorder,.coverage-head,#glance{break-inside:avoid}th .sort::after{display:none}.notice{break-inside:avoid}.chart-frame svg{height:220px}.fleet-table .resource-name{font-size:11.5px;max-width:none}.secondary-text,.missing,.source-table .source-description{font-size:9.5px}.stamp{font-size:9.5px;padding:0 7px}.review-list{columns:2;column-gap:0}.review-list li{padding:10px 14px;font-size:11px}.review-list p{font-size:11px}.review-row strong,.event-list strong{font-size:12px}.fchip button,.clear-all,.kpi .go{display:none!important}.countf{text-decoration:none}}
 </style>
 </head>
 <body>
@@ -2802,8 +3352,9 @@ tr,.brow,.review-list li,.event-list li,.recorder,.coverage-head,#glance{break-i
     <button id="reset" class="reset" type="button">Reset filters</button>
    </div></div>
    <div class="scope-row"><div class="scope-tabs" role="group" aria-label="Hosting scope"><button type="button" data-hosting="all" aria-pressed="true" id="host-all">All resources</button><button type="button" data-hosting="arc" aria-pressed="false" id="host-arc">Arc</button><button type="button" data-hosting="azure" aria-pressed="false" id="host-azure">Azure</button></div><div class="summary-line" id="summary-line" aria-label="Collection summary"></div></div>
+   <div class="active-row" id="active-row" hidden></div>
    <div class="desk">
-    <section class="register" aria-labelledby="register-title"><div class="section-head"><div><h3 id="register-title">Resources in this view</h3><p id="fleet-count"></p></div><button id="export-resources" class="minor-action" type="button">Export matches</button></div>
+    <section class="register" aria-labelledby="register-title"><div class="section-head"><div><h3 id="register-title">Resources in this view</h3><p id="fleet-count"></p></div><button id="export-resources" class="minor-action" type="button" title="Every row that matches the active filters, not only the displayed page">Export CSV</button></div>
      <div class="table-wrap"><table class="fleet-table"><thead><tr><th class="check"><span class="sr-only">Compare</span></th><th data-sort-key="name"><button type="button" class="sort" data-sort="name">Resource / hosting</button></th><th data-sort-key="cpu"><button type="button" class="sort" data-sort="cpu">CPU / scope</button></th><th data-sort-key="memory"><button type="button" class="sort" data-sort="memory">Memory / scope</button></th><th data-sort-key="assessment" aria-sort="ascending"><button type="button" class="sort" data-sort="assessment">Assessment</button></th></tr></thead><tbody id="fleet-body"></tbody></table></div>
      <div id="fleet-empty" class="empty" hidden><strong>No resources match these filters.</strong>Reset the filters or choose another hosting/type.</div>
      <div class="table-footer"><span id="fleet-page"></span><button id="fleet-more" class="minor-action" type="button">Show more</button></div>
@@ -2823,12 +3374,13 @@ tr,.brow,.review-list li,.event-list li,.recorder,.coverage-head,#glance{break-i
   </div>
  </section>
  <div class="sec lower">
-  <section class="card work-section" id="reviews" aria-labelledby="review-title"><div class="section-head"><div><h2 id="review-title">Owner review</h2><p>What to check next, most severe first. Evidence-linked; no remediation runs from this report.</p></div><button id="export-actions" class="minor-action" type="button">Export CSV</button></div><ol class="review-list" id="review-list"></ol><div class="table-footer"><span id="review-count"></span><button id="review-more" class="minor-action" type="button">Show more</button></div></section>
+  <section class="card work-section" id="reviews" aria-labelledby="review-title"><div class="section-head"><div><h2 id="review-title">Owner review</h2><p>What to check next, most severe first. Evidence-linked; no remediation runs from this report.</p></div><button id="export-actions" class="minor-action" type="button">Export CSV</button></div><div class="review-chips" id="review-chips" role="group" aria-label="Owner checks by severity"></div><ol class="review-list" id="review-list"></ol><div class="table-footer"><span id="review-count"></span><button id="review-more" class="minor-action" type="button">Show more</button></div></section>
   <section class="card work-section" id="timeline" aria-labelledby="timeline-title"><div class="section-head"><div><h2 id="timeline-title">Event log</h2><p>Source chronology, not a causal story invented by the report.</p></div><button id="export-events" class="minor-action" type="button">Export CSV</button></div><div class="timeline-tabs"><div class="seg" role="group" aria-label="Event provenance"><button type="button" data-event-mode="native" aria-pressed="true">Native events</button><button type="button" data-event-mode="local" aria-pressed="false">Local observations</button></div></div><ol class="event-list" id="event-list"></ol><div class="table-footer"><span id="event-count"></span><button id="event-more" class="minor-action" type="button">Show more</button></div></section>
  </div>
  <section class="sec" id="sources" aria-labelledby="sources-title">
   <div class="sh"><h2 id="sources-title">Evidence coverage</h2><p>A complete request is not complete monitoring. Empty, unsupported and failed have different meanings.</p></div>
-  <div class="card"><div class="coverage-head"><div class="bars" id="coverage-bars" aria-label="Source results by status"></div><button id="export-sources" class="minor-action" type="button">Export CSV</button></div><div class="table-wrap"><table class="source-table"><thead><tr><th>Source / resource</th><th>Result</th><th>Returned records</th><th>Meaning / limitation</th></tr></thead><tbody id="source-body"></tbody></table></div><div class="table-footer"><span id="source-count"></span><button id="source-more" class="minor-action" type="button">Show more</button></div></div>
+  <div class="card pad scope-card" id="scope-card"></div>
+  <div class="card"><div class="coverage-head"><div class="bars" id="coverage-bars" aria-label="Source results by status"></div><button id="export-sources" class="minor-action" type="button">Export CSV</button></div><div class="active-row" id="source-active" hidden></div><div class="table-wrap"><table class="source-table"><thead><tr><th>Source / resource</th><th>Result</th><th>Returned records</th><th>Meaning / limitation</th></tr></thead><tbody id="source-body"></tbody></table></div><div class="table-footer"><span id="source-count"></span><button id="source-more" class="minor-action" type="button">Show more</button></div></div>
  </section>
  <section class="sec" aria-labelledby="exports-title">
   <div class="card exports"><div><h3 id="exports-title">Keep the evidence with the decision.</h3><p>Complete JSON includes all collected series, event records, signals, owner reviews and source errors. CSV buttons export all current matches, never just the displayed page.</p></div><div class="inline-buttons"><button id="export-json" class="primary" type="button">Complete JSON</button><button id="export-signals" type="button">Signals CSV</button><button id="print-report" type="button">Print snapshot</button></div></div>
@@ -2868,8 +3420,14 @@ const ruleKinds={"microsoft.insights/scheduledqueryrules":"Log alert rule","micr
 function titleHtml(title,full){const p=armParts(title);if(!p)return `<strong>${esc(title)}</strong>`;return `<strong title="${esc(title)}">${esc(p.name)}</strong><span class="arm-meta">${esc(ruleKinds[p.type]||p.type.split("/").pop()||"Azure resource")}${p.group?" · "+esc(p.group):""}</span>`+(full?`<code class="arm-id">${idWrap(title)}</code>`:"");}
 function decode(doc){
  if(doc.format!=="infra-ops-columnar") return doc;
- if(!Array.isArray(doc.strings)||doc.strings.some(s=>typeof s!=="string")||!doc.snapshot) throw new Error("Unsupported snapshot encoding.");
- if(doc.encoding_version==="2.0"){
+ if(!Array.isArray(doc.strings)||!doc.snapshot) throw new Error("Unsupported snapshot encoding.");
+ if(doc.encoding_version==="3.0"){
+  let previous="";
+  doc={...doc,strings:doc.strings.map(item=>{if(typeof item==="string")previous=item;else if(Array.isArray(item)&&item.length===2&&Number.isInteger(item[0])&&item[0]>0&&item[0]<=previous.length&&typeof item[1]==="string")previous=previous.slice(0,item[0])+item[1];else throw new Error("Invalid front-coded string dictionary.");return previous;})};
+ }
+ if(doc.strings.some(s=>typeof s!=="string")) throw new Error("Unsupported snapshot encoding.");
+ if(doc.encoding_version==="2.0"||doc.encoding_version==="3.0"){
+  const v3=doc.encoding_version==="3.0";
   const missing=Symbol("absent");
   const fail=message=>{throw new Error(message);};
   const string=index=>{if(!Number.isInteger(index)||index<0||index>=doc.strings.length)fail("Invalid string dictionary index.");return doc.strings[index];};
@@ -2909,6 +3467,8 @@ function decode(doc){
     for(const pair of value[2]){if(!Array.isArray(pair)||pair.length!==2||!Number.isInteger(pair[0])||pair[0]<0||pair[0]>=count||seen.has(pair[0]))fail("Invalid sparse column position.");seen.add(pair[0]);result[pair[0]]=node(pair[1],depth);}return result;
    }
    if(tag===4&&value.length===3&&Number.isSafeInteger(value[1])&&Number.isSafeInteger(value[2]))return Array.from({length:count},(_,i)=>new Date((value[1]+value[2]*i)*1000).toISOString().replace(".000Z","Z"));
+   if(v3&&tag===6&&value.length===2){const rows=node(value[1],depth);if(!Array.isArray(rows)||rows.length!==count||rows.some(r=>r===null||typeof r!=="object"||Array.isArray(r)))fail("Invalid nested object column.");return rows;}
+   if(v3&&tag===7&&value.length===2&&Number.isInteger(value[1]))return Array.from({length:count},(_,i)=>string(value[1]+i));
    if(tag===5&&value.length===3&&typeof value[1]==="string"&&typeof value[2]==="string"){
     const mask=Uint8Array.from(atob(value[1]),c=>c.charCodeAt(0)),bytes=Uint8Array.from(atob(value[2]),c=>c.charCodeAt(0));
     if(mask.length!==Math.ceil(count/4)||(count%4&&mask[mask.length-1]>>(count%4*2)))fail("Invalid numeric validity mask.");
@@ -2936,7 +3496,27 @@ catch(error){$("snapshot-notice").className="notice error-message";$("snapshot-n
 const resources=new Map(snapshot.resources.map(r=>[r.resource_id,r]));
 const seriesByResource=new Map();snapshot.series.forEach(s=>{if(!seriesByResource.has(s.resource_id))seriesByResource.set(s.resource_id,[]);seriesByResource.get(s.resource_id).push(s);});
 const extensionsByResource=new Map();(snapshot.extensions||[]).forEach(e=>{if(!extensionsByResource.has(e.resource_id))extensionsByResource.set(e.resource_id,[]);extensionsByResource.get(e.resource_id).push(e);});
-const st={hosting:"all",search:"",type:"",assessment:"",owner:"",arcAdmin:"",focus:null,compare:new Set(),metric:"cpu_percent",range:"all",eventMode:"native",fleetLimit:pageSize,reviewLimit:pageSize,eventLimit:pageSize,sourceLimit:30,traces:[],binTimes:[],chart:null,sort:{key:"assessment",dir:1}};
+const st={hosting:"all",search:"",type:"",assessment:"",owner:"",arcAdmin:"",pred:null,sourceStatus:"",focus:null,compare:new Set(),metric:"cpu_percent",range:"all",eventMode:"native",fleetLimit:pageSize,reviewLimit:pageSize,eventLimit:pageSize,sourceLimit:30,traces:[],binTimes:[],chart:null,sort:{key:"assessment",dir:1}};
+const actionByResource=new Map((snapshot.actions||[]).map(a=>[a.resource_id,a]));
+const alertResources=new Set((snapshot.alerts||[]).map(a=>a.resource_id)),firedResources=new Set((snapshot.alerts||[]).filter(a=>a.monitor_condition==="Fired").map(a=>a.resource_id));
+function facet(spec){
+ const v=spec.v;
+ if(spec.k==="assessment")return r=>r.assessment===v;
+ if(spec.k==="hosting")return r=>r.hosting===v;
+ if(spec.k==="type")return r=>r.resource_type===v;
+ if(spec.k==="type_assessment")return r=>r.resource_type===v[0]&&r.assessment===v[1];
+ if(spec.k==="owner_check")return r=>actionByResource.has(r.resource_id);
+ if(spec.k==="check_severity")return r=>actionByResource.get(r.resource_id)?.severity===v;
+ if(spec.k==="reason")return r=>actionByResource.get(r.resource_id)?.title===v;
+ if(spec.k==="alerts")return r=>alertResources.has(r.resource_id);
+ if(spec.k==="alerts_fired")return r=>firedResources.has(r.resource_id);
+ if(spec.k==="subscription")return r=>(r.subscription||"")===v;
+ return ()=>true;
+}
+const facetCount=spec=>snapshot.resources.filter(facet(spec)).length;
+const specAttr=spec=>esc(JSON.stringify(spec));
+function fbtn(spec,label,inner,n,cls="countf"){if(n===undefined)n=facetCount(spec);return n?`<button type="button" class="${cls}" data-filter="${specAttr(spec)}" data-label="${esc(label)}" title="Show ${esc(plural(n,"resource","resources"))} in the fleet register">${inner}</button>`:`<span class="${cls} zero">${inner}</span>`;}
+function sbtn(status,inner){return `<button type="button" class="countf" data-source-status="${esc(status)}" title="Show these source results in Evidence coverage">${inner}</button>`;}
 const cpuKeys=["cpu_percent","node_cpu_percent","container_cpu_percent","plan_cpu_percent","sql_cpu_percent"],memoryKeys=["memory_available_percent","memory_used_percent","memory_commit_percent","node_memory_percent","container_memory_percent","plan_memory_percent","sql_memory_percent","memory_available_bytes","container_memory_bytes","app_memory_bytes"];
 const assessmentRank={review:0,observed:1,unknown:2},sortCache=new Map();
 function sortValue(r,key){const id=key+"|"+r.resource_id;if(!sortCache.has(id)){const s=representative(r,key==="cpu"?cpuKeys:memoryKeys),v=s&&s.summary.observed_bins?(s.summary.mean!==null?s.summary.mean:s.summary.last_value):null;sortCache.set(id,valid(v)?v:null);}return sortCache.get(id);}
@@ -2949,13 +3529,14 @@ function compareResources(a,b){
 const shownResources = () => snapshot.resources.filter(r=>{
  const search=st.search.toLocaleLowerCase("en"),extensions=extensionsByResource.get(r.resource_id)||[],text=[r.name,r.resource_group,r.owner??"",r.resource_id,r.arc_agent_version,r.os_type,r.os_sku,r.os_version,...extensions.flatMap(e=>[e.name,e.publisher,e.extension_type,e.instance_view_version])].join(" ").toLocaleLowerCase("en");
  const adminMatch=!st.arcAdmin||(st.arcAdmin==="below_target"?r.arc_administration?.agent_version_status==="below_review_target":st.arcAdmin==="extension_review"?extensions.some(e=>e.assessment==="review"):st.arcAdmin==="disconnected"?["Disconnected","Expired"].includes(r.arc_connection):r.arc_administration?.assessment===st.arcAdmin);
- return(st.hosting==="all"||r.hosting===st.hosting)&&(!search||text.includes(search))&&(!st.type||r.resource_type===st.type)&&(!st.assessment||r.assessment===st.assessment)&&(!st.owner||(st.owner==="__unassigned"?!r.owner:r.owner===st.owner))&&adminMatch;
+ return(st.hosting==="all"||r.hosting===st.hosting)&&(!search||text.includes(search))&&(!st.type||r.resource_type===st.type)&&(!st.assessment||r.assessment===st.assessment)&&(!st.owner||(st.owner==="__unassigned"?!r.owner:r.owner===st.owner))&&adminMatch&&(!st.pred||st.pred.test(r));
 }).sort(compareResources);
 const shownIds = () => new Set(shownResources().map(r=>r.resource_id));
 const matchingSignals = () => {const ids=shownIds();return snapshot.signals.filter(s=>ids.has(s.resource_id));};
 const matchingActions = () => {const ids=shownIds();return snapshot.actions.filter(s=>ids.has(s.resource_id));};
 const matchingEvents = () => {const ids=shownIds();const rows=st.eventMode==="native"?snapshot.events:snapshot.signals;return rows.filter(s=>ids.has(s.resource_id)).slice().sort((a,b)=>Date.parse(b.time_utc)-Date.parse(a.time_utc));};
-const matchingSources = () => {const ids=shownIds();return snapshot.sources.filter(s=>!s.resource_id||ids.has(s.resource_id));};
+const sourceStatusMatch=s=>!st.sourceStatus||(st.sourceStatus==="incomplete"?s.status!=="complete":s.status===st.sourceStatus);
+const matchingSources = () => {const ids=shownIds();return snapshot.sources.filter(s=>(!s.resource_id||ids.has(s.resource_id))&&sourceStatusMatch(s));};
 function preferred(resource,key){
  const rows=(seriesByResource.get(resource.resource_id)||[]).filter(s=>s.metric===key);
  return rows.sort((a,b)=>Number(b.summary.observed_bins>0)-Number(a.summary.observed_bins>0)||(resource.hosting==="arc"?Number(b.source.startsWith("InsightsMetrics"))-Number(a.source.startsWith("InsightsMetrics")):Number(b.source==="platform_metrics")-Number(a.source==="platform_metrics"))||b.summary.observed_bins-a.summary.observed_bins)[0];
@@ -2976,39 +3557,62 @@ if(!metricLabels.size)metricLabels.set("cpu_percent","CPU utilization - no data 
 options($("metric-select"),[...metricLabels].sort((a,b)=>a[1].localeCompare(b[1])).map(([a,b])=>[a,b]));
 if(!metricLabels.has(st.metric))st.metric=[...metricLabels.keys()][0];$("metric-select").value=st.metric;
 function spanText(a,b){const s=utc(a).replace(" UTC",""),e=utc(b).replace(" UTC","");return s.slice(0,10)===e.slice(0,10)?s+" → "+e.slice(11)+" UTC":s+" → "+e+" UTC";}
-const grainSeconds=snapshot.window.grain_seconds,grainText=valid(grainSeconds)?(grainSeconds%3600===0?grainSeconds/3600+"-hour bins":grainSeconds%60===0?grainSeconds/60+"-min bins":grainSeconds+"-s bins"):"default bins "+snapshot.window.grain;
-$("period-line").textContent="Window "+spanText(snapshot.window.start_utc,snapshot.window.end_utc)+" · "+grainText;$("period-line").title="Default bin width "+snapshot.window.grain;
+const grainSeconds=snapshot.window.grain_seconds,grainText=valid(grainSeconds)?(grainSeconds%86400===0?grainSeconds/86400+"-day bins":grainSeconds%3600===0?grainSeconds/3600+"-hour bins":grainSeconds%60===0?grainSeconds/60+"-min bins":grainSeconds+"-s bins"):"default bins "+snapshot.window.grain;
+const resolution=snapshot.window.resolution||{},resolutionText=resolution.basis==="adaptive"?grainText+", adaptive for "+plural(resolution.selected_resources,"resource","resources"):grainText;
+$("period-line").textContent="Window "+spanText(snapshot.window.start_utc,snapshot.window.end_utc)+" · "+resolutionText;$("period-line").title="Bin width "+snapshot.window.grain+(resolution.basis==="adaptive"?" chosen for the fleet size (default "+(resolution.default_grain_seconds/60)+" min)":"");
 $("collected-time").textContent=utc(snapshot.collected_utc);$("collected-time").dateTime=snapshot.collected_utc;$("foot-collected").textContent="collected "+utc(snapshot.collected_utc);
-$("scope-line").textContent=snapshot.scope.selected_resources+" of "+plural(snapshot.scope.inventory_resources,"inventory resource","inventory resources")+(Object.keys(snapshot.scope.filters||{}).length?" · "+Object.entries(snapshot.scope.filters).map(([k,v])=>k+"="+v).join(", "):"");
+const scopeInfo=snapshot.scope||{},subscriptionsRead=scopeInfo.subscriptions_read??1,subscriptionsFound=scopeInfo.subscriptions_found??1;
+$("scope-line").textContent=snapshot.scope.selected_resources+" of "+plural(snapshot.scope.inventory_resources,"inventory resource","inventory resources")+" · "+(subscriptionsRead===subscriptionsFound?plural(subscriptionsRead,"subscription","subscriptions"):subscriptionsRead+" of "+subscriptionsFound+" subscriptions")+(scopeInfo.subscription_mode==="auto"?" (auto scope)":"")+(Object.keys(snapshot.scope.filters||{}).length?" · "+Object.entries(snapshot.scope.filters).map(([k,v])=>k+"="+v).join(", "):"");
 if(snapshot.provenance!=="LIVE"){$("provenance-label").textContent=String(snapshot.provenance||"OFFLINE VALIDATION")+" · not a live run";$("provenance-label").className="chip warn";$("snapshot-notice").classList.add("replay");$("snapshot-notice").insertAdjacentHTML("afterbegin","<strong>Source replay / not a live tool execution. </strong>");}
-$("footnote").innerHTML='<ul class="limits">'+snapshot.qualifications.map(q=>"<li>"+esc(q)+"</li>").join("")+"<li>Local review policy is included in complete JSON. Source retrieval and monitoring coverage are different.</li></ul>";
+const capNotes=[];
+if(scopeInfo.subscriptions_not_read)capNotes.push(plural(scopeInfo.subscriptions_not_read,"subscription was","subscriptions were")+" not read within the resource, page and time budgets; see Evidence coverage.");
+if(resolution.basis==="adaptive")capNotes.push("Series use "+grainText+" for "+plural(resolution.selected_resources,"selected resource","selected resources")+" (default "+(resolution.default_grain_seconds%3600===0?resolution.default_grain_seconds/3600+"-hour":resolution.default_grain_seconds/60+"-minute")+" bins), so every file stays within the 4,800,000-byte sharing limit."+(String(resolution.note||"").includes("With wider bins")?" "+resolution.note.slice(resolution.note.indexOf("With wider bins")):""));
+if(snapshot.artifact_profile)capNotes.push(snapshot.artifact_profile.note);
+if(capNotes.length)$("snapshot-notice").insertAdjacentHTML("beforeend",'<br><strong>Scale and capping: </strong>'+capNotes.map(esc).join(" "));
+$("footnote").innerHTML='<ul class="limits">'+snapshot.qualifications.map(q=>"<li>"+esc(q)+"</li>").join("")+capNotes.map(q=>"<li>"+esc(q)+"</li>").join("")+"<li>Every count in the report filters the fleet register to the resources it counts; source counts filter Evidence coverage. Export CSV writes exactly the filtered rows.</li><li>Local review policy is included in complete JSON. Source retrieval and monitoring coverage are different.</li></ul>";
 $("host-all").innerHTML="All resources<span>"+esc(snapshot.resources.length)+"</span>";$("host-arc").innerHTML="Arc<span>"+esc(snapshot.summary.arc)+"</span>";$("host-azure").innerHTML="Azure<span>"+esc(snapshot.summary.azure)+"</span>";
-function barRow(label,parts,total,max,title){return `<div class="brow"><span class="bl" title="${esc(title||label)}">${esc(label).replace(/\//g,"/<wbr>")}</span><span class="bt" role="img" aria-label="${esc(label+": "+parts.map(([n,c,k])=>n+" "+k).join(", "))}">${parts.filter(([n])=>n>0).map(([n,c])=>`<i class="${esc(c)}" style="width:${(n/Math.max(1,max)*100).toFixed(2)}%"></i>`).join("")}</span><b>${esc(total)}</b></div>`;}
+const wrapLabel=label=>esc(label).replace(/\//g,"/<wbr>");
+function barRow(label,parts,total,max,title,spec,filterLabel){
+ const head=spec&&total?`<button type="button" class="bl fb" data-filter="${specAttr(spec)}" data-label="${esc(filterLabel||label)}" title="${esc(title||label)} · show in the fleet register">${wrapLabel(label)}</button>`:`<span class="bl" title="${esc(title||label)}">${wrapLabel(label)}</span>`;
+ const clickable=parts.some(p=>p[3]&&p[0]>0),segments=parts.filter(([n])=>n>0).map(([n,c,k,s,l])=>{const width=`width:${(n/Math.max(1,max)*100).toFixed(2)}%`;return s?`<button type="button" class="${esc(c)}" style="${width}" data-filter="${specAttr(s)}" data-label="${esc(l)}" title="${esc(n+" "+k)} · show them" aria-label="${esc(n+" "+k)}"></button>`:`<i class="${esc(c)}" style="${width}"></i>`;}).join("");
+ const tail=spec&&total?`<button type="button" class="tot" data-filter="${specAttr(spec)}" data-label="${esc(filterLabel||label)}" aria-label="${esc("Show "+total+": "+label)}">${esc(total)}</button>`:esc(total);
+ return `<div class="brow">${head}<span class="bt" role="${clickable?"group":"img"}" aria-label="${esc(label+": "+parts.map(([n,c,k])=>n+" "+k).join(", "))}">${segments}</span><b>${tail}</b></div>`;
+}
+function statusRow(label,status,n,max){const cls=status==="complete"?"c-complete":status==="error"?"c-error":status==="partial"?"c-partial":"c-gap";return `<div class="brow"><button type="button" class="bl fb" data-source-status="${esc(status)}" title="Show ${esc(label.toLowerCase())} source results">${esc(label)}</button><span class="bt" role="img" aria-label="${esc(label+": "+n)}"><i class="${cls}" style="width:${(n/Math.max(1,max)*100).toFixed(2)}%"></i></span><b><button type="button" class="tot" data-source-status="${esc(status)}" aria-label="${esc("Show "+n+" "+label+" source results")}">${esc(n)}</button></b></div>`;}
 function renderOverview(){
  const sm=Object.fromEntries(Object.entries(snapshot.summary||{}).map(([k,v])=>[k,Number(v)||0])),actions=snapshot.actions||[],bySeverity=s=>actions.filter(a=>a.severity===s).length,critical=bySeverity("critical"),warning=bySeverity("warning"),info=bySeverity("info"),errors=sm.source_errors||0,partials=sm.partial_sources||0,sourceGaps=errors+partials;
  const sources=snapshot.sources,count=s=>sources.filter(x=>x.status===s).length,complete=count("complete");
- $("hero-lead").innerHTML=sm.resources?`Of <b>${sm.resources}</b> collected resources, <b>${sm.review}</b> ${sm.review===1?"needs":"need"} an owner review and <b>${sm.unknown}</b> ${sm.unknown===1?"has":"have"} no runtime evidence in this window; <b>${sm.observed}</b> ${sm.observed===1?"was":"were"} observed without a review flag.`:"No resources were collected for this scope. Read the evidence coverage before drawing any conclusion.";
+ const byState=state=>fbtn({k:"assessment",v:state},"Assessment: "+state,"<b>"+esc(sm[state])+"</b>",sm[state]);
+ $("hero-lead").innerHTML=sm.resources?`Of <b>${sm.resources}</b> collected resources, ${byState("review")} ${sm.review===1?"needs":"need"} an owner review and ${byState("unknown")} ${sm.unknown===1?"has":"have"} no runtime evidence in this window; ${byState("observed")} ${sm.observed===1?"was":"were"} observed without a review flag.`:"No resources were collected for this scope. Read the evidence coverage before drawing any conclusion.";
  const verdict=!sm.resources?["unknown","No resources collected"]:critical?["crit","Action required"]:sm.review?["warn","Needs attention"]:(sm.unknown||sourceGaps)?["unknown","Coverage gaps"]:["ok","No review flagged"];
  $("verdict").className="verdict "+verdict[0];$("verdict-title").textContent=verdict[1];
- $("verdict-detail").textContent=[sm.review+" review",sm.unknown+" unknown",sm.observed+" observed"].concat(errors?[plural(errors,"source error","source errors")]:[],partials?[plural(partials,"partial source","partial sources")]:[]).join(" · ");
+ $("verdict-detail").innerHTML=["review","unknown","observed"].map(state=>fbtn({k:"assessment",v:state},"Assessment: "+state,esc(sm[state]+" "+state),sm[state])).concat(errors?[sbtn("error",esc(plural(errors,"source error","source errors")))]:[],partials?[sbtn("partial",esc(plural(partials,"partial source","partial sources")))]:[]).join(" · ");
  const parts=[["review","Review",sm.review],["unknown","Unknown",sm.unknown],["observed","Observed",sm.observed]],total=Math.max(1,sm.resources);
- $("dist").innerHTML=`<div class="track" role="img" aria-label="Resource assessment: ${parts.map(p=>p[2]+" "+p[1].toLowerCase()).join(", ")}">${parts.filter(p=>p[2]>0).map(p=>`<i class="c-${p[0]}" style="width:${(p[2]/total*100).toFixed(2)}%" title="${p[1]} ${p[2]}"></i>`).join("")}</div><div class="legend">${parts.map(p=>`<span><i class="c-${p[0]}"></i>${p[1]} <b>${p[2]}</b></span>`).join("")}</div>`;
- const kpi=(tone,value,label,sub)=>`<div class="kpi ${tone}"><span class="v">${value}</span><span class="l">${esc(label)}</span><span class="s">${esc(sub)}</span></div>`;
- $("kpis").innerHTML=kpi("",sm.resources,"Resources collected",`${snapshot.scope.inventory_resources} in inventory · ${sm.arc} Arc · ${sm.azure} Azure`)
-  +kpi(sm.review?"warn":"",sm.review,"Resources to review",plural(snapshot.resources.reduce((n,r)=>n+(r.review_signals||0),0),"review signal","review signals"))
-  +kpi(sm.unknown?"unknown":"",sm.unknown,"No runtime evidence","Unknown: not zero, not healthy")
-  +kpi(critical?"crit":"",sm.owner_reviews,"Owner checks",(critical?critical+" critical · ":"")+warning+" warning · "+info+" info")
-  +kpi("",sm.native_alerts_returned,"Native alerts returned",sm.native_alerts_fired+" still fired at collection")
-  +kpi(errors?"crit":partials?"warn":"",`${complete}<small>/ ${sources.length}</small>`,"Source requests complete",(sources.length-complete)+" not complete"+(partials?" · "+partials+" partial":"")+" · "+plural(errors,"error","errors"));
+ $("dist").innerHTML=`<div class="track" role="img" aria-label="Resource assessment: ${parts.map(p=>p[2]+" "+p[1].toLowerCase()).join(", ")}">${parts.filter(p=>p[2]>0).map(p=>`<i class="c-${p[0]}" style="width:${(p[2]/total*100).toFixed(2)}%" title="${p[1]} ${p[2]}"></i>`).join("")}</div><div class="legend">${parts.map(p=>`<span><i class="c-${p[0]}"></i>${fbtn({k:"assessment",v:p[0]},"Assessment: "+p[0],p[1]+" <b>"+p[2]+"</b>",p[2])}</span>`).join("")}</div>`;
+ const kpi=(tone,value,label,sub,spec,filterLabel,n)=>{const inner=`<span class="v">${value}</span><span class="l">${esc(label)}</span><span class="s">${esc(sub)}</span>`;return spec&&n?`<button type="button" class="kpi ${tone}" data-filter="${specAttr(spec)}" data-label="${esc(filterLabel)}">${inner}<span class="go">Show ${esc(plural(n,"resource","resources"))} →</span></button>`:`<div class="kpi ${tone}">${inner}</div>`;};
+ const alerted=alertResources.size,incomplete=sources.length-complete;
+ $("kpis").innerHTML=kpi("",sm.resources,"Resources collected",`${snapshot.scope.inventory_resources} in inventory · ${sm.arc} Arc · ${sm.azure} Azure`,{k:"all"},"All collected resources",sm.resources)
+  +kpi(sm.review?"warn":"",sm.review,"Resources to review",plural(snapshot.resources.reduce((n,r)=>n+(r.review_signals||0),0),"review signal","review signals"),{k:"assessment",v:"review"},"Assessment: review",sm.review)
+  +kpi(sm.unknown?"unknown":"",sm.unknown,"No runtime evidence","Unknown: not zero, not healthy",{k:"assessment",v:"unknown"},"Assessment: unknown",sm.unknown)
+  +kpi(critical?"crit":"",sm.owner_reviews,"Owner checks",(critical?critical+" critical · ":"")+warning+" warning · "+info+" info",{k:"owner_check"},"With an owner check",sm.owner_reviews)
+  +kpi("",alerted,"Resources with native alerts",plural(sm.native_alerts_returned,"alert","alerts")+" returned · "+sm.native_alerts_fired+" still fired",{k:"alerts"},"With native alerts returned",alerted)
+  +(incomplete?`<button type="button" class="kpi ${errors?"crit":partials?"warn":""}" data-source-status="incomplete"><span class="v">${complete}<small>/ ${sources.length}</small></span><span class="l">Source requests complete</span><span class="s">${esc(incomplete+" not complete"+(partials?" · "+partials+" partial":"")+" · "+plural(errors,"error","errors"))}</span><span class="go">Show ${esc(plural(incomplete,"source result","source results"))} →</span></button>`:`<div class="kpi"><span class="v">${complete}<small>/ ${sources.length}</small></span><span class="l">Source requests complete</span><span class="s">0 not complete</span></div>`);
  const reasons=new Map();actions.forEach(a=>{const key=a.title;if(!reasons.has(key))reasons.set(key,{title:a.title,n:0,sev:a.severity});const r=reasons.get(key);r.n++;if(({critical:0,warning:1,info:2})[a.severity]<({critical:0,warning:1,info:2})[r.sev])r.sev=a.severity;});
  const reasonRows=[...reasons.values()].sort((a,b)=>b.n-a.n||a.title.localeCompare(b.title)),maxReason=Math.max(1,...reasonRows.map(r=>r.n));
- $("reason-bars").innerHTML=reasonRows.length?reasonRows.map(r=>{const p=armParts(r.title),label=p?"Native alert · "+p.name:r.title;return barRow(label,[[r.n,"c-"+r.sev,r.sev]],r.n,maxReason,r.title);}).join(""):'<p class="empty" style="padding:0">No owner check is flagged in this snapshot. That does not prove every service is healthy.</p>';
+ $("reason-bars").innerHTML=reasonRows.length?reasonRows.map(r=>{const p=armParts(r.title),label=p?"Native alert · "+p.name:r.title,spec={k:"reason",v:r.title};return barRow(label,[[r.n,"c-"+r.sev,r.sev,spec,"Reason: "+label]],r.n,maxReason,r.title,spec,"Reason: "+label);}).join(""):'<p class="empty" style="padding:0">No owner check is flagged in this snapshot. That does not prove every service is healthy.</p>';
  const types=new Map();snapshot.resources.forEach(r=>{if(!types.has(r.resource_type))types.set(r.resource_type,{review:0,unknown:0,observed:0});types.get(r.resource_type)[r.assessment]++;});
  const typeRows=[...types].map(([t,c])=>({t,c,n:c.review+c.unknown+c.observed})).sort((a,b)=>b.n-a.n||a.t.localeCompare(b.t)),maxType=Math.max(1,...typeRows.map(r=>r.n));
- $("type-bars").innerHTML=typeRows.map(r=>barRow(r.t.replace(/^microsoft\./,""),[[r.c.review,"c-review","review"],[r.c.unknown,"c-unknown","unknown"],[r.c.observed,"c-observed","observed"]],r.n,maxType,r.t)).join("");
+ $("type-bars").innerHTML=typeRows.map(r=>{const short=r.t.replace(/^microsoft\./,"");return barRow(short,["review","unknown","observed"].map(a=>[r.c[a],"c-"+a,a,{k:"type_assessment",v:[r.t,a]},"Type: "+short+" · "+a]),r.n,maxType,r.t,{k:"type",v:r.t},"Type: "+short);}).join("");
  $("type-key").innerHTML='<span><i class="c-review"></i>Review</span><span><i class="c-unknown"></i>Unknown</span><span><i class="c-observed"></i>Observed</span>';
  const statusOrder=["complete","partial","error","not_collected","not_supported","not_configured"],statuses=[...new Set([...statusOrder.filter(s=>count(s)),...sources.map(s=>s.status)])],maxStatus=Math.max(1,...statuses.map(count));
- $("coverage-bars").innerHTML=statuses.map(s=>barRow(cap(s.replaceAll("_"," ")),[[count(s),s==="complete"?"c-complete":s==="error"?"c-error":s==="partial"?"c-partial":"c-gap",s]],count(s),maxStatus)).join("");
+ $("coverage-bars").innerHTML=statuses.map(s=>statusRow(cap(s.replaceAll("_"," ")),s,count(s),maxStatus)).join("");
+ renderScope();
+}
+function renderScope(){
+ const sc=snapshot.scope||{},subs=sc.subscriptions||[],ws=sc.workspaces||[],b=sc.budgets||{};
+ const subItems=subs.map(s=>{const name=s.name||s.label,n=facetCount({k:"subscription",v:name});return `<li><span>${esc(name)}<span class="muted"> · ${esc(s.label)}${s.resources_found!=null?" · "+esc(s.resources_found)+" found":""}</span></span><span>${s.status==="read"?fbtn({k:"subscription",v:name},"Subscription: "+name,esc(plural(n,"resource","resources")),n):badge(s.status==="error"?"error":"not_collected",s.status==="error"?"Error":"Not read")}</span></li>`;}).join("");
+ const wsItems=ws.map(w=>`<li><span>${esc(w.label+(w.name?" · "+w.name:""))}</span><span class="muted">${w.machines!=null?esc(plural(w.selected_machines,"selected machine","selected machines"))+" of "+esc(w.machines):"configured · every selected machine"}</span></li>`).join("");
+ $("scope-card").innerHTML=`<div class="scope-grid"><div><h3>Subscriptions${sc.subscription_mode==="auto"?" (auto scope)":" (configured)"}</h3><ul class="scope-list">${subItems||'<li><span>One configured subscription</span></li>'}</ul></div><div><h3>Log Analytics workspaces${sc.workspace_mode==="auto"?" (from DCR associations)":" (configured)"}</h3><ul class="scope-list">${wsItems||'<li><span class="muted">None queried: guest telemetry is Unknown.</span></li>'}</ul><p class="secondary-text">Budgets: ${esc((b.max_resources||"?")+" resources, "+(b.scope_pages||"?")+" ARG pages and "+(b.scope_seconds||"?")+" s for the inventory, biggest subscriptions first; at most "+(b.max_workspaces||"?")+" workspaces.")} Series: ${esc(resolutionText)}.</p></div></div>`;
 }
 renderOverview();
 function status(message){$("action-status").textContent=message;}
@@ -3017,11 +3621,33 @@ function csvCell(value){let s=value===null||value===undefined?"":typeof value===
 function csv(rows,fields){return "\uFEFF"+[fields.map(csvCell).join(","),...rows.map(row=>fields.map(key=>csvCell(row[key])).join(","))].join("\r\n");}
 const filePrefix="infra-"+snapshot.collected_utc.replace(/[:-]/g,"");
 function exportRows(suffix,rows,fields){const context={provenance:snapshot.provenance,snapshot_collected_utc:snapshot.collected_utc,window_start_utc:snapshot.window.start_utc,window_end_utc:snapshot.window.end_utc,window_grain:snapshot.window.grain};download(filePrefix+"-"+suffix+".csv",csv(rows.map(row=>({...row,...context})),[...Object.keys(context),...fields]),"text/csv;charset=utf-8");}
-const resourceFields=["resource_id","name","hosting","resource_type","resource_group","location","owner","os","size","power_state","provisioning_state","arc_connection","assessment","series_count","review_signals","heartbeat","health","tags","os_type","os_sku","os_version","arc_agent_version","arc_status_changed_utc","arc_administration","arc_extensions"];
+const resourceFields=["resource_id","name","hosting","resource_type","resource_group","location","subscription","owner","os","size","power_state","provisioning_state","arc_connection","assessment","series_count","review_signals","heartbeat","health","tags","os_type","os_sku","os_version","arc_agent_version","arc_status_changed_utc","arc_administration","arc_extensions"];
 const signalFields=["signal_id","resource_id","kind","metric","severity","state","time_utc","end_utc","title","source","series_id","details","evidence"];
 const actionFields=["action_id","resource_id","resource_name","owner","severity","state","title","kinds","review","evidence_signal_ids","automatic_action"];
 const eventFields=["event_id","resource_id","kind","time_utc","severity","state","title","source","details","alert_id","current_condition","qualification"];
-const sourceFields=["source","resource_id","workspace_id","status","records","collected_utc","note","error","not_exposed","native_metrics","grain_seconds","notes","pages","subscription_rows_read","declared_subscription_rows","selected_machines","row_limit","page_limit","time_budget_seconds"];
+const sourceFields=["source","resource_id","subscription","subscription_name","workspace","status","records","collected_utc","note","error","not_exposed","native_metrics","grain_seconds","notes","notes_total","pages","batches","resources_queried","resources","subscription_rows_read","declared_subscription_rows","selected_machines","row_limit","page_limit","time_budget_seconds"];
+const XI='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const selectFilters=[["type","type-filter","Type"],["assessment","state-filter","State"],["owner","owner-filter","Owner"],["arcAdmin","arc-admin-filter","Arc administration"]];
+function activeFilters(){
+ const list=[];if(st.pred)list.push(["pred",st.pred.label]);if(st.hosting!=="all")list.push(["hosting","Hosting: "+(st.hosting==="arc"?"Arc":"Azure")]);if(st.search.trim())list.push(["search","Text: “"+st.search.trim()+"”"]);
+ selectFilters.forEach(([key,id,label])=>{if(st[key]){const s=$(id);list.push([key,label+": "+(s.options[s.selectedIndex]?.text||st[key])]);}});return list;
+}
+function chipRow(list,attr){return "<span>Active filter:</span>"+list.map(([k,l])=>`<span class="fchip"><span>${esc(l)}</span><button type="button" ${attr}="${esc(k)}" aria-label="Remove filter: ${esc(l)}" title="Remove this filter">${XI}</button></span>`).join("")+(list.length>1?`<button type="button" class="clear-all" ${attr}="*">Clear all</button>`:"");}
+function renderActive(){const list=activeFilters(),row=$("active-row");row.hidden=!list.length;row.innerHTML=list.length?chipRow(list,"data-unfilter"):"";}
+function syncHosting(){document.querySelectorAll("[data-hosting]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.hosting===st.hosting)));}
+function clearRegister(){st.pred=null;st.hosting="all";st.search="";$("search").value="";selectFilters.forEach(([key,id])=>{st[key]="";$(id).value="";});syncHosting();}
+function unfilter(key){
+ if(key==="*")clearRegister();else if(key==="pred")st.pred=null;else if(key==="hosting"){st.hosting="all";syncHosting();}else if(key==="search"){st.search="";$("search").value="";}
+ else{const found=selectFilters.find(([k])=>k===key);if(found){st[key]="";$(found[1]).value="";}}
+ resetPages();renderFleet();status(key==="*"?"All filters removed; "+plural(shownResources().length,"resource is","resources are")+" in view.":"Filter removed; "+plural(shownResources().length,"resource is","resources are")+" in view.");
+}
+function applyFilter(spec,label,from){
+ clearRegister();st.pred=spec.k==="all"?null:{spec,label,test:facet(spec)};st.focus=null;resetPages();renderFleet();
+ if(!from||!$("fleet").contains(from))$("fleet").scrollIntoView({block:"start",behavior:"auto"});
+ status(plural(shownResources().length,"resource","resources")+" · "+label+". Export CSV writes exactly these rows.");
+}
+function applySourceStatus(value,from){clearRegister();st.sourceStatus=value;resetPages();renderFleet();if(!from||!$("sources").contains(from))$("sources").scrollIntoView({block:"start",behavior:"auto"});status(plural(matchingSources().length,"source result","source results")+" · "+sourceStatusLabel()+". Register filters were cleared so the count matches.");}
+const sourceStatusLabel=()=>st.sourceStatus==="incomplete"?"Not complete":"Status: "+cap(st.sourceStatus.replaceAll("_"," "));
 function renderFleet(){
  const active=document.activeElement,restore=active?.dataset?.compare?{compare:active.dataset.compare}:active?.hasAttribute?.("data-pin-focus")?{pin:true}:null;
  const rows=shownResources(),visible=rows.slice(0,st.fleetLimit),ids=new Set(rows.map(r=>r.resource_id));
@@ -3032,8 +3658,9 @@ function renderFleet(){
  if(st.focus&&previousFocus!==st.focus){const r=resources.get(st.focus),current=preferred(r,st.metric);if(!current?.summary.observed_bins){const candidate=(seriesByResource.get(st.focus)||[]).find(s=>s.summary.observed_bins);if(candidate){st.metric=candidate.metric;$("metric-select").value=st.metric;}}}
  if(!st.compare.size&&st.focus)st.compare.add(st.focus);
  const counts={review:0,unknown:0,observed:0};rows.forEach(r=>counts[r.assessment]++);
- $("summary-line").innerHTML=`<span><b>${rows.length}</b> in this view</span><span>${badge("review","Review")}<b>${counts.review}</b></span><span>${badge("unknown","Unknown")}<b>${counts.unknown}</b></span><span>${badge("observed","Observed")}<b>${counts.observed}</b></span><span class="summary-scope">${esc(snapshot.scope.selected_resources)} collected / ${esc(snapshot.scope.inventory_resources)} inventory resources</span>`;
+ $("summary-line").innerHTML=`<span><b>${rows.length}</b> in this view</span>`+["review","unknown","observed"].map(state=>counts[state]&&st.assessment!==state?`<span><button type="button" class="countf" data-state="${state}" title="Keep only ${state} resources in this view">${badge(state,cap(state))}<b>${counts[state]}</b></button></span>`:`<span>${badge(state,cap(state))}<b>${counts[state]}</b></span>`).join("")+`<span class="summary-scope">${esc(snapshot.scope.selected_resources)} collected / ${esc(snapshot.scope.inventory_resources)} inventory resources</span>`;
  $("fleet-count").textContent=rows.length+" matched; choose a name to inspect, check a box to compare.";
+ renderActive();
  document.querySelectorAll("th[data-sort-key]").forEach(th=>{if(th.dataset.sortKey===st.sort.key)th.setAttribute("aria-sort",st.sort.dir>0?"ascending":"descending");else th.removeAttribute("aria-sort");});
  $("fleet-body").innerHTML=visible.map(r=>{
   const cpu=representative(r,cpuKeys);
@@ -3096,22 +3723,29 @@ function renderBin(){
 function renderReviews(){
  const rows=matchingActions(),visible=rows.slice(0,st.reviewLimit);$("review-list").innerHTML=visible.length?visible.map(a=>`<li><div class="review-row"><div>${titleHtml(a.title)}</div>${badge(a.severity)}</div><div class="review-meta"><button type="button" class="resource-name minor-action" data-focus="${esc(a.resource_id)}">${esc(a.resource_name)}</button><span>Owner: ${esc(a.owner||"Unassigned")}</span></div>${a.review.map(x=>"<p>"+esc(x)+"</p>").join("")}<span class="secondary-text">${plural(a.evidence_signal_ids.length,"evidence signal","evidence signals")} · no automatic action</span></li>`).join(""):'<li class="empty"><strong>No owner review is flagged in this view.</strong>That does not prove all services are healthy. Inspect sources and coverage.</li>';
  $("review-count").textContent="Displayed "+visible.length+" / "+rows.length+" matched.";$("review-more").hidden=visible.length>=rows.length;$("nav-reviews").textContent=rows.length;
+ const all=snapshot.actions||[];$("review-chips").innerHTML=all.length?["critical","warning","info"].map(sev=>{const n=all.filter(a=>a.severity===sev).length,label=cap(sev)+" · "+n;return n?`<button type="button" class="stamp ${sev}" data-filter="${specAttr({k:"check_severity",v:sev})}" data-label="${esc("Owner check: "+sev)}" title="Show the ${esc(plural(n,"resource","resources"))} with a ${sev} owner check">${esc(label)}</button>`:`<span class="stamp ${sev} zero">${esc(label)}</span>`;}).join(""):'<span class="secondary-text">No owner check in this snapshot.</span>';
 }
 function renderEvents(){
  const rows=matchingEvents(),visible=rows.slice(0,st.eventLimit);$("event-list").innerHTML=visible.length?visible.map(e=>`<li><time datetime="${esc(e.time_utc)}">${esc(utc(e.time_utc))}</time>${armParts(e.title)?titleHtml(e.title,true):`<strong>${esc(e.title)}</strong>`}<span class="event-source">${esc(resources.get(e.resource_id)?.name||e.resource_id)} · ${esc(e.source)} · ${esc(e.kind)}</span><p>${esc(e.details||e.qualification||"Native source observation.")}</p><span class="pills">${badge(e.state)} ${badge(e.severity)}</span>${e.current_condition?"<p>Current native condition: "+esc(e.current_condition)+"</p>":""}</li>`).join(""):'<li class="empty"><strong>No '+(st.eventMode==="native"?"native events":"local observations")+' returned for this view.</strong>This is not proof of no incidents. Alerts lookback is approximately 30 days and may not cover the full calendar month.</li>';
- $("event-count").textContent="Displayed "+visible.length+" / "+rows.length+" matched; newest first.";$("event-more").hidden=visible.length>=rows.length;$("nav-events").textContent=snapshot.events.filter(e=>shownIds().has(e.resource_id)).length;
+ $("event-count").textContent="Displayed "+visible.length+" / "+rows.length+" matched; newest first.";$("event-more").hidden=visible.length>=rows.length;const ids=shownIds();$("nav-events").textContent=snapshot.events.filter(e=>ids.has(e.resource_id)).length;
 }
 function renderSources(){
- const all=matchingSources(),rows=st.printing?all.filter(s=>s.status!=="complete"):all,visible=rows.slice(0,st.sourceLimit);$("source-body").innerHTML=visible.map(s=>`<tr><td><span class="source-name">${esc(s.source)}</span><span class="secondary-text">${esc(s.resource_id?resources.get(s.resource_id)?.name||s.resource_id:s.workspace_id?"Allowed workspace "+s.workspace_id:"Collection scope")}</span></td><td>${badge(s.status)}</td><td class="num">${numeric(s.records,0)}</td><td class="source-description">${esc(s.note)}${s.error?'<span class="source-error">'+esc(s.error.code+(s.error.http_status?" / HTTP "+s.error.http_status:"")+": "+s.error.message)+'</span>':""}${s.source==="arc_extensions"?'<p>Accepted pages: '+esc(s.pages)+'; subscription rows read: '+esc(s.subscription_rows_read)+' / declared '+esc(s.declared_subscription_rows??"Unknown")+'. Matched extension rows: '+esc(s.records)+'. These are not VM counts or an approved-fleet denominator.</p>':""}${s.not_exposed?.length?'<details><summary>'+s.not_exposed.length+' metrics not exposed / not requested at a safe grain</summary>'+s.not_exposed.map(x=>"<p>"+esc(x.native_metric+": "+x.reason)+"</p>").join("")+"</details>":""}${s.requested_history_partly_outside_retention?"<p><strong>The requested calendar window extends beyond native alert lookback.</strong></p>":""}</td></tr>`).join("");
+ const all=matchingSources(),rows=st.printing?all.filter(s=>s.status!=="complete"):all,visible=rows.slice(0,st.sourceLimit);$("source-body").innerHTML=visible.map(s=>`<tr><td><span class="source-name">${esc(s.source)}</span><span class="secondary-text">${esc(s.resource_id?resources.get(s.resource_id)?.name||s.resource_id:s.workspace?"Workspace "+s.workspace:s.subscription?"Subscription "+(s.subscription_name||s.subscription):s.resources?plural(s.resources,"resource","resources"):"Collection scope")}</span></td><td>${badge(s.status)}</td><td class="num">${numeric(s.records,0)}</td><td class="source-description">${esc(s.note)}${s.error?'<span class="source-error">'+esc(s.error.code+(s.error.http_status?" / HTTP "+s.error.http_status:"")+": "+s.error.message)+'</span>':""}${s.source==="arc_extensions"?'<p>Accepted pages: '+esc(s.pages)+'; subscription rows read: '+esc(s.subscription_rows_read)+' / declared '+esc(s.declared_subscription_rows??"Unknown")+'. Matched extension rows: '+esc(s.records)+'. These are not VM counts or an approved-fleet denominator.</p>':""}${s.not_exposed?.length?'<details><summary>'+s.not_exposed.length+' metrics not exposed / not requested at a safe grain</summary>'+s.not_exposed.map(x=>"<p>"+esc(x.native_metric+": "+x.reason)+"</p>").join("")+"</details>":""}${s.requested_history_partly_outside_retention?"<p><strong>The requested calendar window extends beyond native alert lookback.</strong></p>":""}</td></tr>`).join("");
  $("source-count").textContent=st.printing?"Printed: the "+rows.length+" of "+all.length+" applicable source results that are not complete. Every result, including complete requests, is in the CSV and complete JSON exports.":"Displayed "+visible.length+" / "+rows.length+" applicable source results; global source context is retained.";$("source-more").hidden=visible.length>=rows.length;$("nav-sources").textContent=all.length;
+ const chip=$("source-active");chip.hidden=!st.sourceStatus;chip.innerHTML=st.sourceStatus?chipRow([["status",sourceStatusLabel()]],"data-source-unfilter"):"";
 }
 function resetPages(){st.fleetLimit=pageSize;st.reviewLimit=pageSize;st.eventLimit=pageSize;st.sourceLimit=30;}
 ["search","type-filter","state-filter","owner-filter","arc-admin-filter"].forEach(id=>$(id).addEventListener(id==="search"?"input":"change",()=>{st.search=$("search").value;st.type=$("type-filter").value;st.assessment=$("state-filter").value;st.owner=$("owner-filter").value;st.arcAdmin=$("arc-admin-filter").value;resetPages();renderFleet();}));
-$("reset").addEventListener("click",()=>{["search","type-filter","state-filter","owner-filter","arc-admin-filter"].forEach(id=>$(id).value="");st.hosting="all";st.search=st.type=st.assessment=st.owner=st.arcAdmin="";st.focus=null;st.compare.clear();document.querySelectorAll("[data-hosting]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.hosting==="all")));resetPages();renderFleet();status("Filters reset. The underlying recorded data did not change.");});
+$("reset").addEventListener("click",()=>{clearRegister();st.sourceStatus="";st.focus=null;st.compare.clear();resetPages();renderFleet();status("Filters reset. The underlying recorded data did not change.");});
 document.addEventListener("click",event=>{
  const b=event.target.closest("button");if(!b)return;
+ if(b.dataset.filter){applyFilter(JSON.parse(b.dataset.filter),b.dataset.label||"Filter",b);return;}
+ if(b.dataset.unfilter){unfilter(b.dataset.unfilter);return;}
+ if(b.dataset.sourceStatus){applySourceStatus(b.dataset.sourceStatus,b);return;}
+ if(b.dataset.sourceUnfilter){st.sourceStatus="";st.sourceLimit=30;renderSources();status("Source filter removed.");return;}
+ if(b.dataset.state){st.assessment=b.dataset.state;$("state-filter").value=b.dataset.state;resetPages();renderFleet();status(plural(shownResources().length,"resource","resources")+" in view.");return;}
  if(b.dataset.sort){const key=b.dataset.sort;st.sort=st.sort.key===key?{key,dir:-st.sort.dir}:{key,dir:key==="cpu"||key==="memory"?-1:1};resetPages();renderFleet();status("Sorted by "+b.textContent.toLowerCase()+", "+(st.sort.dir>0?"ascending":"descending")+". Missing measurements stay last.");}
- if(b.dataset.hosting){st.hosting=b.dataset.hosting;document.querySelectorAll("[data-hosting]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));resetPages();renderFleet();}
+ if(b.dataset.hosting){st.hosting=b.dataset.hosting;syncHosting();resetPages();renderFleet();}
  if(b.dataset.focus){st.focus=b.dataset.focus;renderFleet();$("selected-resource-title")?.focus({preventScroll:true});if(window.innerWidth<=1180)$("inspector").scrollIntoView({block:"start",behavior:"auto"});status("Inspecting "+resources.get(st.focus)?.name+". Resource sources and owner evidence are shown.");}
  if(b.hasAttribute("data-pin-focus")&&st.focus){if(st.compare.has(st.focus)){if(st.compare.size>1)st.compare.delete(st.focus);}else if(st.compare.size<3)st.compare.add(st.focus);else status("Three resources are already pinned. Uncheck one before adding another.");renderFleet();}
  if(b.hasAttribute("data-export-resource")&&st.focus){const r=resources.get(st.focus);download(filePrefix+"-resource.json",JSON.stringify({schema_version:snapshot.schema_version,provenance:snapshot.provenance,collected_utc:snapshot.collected_utc,window:snapshot.window,resource:r,extensions:extensionsByResource.get(r.resource_id)||[],arc_baselines:snapshot.arc_baselines||[],series:seriesByResource.get(r.resource_id)||[],signals:snapshot.signals.filter(x=>x.resource_id===r.resource_id),events:snapshot.events.filter(x=>x.resource_id===r.resource_id),actions:snapshot.actions.filter(x=>x.resource_id===r.resource_id),sources:snapshot.sources.filter(x=>!x.resource_id||x.resource_id===r.resource_id)},null,2),"application/json");}
@@ -3135,7 +3769,7 @@ navLinks.forEach(a=>a.addEventListener("click",()=>markNav(a)));
 let spyQueued=false;function spy(){spyQueued=false;let best=-Infinity,tied=[];navTargets.forEach((target,i)=>{const top=target?target.getBoundingClientRect().top:Infinity;if(top>innerHeight*0.3)return;if(top>best+1){best=top;tied=[navLinks[i]];}else if(top>=best-1)tied.push(navLinks[i]);});const now=navLinks.find(a=>a.hasAttribute("aria-current"));markNav(tied.includes(now)?now:tied[0]||null);}
 addEventListener("scroll",()=>{if(!spyQueued){spyQueued=true;requestAnimationFrame(spy);}},{passive:true});spy();
 let resizeTimer;window.addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(renderChart,150);});
-renderFleet();window.infraReport={snapshot,getFilteredResources:shownResources,getFilteredSignals:matchingSignals,getPinnedSeries:()=>st.traces.filter(t=>t.s).map(t=>t.s),getState:()=>({hosting:st.hosting,metric:st.metric,focus:st.focus,compare:[...st.compare]})};
+renderFleet();window.infraReport={snapshot,getFilteredResources:shownResources,getFilteredSignals:matchingSignals,getFilteredSources:matchingSources,getActiveFilters:()=>activeFilters().map(([,label])=>label),applyFilter:(spec,label)=>applyFilter(spec,label||"Filter"),clearFilters:()=>unfilter("*"),getPinnedSeries:()=>st.traces.filter(t=>t.s).map(t=>t.s),getState:()=>({hosting:st.hosting,metric:st.metric,focus:st.focus,compare:[...st.compare]})};
 })();
 </script>
 </body>
@@ -3194,6 +3828,110 @@ def _sharing_fields(root, paths):
     return result
 
 
+def _significant(value):
+    return value if value is None or isinstance(value, bool) or not isinstance(value, float) or value == 0 else float(f"{value:.4g}")
+
+
+def _compact_points(item):
+    """Every bin of the series grid (missing bins stay null), its recorded value and the source maximum, 4 significant digits."""
+    primary = {"Total": "total", "Count": "count", "Maximum": "maximum", "Minimum": "minimum"}.get(item.get("primary_aggregation"), "mean")
+    seconds = item["grain_seconds"]
+    start, end = _time(item["window"]["start_utc"], "artifact_encoding"), _time(item["window"]["end_utc"], "artifact_encoding")
+    phase = item.get("bin_phase_seconds") or 0
+    first = int((start.timestamp() - phase) // seconds) * seconds + phase
+    observed = {int(_time(point["time_utc"], "artifact_encoding").timestamp()): point for point in item["points"]}
+    points, instant = [], first
+    while instant < end.timestamp():
+        point = observed.get(instant, {})
+        compact = {"time_utc": _iso(datetime.fromtimestamp(instant, UTC)), primary: _significant(point.get(primary))}
+        if primary != "maximum":
+            compact["maximum"] = _significant(point.get("maximum"))
+        compact["edge_bin"] = instant < start.timestamp() or instant + seconds > end.timestamp()
+        points.append(compact)
+        instant += seconds
+    return points
+
+
+def _series_profile(snapshot, level, keep=None):
+    """A copy for the artifacts when the complete snapshot would exceed the plain sharing limit. Summaries, signals,
+    resources and sources are untouched; only per-bin trace detail is reduced, and the report says so."""
+    series = []
+    for item in snapshot["series"]:
+        if level == "summaries" or level == "capped" and item["series_id"] not in keep:
+            points = []
+        else:
+            points = _compact_points(item)
+        series.append(dict(item, points=points))
+    with_points = sum(bool(item["points"]) for item in series)
+    notes = {
+        "compact": "Traces keep every bin of their grid with the recorded value and the source maximum at four significant digits; "
+                   "per-bin minimum, totals, counts and sample timestamps are summarized per series.",
+        "capped": "Compact traces are embedded for " + str(with_points) + " of " + str(len(series)) + " series (resources to review first, "
+                  "then CPU and memory, then highest maxima); every series keeps its summary statistics.",
+        "summaries": "No per-bin traces are embedded; every series keeps its summary statistics.",
+    }
+    return dict(snapshot, series=series, artifact_profile={
+        "series_points": level, "series_with_points": with_points, "series_total": len(series),
+        "limit_bytes": MAX_ARTIFACT_BYTES, "note": notes[level],
+    })
+
+
+def _artifact_documents(snapshot):
+    document = _json_document(snapshot)
+    return {
+        "report_path": _render_html(snapshot, document),
+        "resources_csv_path": _csv_document(_csv_context(snapshot, _resource_export_rows(snapshot)), CSV_CONTEXT_FIELDS + RESOURCE_CSV_FIELDS),
+        "signals_csv_path": _csv_document(_csv_context(snapshot, snapshot["signals"]), CSV_CONTEXT_FIELDS + SIGNAL_CSV_FIELDS),
+        "snapshot_path": document,
+    }
+
+
+def _oversized(documents):
+    return [key for key, text in documents.items()
+            if len(text.encode("utf-8-sig" if key.endswith("csv_path") else "utf-8")) > MAX_ARTIFACT_BYTES]
+
+
+def _fit_artifacts(snapshot):
+    """Complete snapshot first. Only when it would exceed the limit: compact traces, then traces for the series that
+    matter most, then summaries only. CSV files do not carry traces, so an oversized CSV still fails before writing."""
+    points = sum(len(item["points"]) for item in snapshot["series"])
+    documents = _artifact_documents(snapshot if points <= FULL_POINT_LIMIT else _series_profile(snapshot, "summaries"))
+    over = _oversized(documents)
+    if any(key.endswith("csv_path") for key in over):
+        return snapshot, documents, over
+    if points <= FULL_POINT_LIMIT and not over:
+        return snapshot, documents, over
+    current = _series_profile(snapshot, "compact")
+    documents = _artifact_documents(current)
+    over = _oversized(documents)
+    if not over:
+        return current, documents, over
+    base = _series_profile(snapshot, "summaries")
+    base_documents = _artifact_documents(base)
+    if _oversized(base_documents):
+        return base, base_documents, _oversized(base_documents)
+    headroom = MAX_ARTIFACT_BYTES - max(len(text.encode("utf-8")) for key, text in base_documents.items() if not key.endswith("csv_path"))
+    rank = {"review": 0, "unknown": 1, "observed": 2}
+    assessments = {row["resource_id"]: row["assessment"] for row in snapshot["resources"]}
+    metric_rank = {"cpu_percent": 0, "memory_available_percent": 1, "memory_used_percent": 1, "disk_free_percent": 2}
+    ordered = sorted(snapshot["series"], key=lambda item: (
+        rank.get(assessments.get(item["resource_id"]), 3), metric_rank.get(item["metric"], 3),
+        -(item["summary"]["maximum_observation"] or 0), item["series_id"]))
+    costs = [len(json.dumps(_compact_points(item), separators=(",", ":"))) // 2 + 40 for item in ordered]
+    for share in (1.6, 1.2, 0.9, 0.6, 0.3):
+        keep, used = set(), 0
+        for item, cost in zip(ordered, costs):
+            if used + cost > headroom * share:
+                break
+            keep.add(item["series_id"])
+            used += cost
+        current = _series_profile(snapshot, "capped", keep)
+        documents = _artifact_documents(current)
+        if not _oversized(documents):
+            return current, documents, []
+    return base, base_documents, []
+
+
 def _write_report(snapshot):
     root, directory = _artifact_directory()
     prefix = "infra-" + snapshot["collected_utc"].replace(":", "").replace("-", "") + "-" + uuid4().hex[:8]
@@ -3203,24 +3941,15 @@ def _write_report(snapshot):
         "signals_csv_path": directory / (prefix + "-signals.csv"),
         "snapshot_path": directory / (prefix + "-snapshot.json"),
     }
-    document = _json_document(snapshot)
-    documents = {
-        "report_path": _render_html(snapshot, document),
-        "resources_csv_path": _csv_document(_csv_context(snapshot, _resource_export_rows(snapshot)), CSV_CONTEXT_FIELDS + RESOURCE_CSV_FIELDS),
-        "signals_csv_path": _csv_document(_csv_context(snapshot, snapshot["signals"]), CSV_CONTEXT_FIELDS + (
-            "signal_id", "resource_id", "kind", "metric", "severity", "state", "time_utc",
-            "end_utc", "title", "source", "series_id", "details", "evidence",
-        )),
-        "snapshot_path": document,
-    }
-    for key, text in documents.items():
-        encoding = "utf-8-sig" if key.endswith("csv_path") else "utf-8"
-        if len(text.encode(encoding)) > MAX_ARTIFACT_BYTES:
-            raise EvidenceError("artifact_size_exceeded", "Complete evidence exceeds a 4800000-byte plain artifact sharing limit. Select a narrower scope/window or advertised coarser grain; no data was truncated or files created.", "artifact_storage")
+    snapshot, documents, over = _fit_artifacts(snapshot)
+    if over:
+        raise EvidenceError("artifact_size_exceeded", "Complete evidence exceeds a 4800000-byte plain artifact sharing limit. Select a narrower scope/window or advertised coarser grain; no data was truncated or files created.", "artifact_storage")
     response = _envelope(snapshot)
     response.update({key: str(path) for key, path in paths.items()})
     response.update(_sharing_fields(root, paths))
     response["artifact_status"] = "written"
+    if snapshot.get("artifact_profile"):
+        response["artifact_profile"] = {key: snapshot["artifact_profile"][key] for key in ("series_points", "series_with_points", "series_total")}
     response.update(top_review_resources=[], actions_total=len(snapshot["actions"]), actions_returned=0,
                     actions_has_more=bool(snapshot["actions"]))
     for action in snapshot["actions"][:3]:
@@ -3281,7 +4010,7 @@ def main(operation: str = "report", view: str = "summary", hosting: str = "all",
             _company_logo_markup()
         config = _config()
         if params["resource_id"]:
-            _resource_id(params["resource_id"], config["subscription_id"], "parameters")
+            _resource_id(params["resource_id"], config.get("subscription_ids"), "parameters")
         snapshot = _collect_live(config, params, reference)
         return _write_report(snapshot) if operation == "report" else _query(snapshot, params)
     except EvidenceError as exc:

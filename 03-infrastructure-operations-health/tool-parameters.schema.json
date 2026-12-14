@@ -18,11 +18,11 @@
     },
     "resource_name": {
       "type": "string", "maxLength": 160, "default": "",
-      "description": "Case-insensitive resource-name substring matched against fixed-scope inventory."
+      "description": "Case-insensitive resource-name substring matched against the inventory in scope."
     },
     "resource_id": {
       "type": "string", "maxLength": 2048, "default": "",
-      "description": "Exact local ARM ID match within the configured subscription; never a request URL."
+      "description": "Exact local ARM ID match within a subscription in scope; never a request URL."
     },
     "resource_type": {
       "type": "string", "maxLength": 180, "default": "",

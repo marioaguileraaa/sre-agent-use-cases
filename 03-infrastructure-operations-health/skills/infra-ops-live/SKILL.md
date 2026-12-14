@@ -2,8 +2,11 @@
 
 ## Purpose and mandatory tool
 
-Use only `infrastructure-operations-report`. Observe the one configured
-Enabled subscription and explicitly allowed Log Analytics workspaces. Report
+Use only `infrastructure-operations-report`. Observe the Enabled
+subscriptions and Log Analytics workspaces it reads: auto-discovered from what
+its identity can read (subscriptions with supported resources; workspaces from
+the machines' data collection rules, at most 10), or a configured list. Name
+subscriptions by the display names in coverage, never by GUID. Report
 real infrastructure evidence across Arc machines, Azure VM/VMSS, AKS, Container
 Apps, App Service apps/plans, Key Vault, Storage, ACR and supported databases.
 No customer PDF, fixture, simulation, arbitrary URL/KQL/path, credential or
@@ -54,10 +57,16 @@ outside the scheduled run.
 summary.arc counts Arc resources, including connected Kubernetes clusters; never call it a machine/server count unless an actual typed count is returned. Extension rows inflate neither resource nor machine counts.
 
 HTML is an interactive, offline **dated snapshot**, not live polling. All
-normalized evidence remains in the JSON; lossless codec 2.0 covers nested record
-tables, shared strings, exact UTC progressions and typed numeric columns. The
-HTML and Python decoder also accept legacy codec 1.0. No truncation, ZIP/storage workaround or hidden
-data substitution is allowed. Plain artifacts must fit 4,800,000 bytes.
+normalized evidence remains in the JSON; lossless codec 3.0 covers nested record
+tables, a front-coded shared string dictionary, exact UTC progressions and typed
+numeric columns. The HTML and Python decoder also accept codecs 1.0 and 2.0.
+Plain artifacts must fit 4,800,000 bytes: when the complete snapshot does not,
+only per-bin trace detail is reduced (compact traces, then traces for the series
+that matter most, then summaries only) and the report and `artifact_profile`
+say so; resources, signals, owner checks, summaries and source errors are kept.
+No other truncation, ZIP/storage workaround or hidden data substitution is
+allowed. Every count in the HTML filters the fleet register, and Export CSV
+writes exactly the filtered rows.
 Do not "fix" a failed both-hosting monthly run by splitting reports or dropping
 either hosting type. Report the failure and rerun the complete requested scope
 after a validated fix; a narrower report is a separate explicit request.
@@ -134,7 +143,8 @@ cursor. Full raw-normalized series belong in the report, not an LLM data dump.
    sustained pressure. Median/MAD flags use at least 12 prior observed bins
    within 48 intervals, six scaled MADs and a 20-percentage-point floor. They
    are not Azure's native anomaly engine or proof of cause.
-10. Capacity candidates require >=72 bins, >=90% bin coverage, CPU mean <10%
+10. Capacity candidates require >=72 bins (with wider adaptive bins, the same
+    observed time), >=90% bin coverage, CPU mean <10%
     and source maximum <25%, memory available mean >50% and minimum >30%.
     Owner review must check schedules, peaks and resilience. No automatic resize,
     savings amount, quota, forecast or financial ROI is inferred.
@@ -176,13 +186,15 @@ cursor. Full raw-normalized series belong in the report, not an LLM data dump.
     owner review without a baseline. A required publisher/type **not observed**
     in a complete visible inventory still needs visibility/owner confirmation;
     partial/denied or unidentifiable metadata cannot prove absence.
-18. Arc extension reads are bounded by 5,000 subscription rows, 10 pages and a
+18. Arc extension reads are bounded by 20,000 rows, 20 pages and a
     90-second cooperative read deadline, with at most three attempts/page.
     Later failure/capping retains earlier accepted complete pages with a partial
     receipt. Do not call it healthy/complete or use a small query page as a scale
-    fix. The unchanged inventory gate counts all 15 supported types before local
-    filters and rejects more than 500; more than 800 Arc servers in one fixed
-    subscription has no parameter-only solution.
+    fix. The inventory budget counts all 15 supported types before local filters:
+    2,500 resources, 200 pages and 240 seconds across the subscriptions, biggest
+    first; a subscription that does not fit is listed as not read and the
+    report is partial. State the bin width (adaptive for large fleets) and any
+    compact or capped trace profile the report discloses.
 
 A requested CPU/physical-memory window with fewer than 80% observed bins is
 an explicit coverage review, not a health percentage. Check lifecycle/cadence/
@@ -192,7 +204,7 @@ does not invent gaps for other metrics it intentionally did not collect.
 ## Incident response
 
 When a real matched incident invokes this subagent, validate its target against
-the fixed subscription inventory. Query that exact resource and a short window.
+the inventory in scope. Query that exact resource and a short window.
 Explain native alert severity/condition separately from local flags, measurement
 semantics, missing data, observed timeline and uncertainty. Produce concrete
 owner checks without claiming root cause, recovery or mitigation you cannot
