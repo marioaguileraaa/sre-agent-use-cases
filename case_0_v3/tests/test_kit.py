@@ -67,7 +67,8 @@ for recipe in recipes:
             print(json.dumps({k: r.get(k) for k in ("errors", "stage", "self_test", "lint", "verification")}, indent=1, default=str)[:3000])
         for w in r.get("warnings", []):
             if "never fired" in w:
-                print("   WARN", w)
+                failures += 1
+                print("   FAIL", w)
 # get: every part fits and pages reassemble the full content
 name = recipes[1]["spec"]["name"]
 for part in kit.GET_PARTS:
@@ -173,10 +174,20 @@ design_spec.update(name="design-check", language="es", brand={"name": "Contoso S
 res = kit.main("scaffold", json.dumps(design_spec))
 html_files = sorted((work / "run-design-check").glob("selftest-*.html"))
 page = html_files[-1].read_text(encoding="utf-8") if html_files else ""
+payload = json.loads(page.split("<script type='application/json' id='rd'>", 1)[1].split("</script>", 1)[0]) if "id='rd'" in page else {}
+items = [it for ds in payload.get("ds", []) for it in ds["items"]]
 checks = {"status READY": res.get("status") == "READY", "font embedded": "@font-face{font-family:'Nunito Sans'" in page,
           "brand colours": "--hero-stripe:#ffd100" in page and "#0b4272" in page, "charts rendered": "Secrets by days to expiry" in page and "\u2264 30" in page,
-          "csp": "Content-Security-Policy" in page, "interactive register": "class='card dt" in page and "data-sev='critical'" in page,
-          "spanish ui": "Hallazgos por regla" in page, "labels": ">Days left<" in page, "design summary": res.get("design", {}).get("font") == "nunito"}
+          "csp without network": "default-src 'none'" in page and "connect-src" not in page and "https://" not in page.split("<script type='application/json'")[0].split("</style>")[1].replace("https://portal.azure.com", ""),
+          "sidebar index with counts": "class='idx'" in page and "href='#register'" in page and "class=n>" in page,
+          "every KPI count is a register filter": page.count("data-kpi=") == len(payload.get("kpis", [])) > 0 and all("kp" in it for it in items),
+          "where to start with View N buttons": "id='start'" in page and "data-rule=" in page and "Ver " in page,
+          "register by item with inspector": "class='rt'" in page and "id='insp'" in page and any(it["w"] == 0 for it in items) and all("x" in it and "r" in it for it in items),
+          "no review section without an owner or group column": "id='review'" not in page, "changes as an event log": "class='ev'" in page,
+          "receipts and unknown is not zero": "class='receipts'" in page and "nunca cuentan como cero" in page,
+          "how it's calculated closed": "<details class='how'>" in page and "Cómo se calcula" in page,
+          "spanish ui": "Por dónde empezar" in page and "Instantánea fechada" in page, "labels": "Days left" in json.dumps(payload, ensure_ascii=False),
+          "design summary": res.get("design", {}).get("font") == "nunito"}
 for label, cond in checks.items():
     failures += not cond
     print(f"{'PASS' if cond else 'FAIL'} design {label}")
@@ -214,6 +225,125 @@ checks = {"register shows ARM item as name + group + portal link": "rg-web" in c
 for label, cond in checks.items():
     failures += not cond
     print(f"{'PASS' if cond else 'FAIL'} {label}")
+# ---------- one-command deployment (IaC) of a generated use case: the case folder the shared engine shared/iac expects
+import csv
+import re
+import zipfile
+
+iac_dir = work / "sre-usecase-builder" / "design-check"
+case_json = json.loads((iac_dir / "iac" / "case.json").read_text(encoding="utf-8"))
+tool_code = (iac_dir / "run-design-check.py").read_text(encoding="utf-8")
+with zipfile.ZipFile(iac_dir / "design-check-case.zip") as zf:
+    zipped = set(zf.namelist())
+need = {"design-check/" + p for p in ("iac/case.json", "iac/deploy.ps1", "iac/tool-parameters.schema.json", "skills/design-check/SKILL.md",
+                                      "subagent-instructions.txt", "run-design-check.py", "README.md", "design-check-BUILDER-BLOCKS.md")}
+signature = re.search(r"(?ms)^def main\((.*?)\)\s*(?:->\s*[^:\r\n]+)?:", tool_code)
+deploy = (iac_dir / "iac" / "deploy.ps1").read_text(encoding="utf-8")
+checks = {"zip has the case folder": need <= zipped,
+          "case.json names, roles and Graph permission": case_json["tools"][0]["name"] == "run-design-check" and len(case_json["tools"][0]["name"]) <= 36
+          and case_json["graphAppRoles"] == ["Application.Read.All"] and case_json["roles"] == [] and case_json["tasks"][0]["cronExpression"] == "0 7 * * 1"
+          and case_json["agents"][0]["skills"] == ["design-check"] and case_json["skills"][0]["file"] == "skills/design-check/SKILL.md",
+          "IDENTITY_CLIENT_ID assigned once, as the engine's constants need": len(re.findall(r'(?m)^[ \t]*IDENTITY_CLIENT_ID[ \t]*=[ \t]*""', tool_code)) == 1,
+          "main() parameters readable by the engine": bool(signature) and [m.group(1) for m in re.finditer(r"(\w+)\s*:\s*\w+", signature.group(1))] == ["mode", "publish", "lookback_days"],
+          "deploy.ps1 finds the engine and passes -WhatIf and -ExistingAgentId": "shared/iac/SreAgentCase.psm1" in deploy and "[switch] $WhatIf" in deploy
+          and "[string] $ExistingAgentId" in deploy and "Invoke-SreCaseDeployment" in deploy,
+          "SETUP and answer give the one-command deployment": "./iac/deploy.ps1 -Location" in (iac_dir / "design-check-SETUP.md").read_text(encoding="utf-8")
+          and "deploy.ps1" in kit._answer_md(json.loads((iac_dir / "design-check-scaffold.json").read_text(encoding="utf-8")))}
+access_spec = {"name": "access-check", "sources": [
+    {"id": "la", "type": "log_analytics", "workspace_id": "00000000-0000-0000-0000-000000000001", "query": "Heartbeat | take 1"},
+    {"id": "files", "type": "blob_file", "account": "stopsfiles", "container": "registers", "pattern": "*.csv"},
+    {"id": "cost", "type": "cost_management", "scope": "/subscriptions/00000000-0000-0000-0000-000000000002"}],
+    "rules": [{"id": "r", "dataset": "la", "when": {"field": "Computer", "op": "not_empty"}}], "keys": {"la": ["Computer"], "files": ["Name"], "cost": ["ResourceGroupName"]}}
+cfg, meta, errs, _ = kit._validate(access_spec)
+roles, graph, hosts, data_plane, manual = kit._iac_access(cfg)
+case2 = kit._case_json(cfg, meta, "run-access-check.py", (roles, graph, hosts, data_plane, manual))
+checks["roles by source type, Blob data access through the case grant script"] = (roles == ["Log Analytics Reader", "Cost Management Reader"] and hosts == ["stopsfiles.blob.core.windows.net"]
+    and data_plane == [("stopsfiles", "registers", "Storage Blob Data Reader")] and case2["grantScript"]["file"] == "iac/grant-data-access.ps1"
+    and "Grant-Container 'stopsfiles' 'registers' 'Storage Blob Data Reader'" in kit._grant_ps1(meta, data_plane, manual))
+for label, cond in checks.items():
+    failures += not cond
+    print(f"{'PASS' if cond else 'FAIL'} iac {label}")
+# ---------- time series: validation, line chart with threshold and inspector, heartbeat-style strips
+series_spec = {"name": "series-check", "title": "Series check", "language": "en", "lookback_days": 7,
+               "sources": [{"id": "servers", "type": "log_analytics", "workspace_id": "00000000-0000-0000-0000-000000000001", "query": "Perf | take 1"},
+                           {"id": "cpu", "type": "log_analytics", "workspace_id": "00000000-0000-0000-0000-000000000001", "query": "Perf | take 1"},
+                           {"id": "beats", "type": "log_analytics", "workspace_id": "00000000-0000-0000-0000-000000000001", "query": "Heartbeat | take 1"}],
+               "rules": [{"id": "hot", "dataset": "servers", "severity": "high", "title": "Hot", "when": {"field": "AvgCPU", "op": "gte", "value": 85}, "message": "{Computer}"}],
+               "series": [{"title": "Average CPU", "dataset": "cpu", "time": "Hour", "value": "CPU", "by": "Computer", "bin_hours": 2, "threshold": 85, "unit": "%"},
+                          {"title": "Heartbeat by hour", "dataset": "beats", "time": "Hour", "by": "Computer", "agg": "count", "style": "strip"}],
+               "keys": {"servers": ["Computer"], "cpu": ["Computer", "Hour"], "beats": ["Computer", "Hour"]}}
+res = kit.main("scaffold", json.dumps(series_spec))
+page = sorted((work / "run-series-check").glob("selftest-*.html"))[-1].read_text(encoding="utf-8") if res.get("status") == "READY" else ""
+bad = kit.main("scaffold", json.dumps(dict(series_spec, series=[{"dataset": "cpu", "value": "CPU", "agg": "median", "style": "area", "bin_hours": 48}])))
+checks = {"line chart with threshold and interval inspector": "class='ts'" in page and "class='thr'" in page and "data-ts='0'" in page and "id='time'" in page,
+          "heartbeat strips worst first": "class='hb'" in page and "with gaps" in page,
+          "invalid series rejected with fixes": bad["status"] == "INVALID" and len([e for e in bad["errors"] if e["path"].startswith("series")]) >= 4}
+for label, cond in checks.items():
+    failures += not cond
+    print(f"{'PASS' if cond else 'FAIL'} series {label}")
+# ---------- large input: the HTML stays under 4,800,000 bytes, the register says what it embeds, the chat answer stays short
+big_spec = {"name": "big-check", "title": "Big check", "language": "en",
+            "sources": [{"id": "rows", "type": "resource_graph", "query": "resources | take 1"}],
+            "rules": [{"id": "hot", "dataset": "rows", "severity": "high", "title": "Large", "when": {"field": "SizeGB", "op": "gte", "value": 512}, "message": "{Name} {SizeGB} GB in {resourceGroup}"},
+                      {"id": "old", "dataset": "rows", "severity": "low", "title": "Old", "when": {"field": "Days", "op": "gte", "value": 30}, "message": "{Name} unattached {Days} days"}],
+            "kpis": [{"id": "n", "label": "Rows", "dataset": "rows"}, {"id": "gb", "label": "GB", "dataset": "rows", "agg": "sum", "field": "SizeGB", "good": "down"}],
+            "tables": [{"title": "Rows", "dataset": "rows", "columns": ["Name", "resourceGroup", "location", "Sku", "SizeGB", "Days", "Owner", "Notes"]}],
+            "charts": [{"title": "By group", "dataset": "rows", "by": "resourceGroup"}], "keys": {"rows": ["id"]}}
+cfg, meta, errs, _ = kit._validate(big_spec)
+big_tool = {"__name__": "big"}
+exec(compile(kit._build_code(cfg, meta, ""), "big.py", "exec"), big_tool)
+big_rows = [{"id": f"/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-{i % 40:02d}/providers/Microsoft.Compute/disks/disk-{i:05d}",
+             "Name": f"disk-{i:05d}", "resourceGroup": f"rg-{i % 40:02d}", "location": "westeurope", "Sku": "Premium_LRS", "SizeGB": (i * 37) % 2048,
+             "Days": i % 90, "Owner": f"team-{i % 25}", "Notes": "x" * 120} for i in range(50000)]
+big_tool["_synthetic"] = lambda src, now: [dict(r) for r in big_rows]
+big_tool["requests"] = None
+before = set(Path.cwd().rglob("*.html"))
+big_result = big_tool["main"](mode="self_test")
+big_html = next(p for p in set(Path.cwd().rglob("selftest-big-check-*.html")) - before)
+size = big_html.stat().st_size
+big_page = big_html.read_text(encoding="utf-8")
+written = {p.name: p.stat().st_size for p in big_html.parent.iterdir() if p.name.startswith(big_html.name.rsplit(".", 1)[0])}
+row_parts = sorted(big_html.parent.glob(big_html.name.rsplit(".", 1)[0] + "-rows*.csv"))
+rows_back = sum(sum(1 for _ in csv.reader(p.read_text(encoding="utf-8-sig").splitlines())) - 1 for p in row_parts)
+checks = {f"HTML {size:,} bytes for 50,000 rows (limit 4,800,000)": size <= 4_800_000,
+          f"every file of the run within 4,800,000 bytes (largest {max(written.values()):,})": max(written.values()) <= 4_800_000,
+          f"the data CSV is split into {len(row_parts)} parts that keep all 50,000 rows": len(row_parts) > 1 and rows_back == 50000,
+          "receipt says how many items the register embeds": "the register embeds" in big_page and "50,000" in big_page,
+          "review by owner when an owner column is filled": "Review by owner" in big_page and "data-grp='team-" in big_page,
+          f"chat answer {len(json.dumps(big_result, ensure_ascii=False))} characters (about 3,000 at most)": len(json.dumps(big_result, ensure_ascii=False)) <= 3000}
+for label, cond in checks.items():
+    failures += not cond
+    print(f"{'PASS' if cond else 'FAIL'} size {label}")
+# ---------- unknown is not zero: a failed source shows unknown KPIs and not-evaluated rules; owner detection skips yes/no flags
+two = {"name": "partial-check", "title": "Partial check", "language": "en",
+       "sources": [{"id": "vms", "type": "resource_graph", "query": "resources | take 1"}, {"id": "logs", "type": "resource_graph", "query": "resources | take 1"}],
+       "rules": [{"id": "big", "dataset": "vms", "severity": "medium", "title": "Big", "when": {"field": "Cores", "op": "gte", "value": 16}, "message": "{Name}"},
+                 {"id": "err", "dataset": "logs", "severity": "high", "title": "Errors", "when": {"field": "Errors", "op": "gt", "value": 0}, "message": "{Name}"}],
+       "kpis": [{"id": "vms", "label": "Machines", "dataset": "vms"}, {"id": "errs", "label": "Machines with errors", "dataset": "logs", "good": "down"}],
+       "keys": {"vms": ["Name"], "logs": ["Name"]}}
+cfg, meta, errs, _ = kit._validate(two)
+partial = {"__name__": "partial"}
+exec(compile(kit._build_code(cfg, meta, ""), "partial.py", "exec"), partial)
+partial["_client_id"] = lambda: "00000000-0000-0000-0000-0000000000c1"
+vm_rows = [{"Name": f"vm-{i}", "Cores": [4, 16, 32][i % 3], "MissingOwner": "yes" if i % 2 else "no", "TeamOwner": ""} for i in range(9)]
+
+
+def fake_source(src, limit, days):
+    if src["id"] == "logs":
+        raise partial["SourceError"]("FORBIDDEN", "403 on the logs source", 403)
+    return [dict(r) for r in vm_rows], {}
+
+
+partial["source_resource_graph"] = fake_source
+partial_result = partial["main"](mode="report")
+partial_page = next(Path.cwd().glob("run-partial-check/partial-check-*.html")).read_text(encoding="utf-8")
+checks = {"status PARTIAL with the failed source named": partial_result["status"] == "PARTIAL" and any(s["status"] == "FORBIDDEN" for s in partial_result["sources"]),
+          "KPI of the failed source is unknown, not 0": partial_result["kpis"][1]["value"] is None and "class='v unk'" in partial_page,
+          "rules of the failed source are not evaluated": "err: not evaluated" in partial_page,
+          "review falls back from a yes/no flag column": "id='review'" not in partial_page or "MissingOwner" not in partial_page.split("id='review'", 1)[1][:400]}
+for label, cond in checks.items():
+    failures += not cond
+    print(f"{'PASS' if cond else 'FAIL'} coverage {label}")
 # ---------- environment: principal (object) id of the agent identity with and without the oid claim
 # Since November 2026 the sandbox sidecar hands out placeholder tokens without oid; the id is looked up instead.
 import base64

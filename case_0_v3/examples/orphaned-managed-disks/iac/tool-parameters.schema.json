@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "description": "report = full branded HTML + PDF + CSV/JSON report; discover = read a few live rows per source and list columns (no report); self_test = simulated data, no Azure calls, proves the logic and HTML",
+      "enum": [
+        "report",
+        "discover",
+        "self_test"
+      ]
+    },
+    "publish": {
+      "type": "string",
+      "description": "yes = also upload the report and its snapshot to the configured SharePoint/Blob target (history for next comparison); no = thread only",
+      "enum": [
+        "no",
+        "yes"
+      ]
+    },
+    "lookback_days": {
+      "type": "integer",
+      "description": "Days of data to analyse; 0 = CONFIG default"
+    }
+  }
+}

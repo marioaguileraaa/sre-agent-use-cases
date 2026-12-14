@@ -365,16 +365,16 @@
       "compare": ["case_0_v3"]
     },
     "case_0_v3": {
-      "iac": { "what": "The agent and the use-case builder, in about 5 minutes.", "needs": "Owner on the subscription." },
+      "iac": { "what": "The agent and the use-case builder, in about 5 minutes. Each use case it builds deploys the same way.", "needs": "Owner on the subscription." },
       "family": "build",
       "name": "The use-case builder",
       "latin": "sre-usecase-builder",
       "key": "We need a report nobody has built yet",
       "symptom": "We need a monthly report that none of these use cases covers yet.",
-      "does": "Describe the idea in one sentence. The agent writes the tool, tests it against your real data and hands back everything needed to run it as a new use case: the four building blocks, the exact permissions and a setup guide.",
+      "does": "Describe the idea in one sentence. The agent writes the tool, tests it against your real data and hands back everything needed to run it as a new use case: the four building blocks, the exact permissions, a setup guide and a folder that deploys it with one command.",
       "runs": "On demand",
       "reads": "Whatever your idea needs, read-only",
-      "delivers": "A tested tool, skill, subagent and scheduled task, with a branded HTML and PDF report",
+      "delivers": "A tested tool, skill, subagent and scheduled task that deploy with one command, with a branded HTML and PDF report",
       "changes": "Nothing. The use cases it builds are read-only too",
       "image": "site/img/builder-showcase.webp",
       "thumb": "site/img/builder-thumb.webp",
@@ -388,7 +388,7 @@
         "pdf": "case_0_v3/examples/orphaned-managed-disks/selftest-report-branded.pdf",
         "thumb": "site/img/sample-report-thumb.webp",
         "title": "Open a sample report",
-        "teaser": "What the builder hands back: an interactive report with charts, filters and CSV export, in your customer's brand.",
+        "teaser": "What the builder hands back: a report to work from, where every count filters the register and each item opens what to review, in your customer's brand.",
         "note": "fictional company and data"
       },
       "tutorial": {

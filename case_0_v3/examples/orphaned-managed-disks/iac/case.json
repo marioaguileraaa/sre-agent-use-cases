@@ -1,0 +1,61 @@
+{
+  "title": "Orphaned managed disks (not attached to any VM)",
+  "resourceGroup": "rg-sre-orphaned-managed-disks",
+  "agentName": "sre-orphaned-managed-disks",
+  "extraAllowedHosts": [],
+  "roles": [
+    "Reader"
+  ],
+  "constants": [
+    {
+      "name": "IDENTITY_CLIENT_ID",
+      "value": "{identityClientId}"
+    }
+  ],
+  "tools": [
+    {
+      "name": "run-orphaned-managed-disks",
+      "file": "run-orphaned-managed-disks.py",
+      "timeoutSeconds": 300,
+      "description": "Find managed disks not attached to any VM, with size, SKU and age, so storage waste can be reviewed and cleaned up before it keeps adding cost. Reads disks (Azure Resource Graph) with the agent managed identity (read-only), evaluates 4 rules, compares with the previous run and writes a branded HTML report, its PDF and CSV + JSON to the thread.",
+      "parameters": "main",
+      "schema": "iac/tool-parameters.schema.json"
+    }
+  ],
+  "skills": [
+    {
+      "name": "orphaned-managed-disks",
+      "file": "skills/orphaned-managed-disks/SKILL.md",
+      "tools": [
+        "run-orphaned-managed-disks"
+      ]
+    }
+  ],
+  "agents": [
+    {
+      "name": "orphaned-managed-disks",
+      "instructions": {
+        "file": "subagent-instructions.txt"
+      },
+      "tools": [
+        "run-orphaned-managed-disks"
+      ],
+      "skills": [
+        "orphaned-managed-disks"
+      ],
+      "handoffDescription": "Find managed disks not attached to any VM, with size, SKU and age, so storage waste can be reviewed and cleaned up before it keeps adding cost.",
+      "allowParallelToolCalls": false
+    }
+  ],
+  "tasks": [
+    {
+      "name": "orphaned-managed-disks-weekly",
+      "agent": "orphaned-managed-disks",
+      "cronExpression": "0 7 * * 1",
+      "description": "Weekly run of Orphaned managed disks (not attached to any VM) (read-only).",
+      "prompt": "Run `run-orphaned-managed-disks` with mode=report and publish=no. Then write a short executive summary in English: verdict, key indicators with change versus the previous report, new and resolved findings, the top 5 findings and the report links. If status is FAILED or PARTIAL, start the message with 'ACTION NEEDED' and say which source failed and the fix from the skill. Do not make any change in Azure.",
+      "agentMode": "Autonomous"
+    }
+  ],
+  "firstPrompt": "give me the orphaned managed disks (not attached to any vm) report for the last 7 days"
+}

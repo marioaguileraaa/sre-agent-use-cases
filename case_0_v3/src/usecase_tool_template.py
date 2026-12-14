@@ -33,6 +33,9 @@ def main(mode: str = "report", publish: str = "no", lookback_days: int = 0) -> d
 
 CONFIG = {}  # @config
 
+# Client ID of the agent managed identity. Empty: the AZURE_CLIENT_ID of the agent sandbox. The one-command deployment
+# (iac/case.json) writes here the identity it granted the read roles to.
+IDENTITY_CLIENT_ID = ""
 TOOL_VERSION = "1.0.0"
 ARM = "https://management.azure.com"
 GRAPH = "https://graph.microsoft.com"
@@ -105,7 +108,7 @@ def _render(text, days):
 
 # ----------------------------------------------------------------------------- identity + HTTP
 def _client_id():
-    cid = CONFIG.get("identity_client_id") or os.environ.get("AZURE_CLIENT_ID", "")
+    cid = CONFIG.get("identity_client_id") or IDENTITY_CLIENT_ID or os.environ.get("AZURE_CLIENT_ID", "")
     if not cid or _is_placeholder(cid):
         raise SourceError("CONFIG_ERROR", "Set CONFIG['identity_client_id'] to the SRE Agent managed identity client ID.")
     return cid
@@ -727,38 +730,134 @@ FIELD_LABELS = {
 }
 DESIGN_TEXT = {
     "es": {"sev": {"critical": "Crítico", "high": "Alto", "medium": "Medio", "low": "Bajo", "info": "Info"},
-           "nav": ["Resumen", "Hallazgos", "Datos", "Cobertura"], "read_only": "Solo lectura", "export": "Exportar CSV",
-           "print": "Imprimir / PDF", "search": "Buscar…", "all_sev": "Todas las severidades", "all_rules": "Todas las reglas",
-           "more": "Mostrar más", "count": "{n} de {m} filas", "by_rule": "Hallazgos por regla", "by_rule_sub": "Cuántos elementos incumple cada regla.",
-           "changes_sub": "Comparación con el informe anterior guardado.", "new_items": "Nuevos hallazgos", "resolved_items": "Resueltos",
-           "data_changes": "Cambios en los datos", "key": "Elemento", "clean": "Sin hallazgos", "clean_sub": "Ninguna regla se ha cumplido en esta ejecución.",
-           "yes": "Sí", "no": "No", "empty": "(vacío)", "others": "Otros", "open": "Abrir", "portal": "Portal",
-           "items": "elementos analizados", "in_sources": "en", "sources": ("fuente", "fuentes"), "findings_word": ("hallazgo", "hallazgos"), "since": "desde el informe del",
+           "nav": {"summary": "Resumen", "start": "Por dónde empezar", "register": "Registro", "review": "Revisión", "changes": "Cambios",
+                   "sources": "Cobertura y fuentes", "how": "Cómo se calcula", "time": "En el tiempo"},
+           "index": "Índice del informe", "read_only": "Solo lectura", "ro_note": "Sin acciones de remediación: cada cambio es decisión del responsable.", "export": "Exportar CSV", "print": "Imprimir / PDF",
+           "search": "Buscar elementos…", "all_sev": "Todas las prioridades", "all_items": "Todos", "no_findings": "Sin hallazgos", "count": "{n} de {m}",
+           "more": "Mostrar {n} más", "verdict": "Veredicto", "snapshot": "Instantánea fechada", "snap_ok": "Fuentes completas · solo lectura",
+           "snap_partial": "Cobertura parcial · solo lectura", "snap_sim": "Datos simulados · solo lectura",
+           "evidence_b": "Evidencia registrada, no monitorización en directo.",
+           "evidence": "Los filtros y las exportaciones usan esta instantánea; no se actualiza sola.",
+           "kpi_hint": "Pulsa un recuento para ver esos elementos. «Desconocido» no equivale a cero.", "unknown": "desconocido",
+           "unknown_kpi": "Desconocido: la fuente no se pudo leer", "view": "Ver {n}", "view_items": "Ver {n} elementos", "kpi_prev": "antes",
+           "items": "elementos analizados", "in_sources": "en", "sources": ("fuente", "fuentes"), "findings_word": ("hallazgo", "hallazgos"),
+           "since": "desde el informe del",
            "sev_n": {"critical": ("crítico", "críticos"), "high": ("alto", "altos"), "medium": ("medio", "medios"), "low": ("bajo", "bajos"), "info": ("info", "info")},
-           "sim_banner": "Datos simulados (self_test): la red está bloqueada y las cifras no son reales.", "verdict": "Veredicto",
-           "page": "Página", "generated_by": "Informe generado por Azure SRE Agent", "pdf_note": "PDF generado a partir de este mismo informe.",
-           "detail_findings": "Detalle de hallazgos", "detail_findings_sub": "Filtra, ordena y exporta. Cada fila es un elemento que incumple una regla.",
-           "kpi_prev": "antes", "charts": "Distribución", "first_run_title": "Primera ejecución"},
+           "sim_banner": "Datos simulados (self_test): la red está bloqueada y las cifras no son reales.",
+           "start_sub": "De más a menos urgente. Las reglas ordenan el trabajo; no son un SLA.", "and_more": "y {n} más",
+           "default_action": "Revisar estos elementos con su responsable y confirmar si son esperados.",
+           "clean": "Sin hallazgos", "clean_sub": "Ninguna regla se ha cumplido en esta ejecución.",
+           "reg_n": "{n} elementos.", "reg_sub": "Pulsa una fila para abrir su ficha; los recuentos de arriba filtran esta lista.",
+           "item": "Elemento", "priority": "Prioridad", "checks": ("revisión", "revisiones"), "checks_col": "Revisiones", "filter": "Filtro",
+           "clear": "Quitar filtro", "none_match": "Ningún elemento cumple el filtro.", "what": "Qué revisar", "suggested": "Comprobación sugerida",
+           "details": "Datos", "portal": "Abrir en Azure Portal", "close": "Cerrar", "prev_item": "Anterior", "next_item": "Siguiente",
+           "item_changes": "Desde el informe anterior", "no_checks": "Ninguna regla marca este elemento.",
+           "review_owner": "Revisión por responsable", "review_by": "Revisión por {label}",
+           "review_sub": "Cada elemento cuenta una vez, por su revisión más urgente.", "review_ix": "Pulsa un recuento para ver esos elementos.",
+           "items_col": "Elementos", "mix": "Revisión más urgente", "empty": "(vacío)", "more_groups": "{n} grupos más: búscalos en el registro.",
+           "charts": "Dónde están los hallazgos", "charts_sub": "Pulsa una barra para ver esos elementos.", "others": "Otros",
+           "events_sub": "Comparado con el informe anterior guardado, del {d} UTC.", "ev_all": "Todos",
+           "ev": {"new": "Nuevo", "resolved": "Resuelto", "added": "Alta", "removed": "Baja", "changed": "Cambio"},
+           "first_run": "Primera ejecución o sin histórico: todavía no hay un informe anterior con el que comparar.",
+           "sources_sub": "Cada fuente leída para esta instantánea. Una fuente fallida es desconocida, nunca cero.", "receipts": "Recibos",
+           "rec_snapshot": "Instantánea {d} UTC · ventana de {w} días · {tool} v{v}",
+           "rec_cap": "{title}: el registro incluye {n} de {m} elementos, los más urgentes primero; el CSV {file} tiene todas las filas.",
+           "rec_csv": "{title}: {m} filas, todas en el CSV {file}.",
+           "rec_unknown": "Si una fuente falla, sus indicadores aparecen como desconocidos y sus reglas como no evaluadas; nunca cuentan como cero.",
+           "rec_not_eval": "No evaluadas (fuente no disponible): {rules}.",
+           "how_sub": "Reglas, indicadores y veredicto tal como están configurados en esta herramienta.",
+           "how_verdict": "«Acción urgente» si hay algún hallazgo crítico; «Requiere atención» con hallazgos altos o medios; si no, «Sin incidencias relevantes».",
+           "how_rules": "Reglas", "how_kpis": "Indicadores", "how_compare": "Comparación", "condition": "Condición", "calculation": "Cálculo",
+           "dataset": "Datos", "action": "Comprobación sugerida",
+           "how_compare_txt": "Los hallazgos nuevos y resueltos y las filas cambiadas se emparejan por {keys} con la instantánea anterior guardada.",
+           "how_compare_none": "No hay histórico configurado: cada ejecución es independiente.",
+           "noscript": "El registro interactivo necesita JavaScript. Los ficheros CSV tienen todas las filas.",
+           "yes": "Sí", "no": "No", "page": "Página", "generated_by": "Informe generado por Azure SRE Agent",
+           "agg": {"count": "número de filas", "distinct": "valores distintos de", "sum": "suma de", "avg": "media de", "max": "máximo de", "min": "mínimo de"},
+           "where": "donde", "lower": "mejor si baja", "higher": "mejor si sube",
+           "wp": "Guardar el informe completo", "wp_sub": "Las descargas incluyen todos los elementos de este informe, con o sin filtros; los CSV de la ejecución tienen todas las filas leídas.",
+           "wp_items": "Todos: {title} (CSV)", "wp_cov": "Cobertura (CSV)", "wp_json": "Datos del informe (JSON)",
+           "ts": "En el tiempo", "ts_sub": "Toda la ventana; los intervalos sin dato quedan abiertos, no cuentan como cero.", "ts_bin": "Intervalos de {h} h.", "ts_avg": "media", "ts_min": "mín.",
+           "ts_max": "máx.", "ts_bins": "{n} de {m} intervalos", "ts_more": "{n} más sin dibujar: cada gráfico muestra hasta {k} líneas, primero las peores.", "ts_inspect": "Inspeccionar un intervalo",
+           "ts_hours": "{n} de {m} h", "ts_full": "completos (≥ 95 %)", "ts_gaps": "con huecos", "ts_none": "sin datos",
+           "ts_strip_more": "{n} de {m} con huecos, primero los peores · verde: con dato · ámbar: sin dato",
+           "ts_no_gaps": "Ningún elemento tiene huecos en la ventana.", "ts_empty": "Sin datos en la ventana."},
     "en": {"sev": {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Info"},
-           "nav": ["Summary", "Findings", "Data", "Coverage"], "read_only": "Read-only", "export": "Export CSV",
-           "print": "Print / PDF", "search": "Search…", "all_sev": "All severities", "all_rules": "All rules",
-           "more": "Show more", "count": "{n} of {m} rows", "by_rule": "Findings by rule", "by_rule_sub": "How many items break each rule.",
-           "changes_sub": "Compared with the previous stored report.", "new_items": "New findings", "resolved_items": "Resolved",
-           "data_changes": "Data changes", "key": "Item", "clean": "No findings", "clean_sub": "No rule matched in this run.",
-           "yes": "Yes", "no": "No", "empty": "(empty)", "others": "Others", "open": "Open", "portal": "Portal",
-           "items": "items analysed", "in_sources": "in", "sources": ("source", "sources"), "findings_word": ("finding", "findings"), "since": "since the report of",
+           "nav": {"summary": "Summary", "start": "Where to start", "register": "Register", "review": "Review", "changes": "Changes",
+                   "sources": "Coverage and sources", "how": "How it's calculated", "time": "Over time"},
+           "index": "Report index", "read_only": "Read-only", "ro_note": "No remediation actions: every change is the owner's decision.", "export": "Export CSV", "print": "Print / PDF",
+           "search": "Search items…", "all_sev": "All priorities", "all_items": "All", "no_findings": "No findings", "count": "{n} of {m}",
+           "more": "Show {n} more", "verdict": "Verdict", "snapshot": "Dated snapshot", "snap_ok": "Sources complete · read-only",
+           "snap_partial": "Partial coverage · read-only", "snap_sim": "Simulated data · read-only",
+           "evidence_b": "Recorded evidence, not live monitoring.",
+           "evidence": "Filters and exports use this snapshot; it does not refresh itself.",
+           "kpi_hint": "Select a count to list those items. Unknown is not zero.", "unknown": "unknown",
+           "unknown_kpi": "Unknown: the source could not be read", "view": "View {n}", "view_items": "View {n} items", "kpi_prev": "before",
+           "items": "items analysed", "in_sources": "in", "sources": ("source", "sources"), "findings_word": ("finding", "findings"),
+           "since": "since the report of",
            "sev_n": {"critical": ("critical", "critical"), "high": ("high", "high"), "medium": ("medium", "medium"), "low": ("low", "low"), "info": ("info", "info")},
-           "sim_banner": "Simulated data (self_test): network blocked, figures are not real.", "verdict": "Verdict",
-           "page": "Page", "generated_by": "Report generated by Azure SRE Agent", "pdf_note": "PDF rendered from this same report.",
-           "detail_findings": "Findings register", "detail_findings_sub": "Filter, sort and export. Each row is an item that breaks a rule.",
-           "kpi_prev": "before", "charts": "Distribution", "first_run_title": "First run"},
+           "sim_banner": "Simulated data (self_test): network blocked, figures are not real.",
+           "start_sub": "Most urgent first. The rules order the work; they are not an SLA.", "and_more": "and {n} more",
+           "default_action": "Review these items with their owners and confirm whether they are expected.",
+           "clean": "No findings", "clean_sub": "No rule matched in this run.",
+           "reg_n": "{n} items.", "reg_sub": "Select a row to open its record; the counts above filter this list.",
+           "item": "Item", "priority": "Priority", "checks": ("check", "checks"), "checks_col": "Checks", "filter": "Filter",
+           "clear": "Clear filter", "none_match": "No item matches the filter.", "what": "What to review", "suggested": "Suggested check",
+           "details": "Details", "portal": "Open in the Azure portal", "close": "Close", "prev_item": "Previous", "next_item": "Next",
+           "item_changes": "Since the previous report", "no_checks": "No rule flags this item.",
+           "review_owner": "Review by owner", "review_by": "Review by {label}",
+           "review_sub": "Each item counted once, by its most urgent check.", "review_ix": "Select a count to list those items.",
+           "items_col": "Items", "mix": "Most urgent check", "empty": "(empty)", "more_groups": "{n} more groups: search them in the register.",
+           "charts": "Where the findings are", "charts_sub": "Select a bar to list those items.", "others": "Others",
+           "events_sub": "Compared with the previous stored report, from {d} UTC.", "ev_all": "All",
+           "ev": {"new": "New", "resolved": "Resolved", "added": "Added", "removed": "Removed", "changed": "Changed"},
+           "first_run": "First run or no history store: there is no previous report to compare with yet.",
+           "sources_sub": "Every source read for this snapshot. A failed source is unknown, never zero.", "receipts": "Receipts",
+           "rec_snapshot": "Snapshot {d} UTC · {w}-day window · {tool} v{v}",
+           "rec_cap": "{title}: the register embeds {n} of {m} items, most urgent first; the CSV {file} has every row.",
+           "rec_csv": "{title}: {m} rows, all in the CSV {file}.",
+           "rec_unknown": "A source that fails shows its indicators as unknown and its rules as not evaluated; it never counts as zero.",
+           "rec_not_eval": "Not evaluated (source unavailable): {rules}.",
+           "how_sub": "Rules, indicators and the verdict, as configured in this tool.",
+           "how_verdict": "Urgent action when any critical finding exists; needs attention with high or medium findings; otherwise no relevant issues.",
+           "how_rules": "Rules", "how_kpis": "Indicators", "how_compare": "Comparison", "condition": "Condition", "calculation": "Calculation",
+           "dataset": "Data", "action": "Suggested check",
+           "how_compare_txt": "New and resolved findings and changed rows are matched by {keys} against the previous stored snapshot.",
+           "how_compare_none": "No history store is configured, so each run stands alone.",
+           "noscript": "The interactive register needs JavaScript. The CSV files have every row.",
+           "yes": "Yes", "no": "No", "page": "Page", "generated_by": "Report generated by Azure SRE Agent",
+           "agg": {"count": "number of rows", "distinct": "distinct values of", "sum": "sum of", "avg": "average of", "max": "maximum of", "min": "minimum of"},
+           "where": "where", "lower": "lower is better", "higher": "higher is better",
+           "wp": "Keep the whole workpaper", "wp_sub": "Downloads include every item in this report, whatever the filters; the CSV files of the run have every row read.",
+           "wp_items": "All {title} (CSV)", "wp_cov": "Coverage (CSV)", "wp_json": "Report data (JSON)",
+           "ts": "Over time", "ts_sub": "The whole window; intervals without data stay open, they never count as zero.", "ts_bin": "{h}-hour intervals.", "ts_avg": "avg", "ts_min": "min",
+           "ts_max": "max", "ts_bins": "{n} of {m} intervals", "ts_more": "{n} more not drawn: a chart shows up to {k} lines, worst first.", "ts_inspect": "Inspect an interval",
+           "ts_hours": "{n} of {m} h", "ts_full": "complete (≥ 95%)", "ts_gaps": "with gaps", "ts_none": "no data",
+           "ts_strip_more": "{n} of {m} with gaps, worst first · green: data · amber: no data",
+           "ts_no_gaps": "No item has gaps in the window.", "ts_empty": "No data in the window."},
+}
+HUMAN_WORDS = {
+    "es": {"always": "siempre", "and": "y", "or": "o", "not": "NO", "eq": "=", "ne": "≠", "gt": ">", "gte": "≥", "lt": "<", "lte": "≤",
+           "in": "es uno de", "not_in": "no es uno de", "contains": "contiene", "regex": "cumple el patrón", "empty": "está vacío",
+           "not_empty": "tiene valor", "expired": "ya ha pasado", "expires_within_days": "vence en {v} días o menos",
+           "older_than_days": "hace más de {v} días", "newer_than_days": "en los últimos {v} días"},
+    "en": {"always": "always", "and": "and", "or": "or", "not": "NOT", "eq": "=", "ne": "≠", "gt": ">", "gte": "≥", "lt": "<", "lte": "≤",
+           "in": "is one of", "not_in": "is not one of", "contains": "contains", "regex": "matches", "empty": "is empty",
+           "not_empty": "has a value", "expired": "is in the past", "expires_within_days": "expires within {v} days",
+           "older_than_days": "is older than {v} days", "newer_than_days": "is within the last {v} days"},
 }
 ICONS = {
     "check": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><path d='m8 12 3 3 5-6'/></svg>",
     "alert": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z'/></svg>",
     "download": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3v12m0 0 5-5m-5 5-5-5M4 21h16'/></svg>",
     "print": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v7H6z'/></svg>",
+    "lock": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='11' width='16' height='10' rx='2'/><path d='M8 11V7a4 4 0 0 1 8 0v4'/></svg>",
+    "close": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M18 6 6 18'/></svg>",
+    "up": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 15 6-6 6 6'/></svg>",
+    "down": "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg>",
 }
+
+
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$")
 ARM_ID_RE = re.compile(r"^/subscriptions/[^/]+(?:/resourcegroups/([^/]+))?(?:/providers/.+)?/([^/]+)$", re.I)
 GUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -856,6 +955,8 @@ def _theme():
                  "ok": (_toward("#a6f4c5", white, 4.5, base), _rgba(white, 0.08), _rgba("#a6f4c5", 0.45))}
     tokens.update(hero)
     tokens.update({"bar-bg": "#ffffff", "bar-ink": ink, "bar-muted": muted, "bar-line": line, "bar-title": title})
+    tokens.update({"side-bg": white, "nav-hover": _mix(white, primary, 0.07), "v-warn": "#b54708", "v-crit": "#b42318",
+                   "chip-bg": _mix(white, link, 0.09), "chip-ink": ink, "chip-line": _mix(white, link, 0.32), "sel": _mix(white, link, 0.08)})
     if brand.get("logo_on_dark"):
         bar = primary if _contrast(white, primary) >= 4.5 else dark or _toward(primary, black, 4.5, white)
         tokens.update({"bar-bg": bar, "bar-ink": white, "bar-muted": _toward(_mix(bar, white, 0.75), white, 4.6, bar),
@@ -867,115 +968,282 @@ def _theme():
     return mode, tokens, tones
 
 
-DESIGN_CSS = """
-*{box-sizing:border-box}html{scrollbar-color:var(--line2) var(--paper);-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 var(--font);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+DESIGN_CSS = r"""
+*{box-sizing:border-box}html{scrollbar-color:var(--line2) var(--paper);-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--font);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 ::selection{background:var(--accent-soft);color:var(--ink)}a{color:var(--link);text-underline-offset:3px}
 button,input,select{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:18px;padding:10px clamp(16px,4vw,40px);background:var(--bar-bg);color:var(--bar-ink);box-shadow:0 1px 0 var(--line)}
-.brand{display:flex;align-items:center;gap:12px;min-width:0;text-decoration:none;color:var(--ink)}
-.brand img{height:36px;width:auto;max-width:210px;display:block}.wordmark{font-weight:var(--display-w);font-size:17px;letter-spacing:-.01em;color:var(--bar-title)}
-.bar nav{display:flex;gap:2px}.bar nav a{color:var(--bar-muted);text-decoration:none;font-size:14px;font-weight:600;padding:8px 12px;border-radius:10px}
-.bar nav a:hover{background:var(--bar-line);color:var(--bar-ink)}.acts{margin-left:auto;display:flex;gap:8px;align-items:center}
-.tag{font-size:12.5px;font-weight:600;color:var(--bar-muted);border:1px solid var(--bar-line);border-radius:999px;padding:5px 11px;white-space:nowrap}
-.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid transparent;background:var(--btn);color:var(--btn-ink);font-weight:700;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:filter .15s ease,transform .15s ease}
-.btn:hover{filter:brightness(.93)}.btn:active{transform:translateY(1px)}.btn.ghost{background:#fff;color:var(--ink);border-color:var(--line2)}.btn svg{width:16px;height:16px;flex:none}
-.hero{position:relative;overflow:hidden;background:var(--hero-bg);color:var(--hero-ink);padding:clamp(30px,5vw,56px) clamp(16px,4vw,40px) 96px}
+.shell{display:grid;grid-template-columns:228px minmax(0,1fr);min-height:100vh;background:linear-gradient(90deg,var(--side-bg) 227px,var(--line) 227px,var(--line) 228px,transparent 228px)}
+.side{position:sticky;top:0;height:100vh;overflow:auto;background:var(--side-bg);display:flex;flex-direction:column;gap:16px;padding:22px 14px 18px;z-index:30}
+.side .brand{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:0 8px;text-decoration:none;color:var(--ink)}
+.side .brand img{display:block;max-width:180px;max-height:44px;width:auto;height:auto}
+.wordmark{font-weight:var(--display-w);font-size:17px;letter-spacing:-.01em;color:var(--title);line-height:1.2}
+.side .cap{font-size:12.5px;color:var(--muted);line-height:1.4;padding:0 8px}
+.idx{display:flex;flex-direction:column;gap:2px}.idx .h{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 10px 4px}
+.idx a{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px}
+.idx a:hover{background:var(--nav-hover)}.idx a.on{background:var(--btn);color:var(--btn-ink)}
+.idx a .n{font-size:12.5px;font-weight:700;color:var(--muted)}.idx a.on .n{color:inherit}
+.side .foot{margin-top:auto;display:grid;gap:12px;padding:0 6px;font-size:12.5px;color:var(--muted)}.side .foot b{color:var(--ink)}
+.side .snap{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--soft)}.side .snap b{display:block;font-size:12px;letter-spacing:.05em;text-transform:uppercase}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid transparent;background:var(--btn);color:var(--btn-ink);font-weight:700;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap;transition:filter .15s ease}
+.btn:hover{filter:brightness(.94)}.btn.ghost{background:#fff;color:var(--ink);border-color:var(--line2)}.btn svg{width:16px;height:16px;flex:none}
+.content{min-width:0}.print-head{display:none}
+.hero{position:relative;overflow:hidden;background:var(--hero-bg);color:var(--hero-ink);padding:clamp(26px,4vw,44px) clamp(16px,2.6vw,40px) 92px}
 .hero::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:var(--hero-stripe)}
-.hero::after{content:"";position:absolute;width:760px;height:760px;right:-220px;top:-380px;border-radius:50%;background:radial-gradient(closest-side,var(--hero-glow),transparent);pointer-events:none}
-.hero-in{position:relative;z-index:1;max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px 44px;align-items:start}
-.hero h1{font-size:clamp(32px,4.3vw,54px);line-height:1.05;font-weight:var(--display-w);letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;color:var(--hero-title)}
-.lead{font-size:18px;line-height:1.5;max-width:62ch;margin:0 0 12px}.sum{max-width:72ch;margin:0;color:var(--hero-muted)}.sum b{color:var(--hero-ink)}
-.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.meta span{font-size:12.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--hero-line);color:var(--hero-muted);white-space:nowrap}
-.meta span.on{color:var(--hero-ink);font-weight:600}
-.signal{border-radius:18px;padding:20px 22px;background:var(--sig-bg);border:1px solid var(--sig-line)}
-.signal .k{font-size:13px;font-weight:600;color:var(--hero-muted);margin-bottom:6px}.signal b{display:block;font-size:27px;line-height:1.1;font-weight:var(--display-w);color:var(--sig-ink)}
-.signal p{margin:8px 0 0;font-size:14px;color:var(--hero-muted)}
-.dist{grid-column:1/-1}.track{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--hero-line)}.track i{display:block;height:100%}
-.legend{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:10px;font-size:13.5px;color:var(--hero-muted)}.legend span{display:inline-flex;align-items:center;gap:7px}
-.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}.legend b{color:var(--hero-ink)}
-main{max-width:1320px;margin:0 auto;padding:0 clamp(16px,4vw,40px) 48px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:-58px;position:relative;z-index:2}
-.kpi{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px 20px;box-shadow:var(--shadow);min-width:0}
-.kpi .v{font-size:40px;line-height:1;font-weight:var(--display-w);letter-spacing:-.02em;color:var(--title);overflow-wrap:anywhere}.kpi .v small{font-size:16px;font-weight:600;margin-left:4px;color:var(--muted)}
-.kpi .l{margin-top:9px;font-size:14px;font-weight:600}.delta{display:inline-flex;align-items:center;gap:5px;margin-top:10px;font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--muted)}
+.hero::after{content:"";position:absolute;width:760px;height:760px;right:-240px;top:-400px;border-radius:50%;background:radial-gradient(closest-side,var(--hero-glow),transparent);pointer-events:none}
+.hero-in{position:relative;z-index:1;max-width:1240px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:18px 40px;align-items:start}
+.hero h1{font-size:clamp(30px,3.6vw,48px);line-height:1.06;font-weight:var(--display-w);letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance;color:var(--hero-title)}
+.lead{font-size:17px;line-height:1.5;max-width:64ch;margin:0 0 10px}.sum{max-width:74ch;margin:0;color:var(--hero-muted)}.sum b{color:var(--hero-ink)}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.meta span{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--hero-line);color:var(--hero-muted);white-space:nowrap}
+.meta span.on{color:var(--hero-ink);font-weight:700}.meta svg{width:13px;height:13px}
+.signal{border-radius:18px;padding:18px 20px;background:var(--sig-bg);border:1px solid var(--sig-line)}
+.signal .k{font-size:13px;font-weight:600;color:var(--hero-muted);margin-bottom:6px}.signal b{display:block;font-size:26px;line-height:1.1;font-weight:var(--display-w);color:var(--sig-ink)}
+.signal p{margin:8px 0 0;font-size:14px;color:var(--hero-muted)}.signal .snapline{margin-top:12px;padding-top:10px;border-top:1px solid var(--hero-line);font-size:12.5px}
+.dist{grid-column:1/-1}.track{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--hero-line)}
+.track button{display:block;height:100%;border:0;padding:0;cursor:pointer;min-width:4px}.track button:hover{filter:brightness(1.12)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:10px;font-size:13.5px}
+.legend button{display:inline-flex;align-items:center;gap:7px;border:0;background:none;color:var(--hero-muted);padding:3px 8px;border-radius:8px;cursor:pointer}
+.legend button:hover{background:var(--hero-line);color:var(--hero-ink)}.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}.legend b{color:var(--hero-ink)}
+main{max-width:1240px;margin:0 auto;padding:0 clamp(16px,2.6vw,40px) 48px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-top:-56px;position:relative;z-index:2}
+.kpi{display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow);min-width:0;cursor:pointer;transition:border-color .15s ease,transform .15s ease}
+.kpi:hover{border-color:var(--link);transform:translateY(-1px)}.kpi[disabled]{cursor:default;transform:none;border-color:var(--line)}
+.kpi .v{font-size:38px;line-height:1;font-weight:var(--display-w);letter-spacing:-.02em;color:var(--title);overflow-wrap:anywhere}.kpi .v small{font-size:15px;font-weight:600;margin-left:4px;color:var(--muted)}
+.kpi .v.warn{color:var(--v-warn)}.kpi .v.crit{color:var(--v-crit)}.kpi .v.unk{color:var(--muted);font-size:26px}
+.kpi .l{margin-top:8px;font-size:14px;font-weight:600}.kpi .go{margin-top:auto;padding-top:10px;font-size:12.5px;font-weight:700;color:var(--link)}
+.kpi .uk{margin-top:6px;font-size:12.5px;color:var(--muted)}
+.delta{display:inline-flex;align-items:center;gap:5px;margin-top:8px;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--muted)}
 .delta.better{background:#dcfae6;color:#067647}.delta.worse{background:#fee4e2;color:#b42318}
-.sim{display:flex;gap:10px;align-items:center;margin-top:18px;padding:11px 16px;border-radius:12px;background:repeating-linear-gradient(135deg,#fffaeb 0 12px,#fef0c7 12px 24px);color:#7a2e0e;font-weight:600;font-size:14px;border:1px solid #fedf89}
-.note{display:flex;gap:10px;align-items:flex-start;background:#fffaeb;border:1px solid #fedf89;color:#7a2e0e;border-radius:12px;padding:12px 16px;margin-top:16px;font-size:14px}
+.hint{margin:10px 2px 0;color:var(--muted);font-size:13px}
+.evidence{margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 16px;font-size:14px;color:var(--muted)}.evidence b{color:var(--ink)}
+.sim{display:flex;gap:10px;align-items:center;margin-top:12px;padding:10px 16px;border-radius:12px;background:repeating-linear-gradient(135deg,#fffaeb 0 12px,#fef0c7 12px 24px);color:#7a2e0e;font-weight:600;font-size:14px;border:1px solid #fedf89}
+.note{display:flex;gap:10px;align-items:flex-start;background:#fffaeb;border:1px solid #fedf89;color:#7a2e0e;border-radius:12px;padding:11px 16px;margin-top:12px;font-size:14px}
 .sim svg,.note svg{width:18px;height:18px;flex:none}
-section{margin-top:46px;scroll-margin-top:72px}.sh{display:flex;justify-content:space-between;align-items:baseline;gap:8px 16px;flex-wrap:wrap;margin-bottom:14px}
-.sh h2{margin:0;font-size:25px;line-height:1.2;font-weight:var(--display-w);letter-spacing:-.01em;color:var(--title)}.sh p{margin:0;color:var(--muted);font-size:14px;max-width:70ch}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
-.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:var(--shadow);min-width:0}
-.card h3{margin:0 0 4px;font-size:17px;font-weight:700;color:var(--title)}.card .sub{margin:0 0 16px;color:var(--muted);font-size:13.5px}
-.bars{display:grid;gap:11px}.brow{display:grid;grid-template-columns:minmax(110px,38%) 1fr minmax(44px,auto);gap:12px;align-items:center;font-size:14px}
-.brow .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brow .bt{height:12px;background:var(--soft);border-radius:999px;overflow:hidden}
+section{margin-top:40px;scroll-margin-top:16px}.sh{display:flex;justify-content:space-between;align-items:baseline;gap:6px 16px;flex-wrap:wrap;margin-bottom:12px}
+.sh h2{margin:0;font-size:24px;line-height:1.2;font-weight:var(--display-w);letter-spacing:-.01em;color:var(--title)}.sh p{margin:0;color:var(--muted);font-size:14px;max-width:72ch}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow);min-width:0}
+.card h3{margin:0 0 4px;font-size:16.5px;font-weight:700;color:var(--title)}.card .sub{margin:0 0 14px;color:var(--muted);font-size:13.5px}
+.flat{padding:0;overflow:hidden}
+.start-row{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:6px 20px;align-items:center;padding:16px 20px;border-top:1px solid var(--line)}
+.start-row:first-child{border-top:0}.start-row .num b{display:block;font-size:30px;line-height:1;font-weight:var(--display-w);color:var(--title);margin-bottom:8px}
+.start-row h3{margin:0;font-size:16px;line-height:1.35;color:var(--ink)}.start-row p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.ex{margin-top:6px;font-size:13.5px;display:flex;flex-wrap:wrap;gap:2px 14px;min-width:0}.ex b{font-weight:700;overflow-wrap:anywhere}.ex span{color:var(--muted)}
+.start-more{padding:12px 20px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted)}
+.empty{display:flex;gap:14px;align-items:center;padding:4px 0}.empty svg{width:36px;height:36px;color:#079455;flex:none}.empty b{display:block;font-size:17px;color:var(--title)}
+.bars{display:grid;gap:4px}
+.brow{display:grid;grid-template-columns:minmax(100px,38%) 1fr minmax(44px,auto);gap:12px;align-items:center;font-size:14px;width:100%;border:0;background:none;padding:5px 6px;border-radius:8px;text-align:left;cursor:pointer}
+.brow:hover{background:var(--hover)}.brow .bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.brow .bt{height:12px;background:var(--soft);border-radius:999px;overflow:hidden}
 .brow .bt i{display:block;height:100%;border-radius:999px;background:var(--chart);min-width:3px}.brow b{text-align:right;font-weight:700}
 .dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:8px;vertical-align:1px}
-.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}.tile{border-radius:14px;padding:14px 16px;background:var(--soft)}
-.tile b{display:block;font-size:32px;font-weight:var(--display-w);line-height:1;color:var(--title)}.tile span{font-size:13px;color:var(--muted)}
-.list{list-style:none;margin:0;padding:0}.list li{display:flex;gap:10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);font-size:14px;min-width:0}
-.list li span:last-child{min-width:0;overflow-wrap:anywhere}
-.dt,.flat{padding:0;overflow:hidden}.dt-head{padding:20px 22px 12px}.dt-head h3{font-size:18px}
-.tools{display:flex;gap:10px;flex-wrap:wrap;padding:0 22px 16px;align-items:center}
-.tools input,.tools select{min-height:40px;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:#fff;min-width:0;max-width:100%}
-.tools input{flex:1 1 240px;max-width:380px}.tools input::placeholder{color:var(--muted);opacity:1}
+.reg-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px 16px;flex-wrap:wrap;padding:18px 20px 4px}
+.reg-head h3{margin:0;font-size:17px;color:var(--title)}.reg-head p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{border:1px solid var(--line2);background:#fff;border-radius:999px;padding:7px 14px;font-weight:600;font-size:14px;cursor:pointer}
+.tabs button.on{background:var(--ink);border-color:var(--ink);color:#fff}.tabs button .n{margin-left:6px;opacity:.8}
+.tools{display:flex;gap:8px 10px;flex-wrap:wrap;padding:12px 20px 10px;align-items:center}
+.tools input,.tools select{min-height:38px;border:1px solid var(--line2);border-radius:10px;padding:0 12px;background:#fff;min-width:0;max-width:100%}
+.tools input{flex:1 1 220px;max-width:320px}.tools input::placeholder{color:var(--muted);opacity:1}
 .tools input:focus,.tools select:focus{outline:none;border-color:var(--link);box-shadow:0 0 0 3px var(--focus-ring)}
-.cnt{margin-left:auto;font-size:13px;color:var(--muted)}.wrap{overflow-x:auto;border-top:1px solid var(--line);background:linear-gradient(90deg,#fff 30%,rgba(255,255,255,0)) left/36px 100% no-repeat local,linear-gradient(270deg,#fff 30%,rgba(255,255,255,0)) right/36px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(16,24,40,.16),rgba(16,24,40,0)) left/14px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(16,24,40,.16),rgba(16,24,40,0)) right/14px 100% no-repeat scroll}
+.sevs{display:flex;flex-wrap:wrap;gap:6px;width:100%}
+.sevs button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);background:#fff;border-radius:999px;padding:5px 12px;font-size:13.5px;font-weight:600;cursor:pointer}
+.sevs button i{width:8px;height:8px;border-radius:50%}.sevs button b{font-weight:700}.sevs button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip-on{display:inline-flex;align-items:center;gap:8px;max-width:100%;background:var(--chip-bg);color:var(--chip-ink);border:1px solid var(--chip-line);border-radius:999px;padding:3px 4px 3px 12px;font-size:13px;font-weight:600}
+.chip-on span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chip-on button{flex:none;width:26px;height:26px;border-radius:50%;border:0;background:#fff;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.chip-on button svg{width:14px;height:14px}.chip-on[hidden]{display:none}
+.cnt{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
+.wrap{border-top:1px solid var(--line)}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th{background:var(--soft);color:var(--title);font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
-th[data-i]{cursor:pointer;user-select:none}th[data-i]:hover{color:var(--link)}th[aria-sort=ascending]::after{content:" \\2191"}th[aria-sort=descending]::after{content:" \\2193"}
-td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}table.dense{font-size:13.5px}.dense td,.dense th{padding-left:10px;padding-right:10px}tbody tr:last-child td{border-bottom:0}tbody tr:hover{background:var(--hover)}
-tr.f-hide,tr.pg{display:none}td.n,th.n{text-align:right;white-space:nowrap}.more-row{display:flex;justify-content:center;padding:14px;border-top:1px solid var(--line)}
-.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
-.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
-.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+th{background:var(--soft);color:var(--title);font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:bottom;line-height:1.25;overflow-wrap:break-word}
+td{padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}tbody tr:last-child td{border-bottom:0}
+th.n,td.n{text-align:right}
+table.rt{table-layout:fixed}.rt th[data-c]{cursor:pointer;user-select:none}.rt th[data-c]:hover{color:var(--link)}
+.rt th[aria-sort=ascending]::after{content:" \2191"}.rt th[aria-sort=descending]::after{content:" \2193"}
+.rt th{padding:8px 12px}.rt td{padding:4px 12px;line-height:1.3;vertical-align:middle;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rt td.it b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}.rt td.dc small{color:var(--muted);font-size:12.5px}.rt td.it small,.rt td.pr small{display:block;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.rt tbody tr{cursor:pointer}.rt tbody tr:hover{background:var(--hover)}.rt tbody tr.sel{background:var(--sel)}.rt tbody tr.sel td.it b{color:var(--link)}
+.rt tr.none td{color:var(--muted);cursor:default;white-space:normal}
+.more-row{display:flex;justify-content:center;padding:12px;border-top:1px solid var(--line)}.more-row[hidden]{display:none}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.badge::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}.badge.none{color:#067647;background:#ecfdf3}
+.pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
 .pill.ok{background:#dcfae6;color:#067647}.pill.crit{background:#fee4e2;color:#b42318}.pill.high{background:#ffead5;color:#b93815}.pill.med{background:#fef0c7;color:#93370d}.pill.neutral{background:var(--soft);color:var(--muted)}
-.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;overflow-wrap:anywhere}.nil{color:var(--muted)}
-.res b{display:block;font-weight:600;overflow-wrap:anywhere}.res small,.sm{display:block;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}.chips span{font-size:12px;background:var(--soft);border-radius:8px;padding:2px 8px;color:var(--muted);overflow-wrap:anywhere}.chips b{color:var(--ink);font-weight:600}
-.ext{font-size:13px;font-weight:600;white-space:nowrap}.wide{min-width:260px}td.nw{white-space:nowrap}td.brk{overflow-wrap:break-word}.guid{overflow-wrap:normal}
-.empty{display:flex;gap:16px;align-items:center}.empty svg{width:40px;height:40px;color:#079455;flex:none}.empty b{display:block;font-size:18px;color:var(--title)}
-details{border-top:1px solid var(--line);padding:12px 0}details:first-of-type{border-top:0}summary{cursor:pointer;font-weight:600}
-footer{max-width:1320px;margin:0 auto;padding:22px clamp(16px,4vw,40px) 40px;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:13px}
-footer .fl{display:flex;gap:14px;align-items:center}footer img{height:26px;width:auto}
-@media (max-width:1040px){.hero-in{grid-template-columns:1fr}.bar nav{display:none}}
-@media (max-width:640px){.tag{display:none}.btn .lbl{display:none}.btn{padding:0 12px}.kpi .v{font-size:32px}.tiles{grid-template-columns:1fr}
-.brow{grid-template-columns:1fr auto}.brow .bt{grid-column:1/-1;grid-row:2}.cnt{margin-left:0;width:100%}.brand img{height:30px}.hero{padding-bottom:84px}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html,body{background:#fff;font-size:12px}
-.bar{position:static;box-shadow:none;border-bottom:1px solid var(--line);padding:6px 0}.bar nav,.acts .btn,.tools,.more-row{display:none!important}
-.hero{padding:24px 22px 76px;border-radius:14px}.hero::after{display:none}main{padding:0}footer{padding:14px 0}
-.hero h1{font-size:30px}.lead{font-size:14px}.kpi .v{font-size:28px}tr.pg{display:table-row!important}.wrap{overflow:visible;background:none}
-section{margin-top:22px;break-inside:auto}.card,.kpi,.brow,tr,.signal{break-inside:avoid}thead{display:table-header-group}
-.card,.kpi{box-shadow:none}table,table.dense{font-size:11px}td,th,.dense td,.dense th{padding:6px 8px}td.nw{white-space:normal}td{overflow-wrap:anywhere}.wide{min-width:0}.sh{display:block;break-after:avoid}.sh h2{break-after:avoid}
-.hero-in{grid-template-columns:minmax(0,1fr) 230px;gap:16px 28px}.grid2{grid-template-columns:1fr 1fr}.kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-.signal b{font-size:20px}.brow{grid-template-columns:minmax(0,46%) 1fr auto}.brow .bl{white-space:normal;overflow:visible;overflow-wrap:anywhere}}
+.mono{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px}.nil{color:var(--muted)}.sm{color:var(--muted);font-size:13px}
+.ext{font-size:13px;font-weight:600;white-space:nowrap}
+table.gt{table-layout:fixed}.gt td{vertical-align:middle}.gt td.g{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mixbar{display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--soft)}.mixbar i{display:block;height:100%}
+.cbtn{border:0;background:none;font:inherit;font-weight:700;color:var(--link);text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:2px 4px;border-radius:6px}
+.cbtn:hover{background:var(--hover)}.zero{color:var(--muted);padding:2px 4px}
+.ev-tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.ev-tools button{border:1px solid var(--line2);background:#fff;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:600;cursor:pointer}.ev-tools button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.ev{list-style:none;margin:0;padding:0}.ev li{display:grid;grid-template-columns:104px 84px minmax(0,1fr);gap:4px 12px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.ev li[hidden]{display:none}.ev .k{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}.ev .t{min-width:0;overflow-wrap:anywhere}
+.ev .t small{color:var(--muted)}
+.linkbtn{border:0;background:none;padding:0;font:inherit;color:var(--link);font-weight:700;cursor:pointer;text-align:left;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+table.st{table-layout:fixed}.st td{overflow-wrap:anywhere}
+.receipts{margin:12px 0 0;padding-left:18px;color:var(--muted);font-size:13.5px}.receipts li{margin:4px 0}
+.downloads{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.downloads .btn{white-space:normal;text-align:left;min-height:38px}
+details.how{background:#fff;border:1px solid var(--line);border-radius:16px;padding:0 20px;box-shadow:var(--shadow)}
+details.how>summary{padding:16px 0;font-weight:700;font-size:17px;color:var(--title);cursor:pointer}
+details.how[open]>summary{border-bottom:1px solid var(--line)}.how-body{padding:14px 0 18px;display:grid;gap:16px;font-size:14px}
+.how-body h4{margin:0 0 6px;font-size:14.5px;color:var(--title)}.how-body p{margin:0}
+.how-body table{table-layout:fixed;font-size:13.5px}.how-body td,.how-body th{padding:7px 10px;overflow-wrap:anywhere;white-space:normal}
+.insp{position:fixed;top:0;right:0;bottom:0;width:min(460px,100%);background:#fff;border-left:1px solid var(--line);box-shadow:-24px 0 48px rgba(16,24,40,.16);z-index:60;display:flex;flex-direction:column;transform:translateX(104%);transition:transform .2s ease;visibility:hidden}
+.insp.open{transform:none;visibility:visible}
+.insp .ih{display:flex;gap:12px;align-items:flex-start;padding:18px 20px 14px;border-bottom:1px solid var(--line)}
+.insp .ih .t{flex:1;min-width:0}.insp h2{margin:0;font-size:19px;line-height:1.25;overflow-wrap:anywhere;color:var(--title)}.insp .ih p{margin:4px 0 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.insp .ib{overflow:auto;padding:16px 20px 28px;display:grid;gap:18px;align-content:start}
+.insp h3{margin:0 0 8px;font-size:14px;display:flex;justify-content:space-between;color:var(--title)}.insp h3 span{color:var(--muted);font-weight:600}
+.chk{border:1px solid var(--line);border-radius:12px;padding:11px 13px;display:grid;gap:4px;margin-bottom:8px}
+.chk h4{margin:0;font-size:14.5px;display:flex;gap:8px;align-items:flex-start;line-height:1.35}.chk h4 .badge{margin-top:1px}
+.chk p{margin:0;font-size:13.5px;color:var(--muted)}.chk p.sug{color:var(--ink)}.chk p.sug b{font-weight:700}
+dl.kv{display:grid;grid-template-columns:minmax(100px,40%) minmax(0,1fr);gap:7px 12px;margin:0;font-size:13.5px}dl.kv dt{color:var(--muted)}dl.kv dd{margin:0;overflow-wrap:anywhere}
+.iconbtn{flex:none;width:36px;height:36px;border-radius:10px;border:1px solid var(--line2);background:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;color:var(--ink)}
+.iconbtn svg{width:18px;height:18px}.iconbtn[disabled]{opacity:.4;cursor:default}
+.insp .acts{display:flex;gap:8px;flex-wrap:wrap}
+.ts{display:block;width:100%;height:auto;aspect-ratio:1000/300;overflow:visible;font-size:12px}.ts text{fill:var(--muted);font-size:12px}
+.ts .g{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}.ts .ln{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.ts .thr{stroke:#b42318;stroke-width:1.5;stroke-dasharray:6 5;vector-effect:non-scaling-stroke}.ts .thr-t{fill:#b42318;font-weight:600}
+.ts .mk{stroke:var(--ink);stroke-width:1;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
+.tsl{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px 18px}
+.tsl li{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;min-width:0}.tsl i{flex:none;width:18px;height:4px;border-radius:2px;margin-top:9px}
+.tsl b{display:block;overflow-wrap:anywhere}.tsl small{display:block;color:var(--muted);font-size:12.5px}
+.tsi{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;align-items:center;margin:14px -20px -18px;padding:12px 20px;background:var(--soft);border-top:1px solid var(--line);border-radius:0 0 16px 16px}
+.tsi label{font-weight:700;font-size:14px}.tsi input{width:100%;accent-color:var(--btn)}.tsi output{grid-column:1/-1;font-size:13.5px;color:var(--ink);min-height:1.4em}
+.hb-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}.hb-chips span{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);border-radius:999px;padding:4px 12px;font-size:13px}
+.hb-chips i{width:9px;height:9px;border-radius:50%}.hb-chips i.on{background:#3f9c7a}.hb-chips i.gap{background:#e8a63a}.hb-chips i.off{background:#667085}
+.hb{list-style:none;margin:0;padding:0}.hb li{display:grid;grid-template-columns:minmax(110px,24%) minmax(0,1fr) 92px;gap:12px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13.5px}
+.hb b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hb svg{display:block;width:100%;height:16px;border-radius:3px}.hb .on{fill:#3f9c7a}.hb .off{fill:#efb655}.hb span{text-align:right;color:var(--muted);white-space:nowrap}
+footer{max-width:1240px;margin:0 auto;padding:20px clamp(16px,2.6vw,40px) 36px;display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;color:var(--muted);font-size:13px}
+footer .fl{display:flex;gap:14px;align-items:center}footer img{height:24px;width:auto}
+@media (max-width:1199px){.shell{display:block;background:none}
+.side{position:sticky;top:0;height:auto;flex-direction:row;align-items:center;gap:10px;padding:8px clamp(12px,3vw,24px);border-right:0;border-bottom:1px solid var(--line);overflow:visible}
+.side .brand{flex:none;padding:0}.side .brand img{max-height:30px;max-width:130px}.side .cap,.idx .h,.side .foot .ro,.side .snap{display:none}
+.idx{flex-direction:row;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}.idx::-webkit-scrollbar{display:none}.idx a{white-space:nowrap;padding:7px 10px;font-size:13.5px}
+.side .foot{margin:0;display:block;padding:0}.hero-in{grid-template-columns:1fr}}
+@media (max-width:720px){body{font-size:14.5px}.side .btn .lbl{display:none}.side .btn{padding:0 11px}.hero{padding-bottom:80px}
+.kpis{grid-template-columns:1fr 1fr}.kpi{padding:14px}.kpi .v{font-size:30px}
+.start-row{grid-template-columns:1fr;gap:6px}.start-row .num{display:flex;gap:12px;align-items:center}.start-row .num b{margin:0}.start-row .btn{justify-self:start}
+.brow{grid-template-columns:1fr auto}.brow .bt{grid-column:1/-1;grid-row:2}
+.tools{padding:10px 14px}.tools input{max-width:none}.cnt{margin-left:0;width:100%}.reg-head{padding:16px 14px 4px}
+.rt thead{display:none}.rt,.rt tbody,.rt tr,.rt td{display:block;width:100%}
+.rt tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:11px 14px;border-bottom:1px solid var(--line)}
+.rt td{border:0;padding:0;white-space:normal}.rt td.it{grid-column:1;grid-row:1}.rt td.pr{grid-column:2;grid-row:1;text-align:right}
+.rt td.dc{grid-column:1/-1;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rt td.dc::before{content:attr(data-l) ": ";font-weight:600;color:var(--ink)}
+.rt td.dc:nth-child(n+5){display:none}.rt td.n{text-align:left}
+.gt .mixc,.gt .hide-s{display:none}.hb li{grid-template-columns:1fr auto}.hb svg{grid-column:1/-1;grid-row:2}.tsi{margin:14px -14px -14px;padding:12px 14px}.ev li{grid-template-columns:84px minmax(0,1fr)}.ev li .sv{display:none}
+dl.kv{grid-template-columns:1fr}dl.kv dd{margin-bottom:6px}
+.st thead,.how-body thead{display:none}.st,.st tbody,.st tr,.st td,.how-body table,.how-body tbody,.how-body tr,.how-body td{display:block;width:auto}
+.st tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 14px;border-bottom:1px solid var(--line)}.st td{border:0;padding:0}
+.st td.hide-s{display:none}.st td:nth-child(3){grid-column:2;grid-row:1}.st td.n{grid-column:1/-1;text-align:left}.st td.n::before,.how-body td[data-l]::before{content:attr(data-l) ": ";font-weight:600;color:var(--ink)}
+.st td:last-child{grid-column:1/-1;color:var(--muted)}.how-body tr{padding:8px 0;border-bottom:1px solid var(--line)}.how-body td{border:0;padding:2px 0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html,body{background:#fff;font-size:11.5px}
+.print-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 2px 10px}.ph-brand img{height:30px;width:auto;display:block}
+.ph-tag{font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+.sevs,.side,.insp,.tools,.tabs,.more-row,.kpi .go,.ev-tools,.hint,.chip-on,.ix,.start-row .btn,.tsi input{display:none!important}.shell{display:block}
+.hero{padding:20px 22px 70px;border-radius:12px}.hero::after{display:none}.hero h1{font-size:28px}.lead{font-size:13.5px}main{padding:0}footer{padding:12px 0}
+.kpi .v{font-size:26px}.kpi,.card,details.how{box-shadow:none}section{margin-top:20px;break-inside:auto}.sh{break-after:avoid}
+.start-row,.chk,tr,.kpi,.brow{break-inside:avoid}thead{display:table-header-group}.rt td{white-space:normal}.rt td.it b,.rt td.it small{overflow:visible;overflow-wrap:anywhere}
+.hero-in{grid-template-columns:minmax(0,1fr) 230px;gap:14px 24px}.grid2{grid-template-columns:1fr 1fr}.kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.signal b{font-size:20px}.brow{grid-template-columns:minmax(0,44%) 1fr auto}.brow .bl{white-space:normal;overflow:visible}table,.rt{font-size:10.5px}
+td,th,.rt td{padding:5px 7px}details.how>summary{padding:10px 0}}
 """
 
-DESIGN_JS = """
-(()=>{const $$=(s,r=document)=>[...r.querySelectorAll(s)];
-const num=c=>c&&c.dataset.n!==undefined&&c.dataset.n!==''?parseFloat(c.dataset.n):null;
-const raw=c=>c?(c.dataset.raw!==undefined?c.dataset.raw:c.textContent.trim()):'';
-$$('.dt').forEach(card=>{const tb=card.querySelector('tbody');if(!tb)return;let rows=[...tb.rows];const page=+card.dataset.page||25;let limit=page;
-const qi=card.querySelector('.f-q'),sels=$$('select[data-f]',card),more=card.querySelector('.more'),cnt=card.querySelector('.cnt');
-const fmt=card.dataset.fmt||'{n} / {m}';
-function ok(r){const t=(qi&&qi.value||'').trim().toLowerCase();if(t&&!r.textContent.toLowerCase().includes(t))return false;return sels.every(s=>!s.value||r.dataset[s.dataset.f]===s.value)}
-function draw(){let m=0;rows.forEach(r=>{const v=ok(r);r.classList.toggle('f-hide',!v);if(v){m++;r.classList.toggle('pg',m>limit)}else r.classList.remove('pg')});
-if(cnt)cnt.textContent=fmt.replace('{n}',Math.min(m,limit)).replace('{m}',m);if(more)more.closest('.more-row').hidden=m<=limit}
-if(qi)qi.addEventListener('input',()=>{limit=page;draw()});sels.forEach(s=>s.addEventListener('change',()=>{limit=page;draw()}));
-if(more)more.addEventListener('click',()=>{limit+=page;draw()});
-$$('th[data-i]',card).forEach(th=>th.addEventListener('click',()=>{const asc=th.getAttribute('aria-sort')!=='ascending',i=+th.dataset.i;
-$$('th[data-i]',card).forEach(h=>h.removeAttribute('aria-sort'));th.setAttribute('aria-sort',asc?'ascending':'descending');
-rows.sort((a,b)=>{const x=a.cells[i],y=b.cells[i],nx=num(x),ny=num(y);let d=(nx!==null&&ny!==null)?nx-ny:raw(x).localeCompare(raw(y),undefined,{numeric:true,sensitivity:'base'});return asc?d:-d});
-rows.forEach(r=>tb.appendChild(r));draw()}));
-const ex=card.querySelector('.f-csv');if(ex)ex.addEventListener('click',()=>{const head=$$('thead th',card).map(h=>h.dataset.label||h.textContent.trim());
-const q=v=>'"'+String(v).replace(/"/g,'""')+'"';const lines=[head.map(q).join(',')].concat(rows.filter(r=>!r.classList.contains('f-hide')).map(r=>[...r.cells].map(c=>q(raw(c))).join(',')));
-const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\\ufeff'+lines.join('\\r\\n')],{type:'text/csv;charset=utf-8'}));a.download=(card.dataset.file||'export')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
-draw()});
-$$('[data-print]').forEach(b=>b.addEventListener('click',()=>window.print()));})();
+DESIGN_JS = r"""
+(()=>{const D=JSON.parse(document.getElementById('rd').textContent),T=D.t,SEV=D.sev,NS=SEV.length;
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=new Intl.NumberFormat(D.loc),fmtN=n=>nf.format(n),plural=(n,p)=>p[n===1?0:1];
+const badge=w=>w>=NS?`<span class="badge none">${esc(T.no_findings)}</span>`:`<span class="badge" style="color:${SEV[w].ink};background:${SEV[w].soft}">${esc(SEV[w].label)}</span>`;
+const st={d:D.main,q:'',sev:'',focus:null,sort:null,asc:true,limit:D.page,sel:-1,print:false,rows:[]};
+D.ds.forEach(ds=>{ds.map=new Map();ds.items.forEach((it,i)=>{it._i=i;it._t=(it.n+' '+(it.g||'')+' '+Object.values(it.r||{}).join(' ')).toLowerCase();ds.map.set(it.id,i)})});
+function list(){const ds=D.ds[st.d];if(!ds)return[];const q=st.q.trim().toLowerCase(),f=st.focus&&st.focus.d===st.d?st.focus:null;
+let out=ds.items.filter(it=>(st.sev===''||(st.sev==='clean'?it.w>=NS:it.w===+st.sev))&&(!f||f.test(it))&&(!q||it._t.includes(q)));
+if(st.sort!==null){const c=st.sort,a=st.asc?1:-1,key=it=>c===-2?it.w*100000-it.x.length:c===-1?it.n.toLowerCase():it.s[c];
+out=out.slice().sort((x,y)=>{const u=key(x),v=key(y);if(u===v)return 0;if(u===null||u===undefined||u==='')return 1;if(v===null||v===undefined||v==='')return-1;
+return(typeof u==='number'&&typeof v==='number'?u-v:String(u).localeCompare(String(v),undefined,{numeric:true,sensitivity:'base'}))*a})}return out}
+function rowHtml(ds,it){const ch=it.x.length?`<small>${fmtN(it.x.length)} ${esc(plural(it.x.length,T.checks))}</small>`:'';
+return `<tr data-i="${it._i}" tabindex="0"${it._i===st.sel?' class="sel"':''}><td class="it"><b title="${esc(it.n)}">${esc(it.n)}</b>${it.g?`<small title="${esc(it.g)}">${esc(it.g)}</small>`:''}</td><td class="pr">${badge(it.w)}${ch}</td>`+
+it.h.map((h,j)=>`<td class="dc${ds.cols[j].n?' n':''}" data-l="${esc(ds.cols[j].l)}">${h}</td>`).join('')+'</tr>'}
+function draw(){const ds=D.ds[st.d],p=$(`.rp[data-d="${st.d}"]`);if(!ds||!p)return;const rows=list(),lim=st.print?Math.max(st.limit,D.print):st.limit;st.rows=rows;
+$('tbody',p).innerHTML=rows.slice(0,lim).map(it=>rowHtml(ds,it)).join('')||`<tr class="none"><td colspan="${ds.cols.length+2}">${esc(T.none_match)}</td></tr>`;
+$('.cnt',p).textContent=T.count.replace('{n}',fmtN(Math.min(lim,rows.length))).replace('{m}',fmtN(rows.length));
+const mr=$('.more-row',p),left=rows.length-lim;if(mr){mr.hidden=left<=0;$('button',mr).textContent=T.more.replace('{n}',fmtN(Math.min(D.page,left)))}
+const n=[...Array(NS+1)].map(()=>0);ds.items.forEach(it=>n[Math.min(it.w,NS)]++);
+$('.sevs',p).innerHTML=`<button type="button" data-s=""${st.sev===''?' class="on"':''}>${esc(T.all_items)} <b>${fmtN(ds.items.length)}</b></button>`+
+SEV.map((s,j)=>n[j]?`<button type="button" data-s="${j}"${st.sev===String(j)?' class="on"':''}><i style="background:${s.dot}"></i>${esc(s.label)} <b>${fmtN(n[j])}</b></button>`:'').join('')+
+(n[NS]?`<button type="button" data-s="clean"${st.sev==='clean'?' class="on"':''}><i style="background:#12b76a"></i>${esc(T.no_findings)} <b>${fmtN(n[NS])}</b></button>`:'');
+const chip=$('.chip-on',p),f=st.focus&&st.focus.d===st.d;chip.hidden=!f;if(f)$('span',chip).textContent=T.filter+': '+st.focus.label+' · '+fmtN(rows.length);
+$$('th[data-c]',p).forEach(th=>{const c=+th.dataset.c;if(st.sort===c)th.setAttribute('aria-sort',st.asc?'ascending':'descending');else th.removeAttribute('aria-sort')})}
+function sync(){$$('.rp').forEach(p=>p.hidden=+p.dataset.d!==st.d);$$('.tabs button').forEach(b=>b.classList.toggle('on',+b.dataset.d===st.d));
+const p=$(`.rp[data-d="${st.d}"]`);if(p){$('.f-q',p).value=st.q}draw()}
+function go(){const s=document.getElementById('register');if(s)s.scrollIntoView({block:'start'})}
+function setFocus(d,label,test){if(d<0||!D.ds[d])return;st.d=d;st.focus={d,label,test};st.sev='';st.q='';st.limit=D.page;st.sort=null;sync();go()}
+$$('.rp').forEach(p=>{const d=+p.dataset.d;
+$('.f-q',p).addEventListener('input',e=>{st.q=e.target.value;st.limit=D.page;draw()});
+$('.sevs',p).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.sev=b.dataset.s;st.limit=D.page;draw()});
+$('.more-row button',p).addEventListener('click',()=>{st.limit+=D.page;draw()});
+$('.chip-on button',p).addEventListener('click',()=>{st.focus=null;st.limit=D.page;draw()});
+$('.f-csv',p).addEventListener('click',()=>csv(d));
+$$('th[data-c]',p).forEach(th=>th.addEventListener('click',()=>{const c=+th.dataset.c;st.asc=st.sort===c?!st.asc:c!==-2;st.sort=c;draw()}));
+const tb=$('tbody',p);tb.addEventListener('click',e=>{const tr=e.target.closest('tr[data-i]');if(tr&&!e.target.closest('a'))openInsp(+tr.dataset.i)});
+tb.addEventListener('keydown',e=>{const tr=e.target.closest('tr[data-i]');if(tr&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openInsp(+tr.dataset.i)}})});
+$$('.tabs button').forEach(b=>b.addEventListener('click',()=>{st.d=+b.dataset.d;st.q='';st.sev='';st.limit=D.page;st.sort=null;sync()}));
+document.addEventListener('click',e=>{const b=e.target.closest('[data-kpi],[data-rule],[data-chart],[data-grp],[data-sevf],[data-open]');if(!b||b.disabled)return;
+if(b.dataset.kpi!==undefined){const i=+b.dataset.kpi,k=D.kpis[i];setFocus(k.d,k.l,it=>it.kp.includes(i))}
+else if(b.dataset.rule!==undefined){const i=+b.dataset.rule,r=D.rules[i];setFocus(r.d,r.t,it=>it.x.some(x=>x[0]===i))}
+else if(b.dataset.chart!==undefined){const ci=b.dataset.chart,c=D.charts[+ci],key=b.dataset.key,other=key==='';
+setFocus(c.d,c.t+': '+(other?T.others:key),it=>it.c&&(ci in it.c)&&(other?!c.keys.includes(it.c[ci]):it.c[ci]===key))}
+else if(b.dataset.grp!==undefined){const g=b.dataset.grp,s=b.dataset.s,R=D.review;
+setFocus(R.d,(g||T.empty)+(s!==''?' · '+(+s>=NS?T.no_findings:SEV[+s].label):''),it=>it.o===g&&(s===''||(+s>=NS?it.w>=NS:it.w===+s)))}
+else if(b.dataset.sevf!==undefined){st.d=D.main;st.focus=null;st.q='';st.sev=b.dataset.sevf;st.limit=D.page;sync();go()}
+else if(b.dataset.open!==undefined){const d=+b.dataset.od,i=D.ds[d]?D.ds[d].map.get(b.dataset.open):undefined;if(i!==undefined){if(st.d!==d){st.d=d;st.focus=null;st.q='';st.sev='';sync()}openInsp(i)}}});
+const insp=$('#insp');let last=null;
+const ARM=/^\/subscriptions\/[^/]+(?:\/resourcegroups\/([^/]+))?(?:\/providers\/.+)?\/([^/]+)$/i,ISO=/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+function fmtV(v){const s=String(v);if(s==='')return '<span class="nil">—</span>';const m=s.match(ARM);
+if(m&&s.split('/').length>4)return `<b>${esc(m[2])}</b><br><a class="ext" href="https://portal.azure.com/#@/resource${esc(s)}" target="_blank" rel="noopener noreferrer">${esc(T.portal)} ↗</a>`;
+if(ISO.test(s))return esc(s.replace('T',' ').replace(/(\d{2}:\d{2})(:\d{2})?(\.\d+)?(Z|\+00:00)?$/,'$1')+' UTC');
+if(/^https?:\/\//i.test(s))return `<a class="ext" href="${esc(s)}" target="_blank" rel="noopener noreferrer">${esc(s.replace(/^https?:\/\//,'').split('/')[0])} ↗</a>`;return esc(s)}
+function openInsp(i){const ds=D.ds[st.d],it=ds.items[i];if(!it)return;st.sel=i;last=document.activeElement;
+const checks=it.x.map(([ri,msg])=>{const r=D.rules[ri];return `<div class="chk"><h4>${badge(r.s)}<span>${esc(r.t)}</span></h4>${msg?`<p>${esc(msg)}</p>`:''}<p class="sug"><b>${esc(T.suggested)}:</b> ${esc(r.a||T.default_action)}</p></div>`}).join('')||`<p class="sm">${esc(T.no_checks)}</p>`;
+const kv=Object.entries(it.r||{}).map(([k,v])=>`<dt>${esc(ds.lab[k]||k)}</dt><dd>${fmtV(v)}</dd>`).join('');
+const ch=(D.chg[st.d+':'+it.id]||[]).map(c=>`<li>${c[0]==='changed'?`<b>${esc(ds.lab[c[1]]||c[1])}</b>: ${esc(c[2])} → ${esc(c[3])}`:esc(T.ev[c[0]]||c[0])}</li>`).join('');
+const pos=st.rows.indexOf(it);
+$('.ih',insp).innerHTML=`<div class="t"><h2 id="insp-t">${esc(it.n)}</h2>${it.g?`<p>${esc(it.g)}</p>`:''}<p>${badge(it.w)}</p></div>`+
+`<button class="iconbtn" type="button" data-nav="-1" aria-label="${esc(T.prev_item)}"${pos<=0?' disabled':''}>${D.icons.up}</button><button class="iconbtn" type="button" data-nav="1" aria-label="${esc(T.next_item)}"${pos<0||pos>=st.rows.length-1?' disabled':''}>${D.icons.down}</button>`+
+`<button class="iconbtn x" type="button" aria-label="${esc(T.close)}">${D.icons.close}</button>`;
+$('.ib',insp).innerHTML=(it.u?`<div class="acts"><a class="btn ghost" href="${esc(it.u)}" target="_blank" rel="noopener noreferrer">${esc(T.portal)} ↗</a></div>`:'')+
+`<div><h3>${esc(T.what)}<span>${fmtN(it.x.length)} ${esc(plural(it.x.length,T.checks))}</span></h3>${checks}</div>`+(ch?`<div><h3>${esc(T.item_changes)}</h3><ul class="receipts">${ch}</ul></div>`:'')+
+`<div><h3>${esc(T.details)}</h3><dl class="kv">${kv}</dl></div>`;
+insp.classList.add('open');insp.setAttribute('aria-hidden','false');$('.x',insp).focus();draw()}
+function closeInsp(){if(!insp.classList.contains('open'))return;insp.classList.remove('open');insp.setAttribute('aria-hidden','true');const i=st.sel;st.sel=-1;draw();
+const el=$(`.rp[data-d="${st.d}"] tr[data-i="${i}"]`)||last;if(el&&el.focus)el.focus()}
+insp.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.classList.contains('x'))closeInsp();
+else if(b.dataset.nav){const pos=st.rows.findIndex(it=>it._i===st.sel)+ +b.dataset.nav;if(pos>=0&&pos<st.rows.length){if(pos>=st.limit){st.limit=pos+1}openInsp(st.rows[pos]._i)}}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeInsp()});
+function save(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000)}
+const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+$$('[data-dl]').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.dl;
+if(k==='items')csv(+b.dataset.d,true);else if(k==='coverage')save(D.prefix+'-coverage.csv','\ufeff'+[D.cov_head].concat(D.cov).map(r=>r.map(q).join(',')).join('\r\n'),'text/csv;charset=utf-8');
+else save(D.prefix+'-report-data.json',document.getElementById('rd').textContent,'application/json')}));
+function csv(d,all){const ds=D.ds[d],rows=(d===st.d&&!all)?st.rows:ds.items,fields=[...new Set(rows.flatMap(it=>Object.keys(it.r||{})))];
+const head=[T.item,T.priority,T.checks_col].concat(fields.map(f=>ds.lab[f]||f));
+const lines=[head.map(q).join(',')].concat(rows.map(it=>[it.n,it.w>=NS?T.no_findings:SEV[it.w].label,it.x.map(x=>D.rules[x[0]].t).join('; ')].concat(fields.map(f=>(it.r||{})[f])).map(q).join(',')));
+save(ds.file+(!all&&(st.focus||st.q||st.sev)?'-filtered':'')+'.csv','\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8')}
+$$('.ev-tools button').forEach(b=>b.addEventListener('click',()=>{$$('.ev-tools button').forEach(x=>x.classList.toggle('on',x===b));const k=b.dataset.ev;
+$$('.ev li').forEach(li=>li.hidden=!!k&&li.dataset.k!==k)}));
+$$('input[data-ts]').forEach(inp=>{const S=D.series[+inp.dataset.ts],card=inp.closest('.card'),mk=card&&card.querySelector('.mk'),o=card&&card.querySelector('output');
+const show=()=>{const i=+inp.value,x=S.x0+S.w*i/Math.max(1,S.l.length-1);if(mk){mk.setAttribute('x1',x);mk.setAttribute('x2',x);mk.setAttribute('visibility','visible')}
+if(o)o.textContent=S.l[i]+' · '+S.s.map(([n,v])=>n+': '+(v[i]===null||v[i]===undefined?'—':nf.format(v[i])+S.u)).join(' · ')};inp.addEventListener('input',show);show()});
+$$('[data-print]').forEach(b=>b.addEventListener('click',()=>window.print()));
+function printMode(on){st.print=on;$$('details.how').forEach(d=>{if(on){d.dataset.was=d.open?'1':'';d.open=true}else if(d.dataset.was!==undefined){d.open=d.dataset.was==='1'}});draw()}
+window.addEventListener('beforeprint',()=>printMode(true));window.addEventListener('afterprint',()=>printMode(false));
+const links=$$('.idx a[href^="#"]'),byId=new Map(links.map(a=>[a.getAttribute('href').slice(1),a]));
+if('IntersectionObserver' in window){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){links.forEach(a=>a.classList.toggle('on',a===byId.get(e.target.id)))}}),{rootMargin:'-15% 0px -75% 0px'});
+byId.forEach((a,id)=>{const s=document.getElementById(id);if(s)io.observe(s)})}
+sync();if(window.matchMedia&&matchMedia('print').matches)printMode(true)})();
 """
-
 
 def _fmt(value):
     if value is None:
@@ -1013,54 +1281,6 @@ def _days_fields(dataset):
     return fields
 
 
-def _cell(field, value, days_fields):
-    """Return (html, sort_number_or_None, export_text, extra_td_class) for a table cell."""
-    if value is None or (isinstance(value, str) and not value.strip()) or value == []:
-        return "<span class='nil'>—</span>", None, "", ""
-    if isinstance(value, bool):
-        word = _dt("yes") if value else _dt("no")
-        return f"<span class='pill {'ok' if value else 'neutral'}'>{word}</span>", int(value), word, ""
-    if isinstance(value, (list, dict)):
-        text = json.dumps(value, ensure_ascii=False, default=str)
-        return f"<span class='mono' title='{html.escape(text[:600])}'>{html.escape(text[:120] + ('…' if len(text) > 120 else ''))}</span>", None, text, ""
-    if isinstance(value, str) and NUM_RE.match(value.strip()) and not re.match(r"^-?0\d", value.strip()):
-        number = _num(value)
-        value = int(number) if number is not None and number.is_integer() and "." not in value and "," not in value else number
-    if isinstance(value, (int, float)):
-        text = _fmt(value)
-        last = str(field).split(".")[-1]
-        if field in days_fields or DAYS_LEFT_RE.search(last):
-            tone = "crit" if value <= 0 else "high" if value <= 7 else "med" if value <= 30 else "ok"
-            return f"<span class='pill {tone}'>{html.escape(text)}</span>", value, text, "n"
-        return html.escape(text), value, text, "n"
-    text = str(value).strip()
-    low = text.lower()
-    if DATE_RE.match(text):
-        moment = _date(text)
-        if moment:
-            shown = moment.strftime("%Y-%m-%d") if len(text) <= 10 else moment.strftime("%Y-%m-%d %H:%M")
-            return f"<span title='{html.escape(text)}'>{shown}</span>", moment.timestamp(), text, "nw"
-    match = ARM_ID_RE.match(text)
-    if match and text.lower().startswith("/subscriptions/") and text.count("/") >= 4:
-        url = "https://portal.azure.com/#@/resource" + text
-        group = match.group(1) or ""
-        return (f"<div class='res'><b>{html.escape(match.group(2))}</b><small>{html.escape(group)}</small>"
-                f"<a class='ext' href='{html.escape(url)}' target='_blank' rel='noopener noreferrer'>{_dt('portal')} \u2197</a></div>"), None, text, "wide"
-    if low.startswith(("https://", "http://")):
-        host = re.sub(r"^https?://", "", text).split("/")[0]
-        return f"<a class='ext' href='{html.escape(text)}' target='_blank' rel='noopener noreferrer'>{html.escape(host)} \u2197</a>", None, text, ""
-    if GUID_RE.match(text):
-        return f"<span class='mono guid'>{html.escape(text)}</span>", None, text, "nw"
-    for tone, words in TONE_WORDS.items():
-        if low in words:
-            return f"<span class='pill {tone}'>{html.escape(text)}</span>", None, text, ""
-    if len(text) > 160:
-        return f"<span title='{html.escape(text[:2000])}'>{html.escape(text[:160])}…</span>", None, text, "wide"
-    if len(text) > 24 and " " not in text:
-        return _breakable(text), None, text, "brk"
-    return html.escape(text), None, text, "wide" if len(text) > 60 else "nw" if len(text) <= 24 and " " not in text else ""
-
-
 def _breakable(text):
     """Escape a long token (resource type, host, group name) and let it wrap after / . _ instead of overflowing the table."""
     return re.sub(r"([/._])", r"\1<wbr>", html.escape(text))
@@ -1085,18 +1305,8 @@ def _short_label(text):
     return text
 
 
-def _td(field, value, days_fields):
-    body, number, export, klass = _cell(field, value, days_fields)
-    attrs = f" data-raw='{html.escape(export)}'"
-    if number is not None:
-        attrs += f" data-n='{number}'"
-    if klass:
-        attrs += f" class='{klass}'"
-    return f"<td{attrs}>{body}</td>"
-
-
 def _item_td(f):
-    """Findings register item: Azure resource IDs as name + resource group + portal link; other keys as name + key."""
+    """Findings item cell: Azure resource IDs as name + resource group + portal link; other keys as name + key."""
     arm = _arm_parts(f["item"])
     if arm:
         name, group, url = arm
@@ -1114,44 +1324,31 @@ def _badge(severity):
     return f"<span class='badge' style='color:{ink};background:{soft}'>{html.escape(name)}</span>"
 
 
-def _bars(items, unit=""):
-    """items: [(label_html, value, color or None)] -> horizontal bar rows."""
-    if not items:
-        return ""
-    top = max((v for _, v, _ in items if isinstance(v, (int, float))), default=0) or 1
-    rows = []
-    for label, value, color in items:
-        width = max(0.0, min(100.0, 100.0 * (value or 0) / top))
-        style = f" style='width:{width:.1f}%;background:{color}'" if color else f" style='width:{width:.1f}%'"
-        rows.append(f"<div class='brow'><span class='bl'>{label}</span><span class='bt'><i{style}></i></span><b>{_e(value)}{html.escape(unit)}</b></div>")
-    return "<div class='bars'>" + "".join(rows) + "</div>"
+def _chart_key(chart, row):
+    """Bar a row belongs to: its value of chart['by'], a bucket such as '<= 30', or the resource name of an Azure ID."""
+    value = row.get(chart["by"])
+    buckets = chart.get("buckets")
+    if buckets:
+        number = _num(value)
+        if number is None:
+            return _dt("empty")
+        return next((("\u2264 " + _fmt(b)) for b in buckets if number <= b), "> " + _fmt(buckets[-1]))
+    key = _dt("empty") if value in (None, "") else str(value)
+    if key.lower().startswith("/subscriptions/"):
+        key = key.rstrip("/").split("/")[-1]
+    return key
 
 
 def _chart_items(chart, data, now):
+    """[(bar label, value, is_others)] for a chart, or None when its dataset was not read."""
     rows = data.get(chart["dataset"])
     if rows is None:
         return None
     rows = [r for r in rows if _cond(r, chart.get("where"), now)]
-    agg, field, by = chart.get("agg", "count"), chart.get("field"), chart["by"]
-    buckets = chart.get("buckets")
+    agg, field = chart.get("agg", "count"), chart.get("field")
     groups = {}
-    order = []
     for r in rows:
-        value = r.get(by)
-        if buckets:
-            number = _num(value)
-            if number is None:
-                key = _dt("empty")
-            else:
-                key = next((("\u2264 " + _fmt(b)) for b in buckets if number <= b), "> " + _fmt(buckets[-1]))
-        else:
-            key = _dt("empty") if value in (None, "") else str(value)
-            if key.lower().startswith("/subscriptions/"):
-                key = key.rstrip("/").split("/")[-1]
-        if key not in groups:
-            groups[key] = []
-            order.append(key)
-        groups[key].append(r)
+        groups.setdefault(_chart_key(chart, r), []).append(r)
     result = []
     for key, members in groups.items():
         numbers = [n for n in (_num(m.get(field)) for m in members) if n is not None] if field else []
@@ -1163,34 +1360,494 @@ def _chart_items(chart, data, now):
             value = {"sum": sum(numbers), "avg": sum(numbers) / len(numbers), "max": max(numbers), "min": min(numbers)}[agg]
         else:
             value = 0
-        result.append((key, round(value, 2) if isinstance(value, float) else value))
-    if buckets:
-        labels = ["\u2264 " + _fmt(b) for b in buckets] + ["> " + _fmt(buckets[-1]), _dt("empty")]
+        result.append((key, round(value, 2) if isinstance(value, float) else value, False))
+    if chart.get("buckets"):
+        labels = ["\u2264 " + _fmt(b) for b in chart["buckets"]] + ["> " + _fmt(chart["buckets"][-1]), _dt("empty")]
         result.sort(key=lambda kv: labels.index(kv[0]) if kv[0] in labels else 99)
         return result
     result.sort(key=lambda kv: (-(kv[1] or 0), kv[0]))
     limit = int(chart.get("limit", 8))
     if len(result) > limit and agg in ("count", "sum"):
-        rest = sum(v for _, v in result[limit - 1:])
-        result = result[:limit - 1] + [(_dt("others"), round(rest, 2) if isinstance(rest, float) else rest)]
+        rest = sum(v for _, v, _ in result[limit - 1:])
+        result = result[:limit - 1] + [(_dt("others"), round(rest, 2) if isinstance(rest, float) else rest, True)]
     return result[:limit]
 
 
-def _table_card(title, subtitle, head, body_rows, file_name, filters="", page=25, extra_class=""):
-    count = len(body_rows)
-    th = "".join(f"<th data-i='{i}' data-label='{html.escape(label)}'{' class=n' if klass == 'n' else ''} title='{html.escape(tip)}'>{html.escape(label)}</th>"
-                 for i, (label, tip, klass) in enumerate(head))
-    tools = (f"<div class='tools'><input class='f-q' type='search' placeholder='{html.escape(_dt('search'))}' aria-label='{html.escape(_dt('search'))}'>"
-             f"{filters}<button class='btn ghost f-csv' type='button'>{ICONS['download']}<span class='lbl'>{_dt('export')}</span></button>"
-             f"<span class='cnt'></span></div>")
-    more = f"<div class='more-row'><button class='btn ghost more' type='button'>{_dt('more')}</button></div>" if count > page else ""
-    return (f"<div class='card dt {extra_class}' data-page='{page}' data-fmt='{html.escape(_dt('count'))}' data-file='{html.escape(file_name)}'>"
+def _human(cond):
+    """Readable condition for the 'How it's calculated' section."""
+    words = HUMAN_WORDS.get(CONFIG.get("language", "es"), HUMAN_WORDS["en"])
+    if not cond:
+        return words["always"]
+    if "all" in cond:
+        return f" {words['and']} ".join(_human(c) for c in cond["all"])
+    if "any" in cond:
+        return "(" + f" {words['or']} ".join(_human(c) for c in cond["any"]) + ")"
+    if "not" in cond:
+        return f"{words['not']} (" + _human(cond["not"]) + ")"
+    op, value = cond.get("op", "eq"), cond.get("value")
+    text = words.get(op, op)
+    if "{v}" in text:
+        return f"{_label(cond.get('field'))} {text.replace('{v}', _fmt(_num(value) if _num(value) is not None else value))}"
+    if op in ("empty", "not_empty", "expired"):
+        return f"{_label(cond.get('field'))} {text}"
+    shown = ", ".join(str(v) for v in value) if isinstance(value, list) else _fmt(value) if isinstance(value, (int, float)) else str(value)
+    return f"{_label(cond.get('field'))} {text} {shown}"
 
-            + (f"<div class='dt-head'><h3>{html.escape(title)}</h3>{f'<p class=sub>{html.escape(subtitle)}</p>' if subtitle else ''}</div>" if title else "<div style='height:18px'></div>")
-            + f"{tools}"
-            f"<div class='wrap'><table{' class=dense' if len(head) > 7 else ''}><thead><tr>{th}</tr></thead><tbody>{''.join(body_rows)}</tbody></table></div>{more}</div>")
+
+# ----------------------------------------------------------------------------- report data (register, filters, inspector)
+REGISTER_PAGE = 25
+PRINT_ROWS = 150
+EMBED_BUDGET = 3_000_000  # bytes of register data embedded in the HTML (most urgent items first); the CSV files keep every row
+DETAIL_FIELDS = 40
+GROUP_KEYS = ("resourcegroup", "resourcegroupname", "rg")
+SUB_NAME_KEYS = ("subscriptionname", "subscription")
+SUB_KEYS = SUB_NAME_KEYS + ("subscriptionid",)
+OWNER_WORDS = ("owner", "responsible", "responsable", "propietario")
+OWNER_KEYS = ("team", "contact", "manager", "assignedto", "steward", "custodian")
+ID_KEYS = ("id", "resourceid", "_resourceid", "armid")
 
 
+def _norm(field):
+    return re.sub(r"[^a-z0-9]", "", str(field).split(".")[-1].lower())
+
+
+def _find_field(keys, wanted):
+    low = {}
+    for k in keys:
+        low.setdefault(_norm(k), k)
+    return next((low[w] for w in wanted if w in low), None)
+
+
+def _name_field(keys):
+    lower = {}
+    for key in sorted(keys, key=lambda k: str(k).count("."), reverse=True):
+        lower[str(key).split(".")[-1].lower()] = key
+    found = next((lower[h] for h in NAME_HINTS if h in lower and h not in ("resourcegroupname",)), None)
+    if found:
+        return found
+    return next((k for k in keys if _norm(k).endswith("name") and _norm(k) not in GROUP_KEYS + SUB_KEYS), None)
+
+
+FLAG_PREFIXES = ("missing", "has", "is", "no", "not", "without", "count", "num", "total", "days", "hours")
+FLAG_VALUES = {"yes", "no", "true", "false", "0", "1", "si", "sí", "none", "unknown", "n/a", ""}
+
+
+def _owner_field(keys, rows):
+    candidates = [k for k in keys if (any(w in _norm(k) for w in OWNER_WORDS) or _norm(k) in OWNER_KEYS) and not _norm(k).startswith(FLAG_PREFIXES)]
+    candidates.sort(key=lambda k: (_norm(k) != "owner", len(str(k))))
+    for k in candidates:
+        values = [str(r.get(k) or "").strip() for r in rows]
+        filled = [v for v in values if v]
+        if rows and len(filled) * 2 >= len(rows) and sum(1 for v in filled if v.lower() not in FLAG_VALUES) * 2 >= len(filled):
+            return k
+    return None
+
+
+def _review_field(dataset, rows):
+    """Owner-like column (filled in at least half of the rows), else resource group, else subscription. CONFIG['review_by'] wins."""
+    spec = CONFIG.get("review_by")
+    if isinstance(spec, dict) and spec.get(dataset):
+        return spec[dataset], "custom"
+    if isinstance(spec, str) and spec and any(spec in r for r in rows[:300]):
+        return spec, "custom"
+    keys = list(dict.fromkeys(k for r in rows[:300] for k in r))
+    owner = _owner_field(keys, rows[:3000])
+    if owner:
+        return owner, "owner"
+    for wanted in (GROUP_KEYS, SUB_KEYS):
+        found = _find_field(keys, wanted)
+        if found:
+            return found, "group"
+    return None, None
+
+
+def _ccell(field, value, days_fields):
+    """Register cell (html, sort key): one line, long values cut by CSS with the full text in the tooltip."""
+    if value is None or (isinstance(value, str) and not value.strip()) or value in ([], {}):
+        return "<span class='nil'>—</span>", None
+    if isinstance(value, bool):
+        return f"<span class='pill {'ok' if value else 'neutral'}'>{_dt('yes') if value else _dt('no')}</span>", int(value)
+    if isinstance(value, (list, dict)):
+        text = json.dumps(value, ensure_ascii=False, default=str)
+        return f"<span class='mono' title='{html.escape(text[:400])}'>{html.escape(text[:80])}</span>", text[:40].lower()
+    if isinstance(value, str) and NUM_RE.match(value.strip()) and not re.match(r"^-?0\d", value.strip()):
+        number = _num(value)
+        value = int(number) if number is not None and number.is_integer() and "." not in value and "," not in value else number
+    if isinstance(value, (int, float)):
+        text = _fmt(value)
+        if field in days_fields or DAYS_LEFT_RE.search(str(field).split(".")[-1]):
+            tone = "crit" if value <= 0 else "high" if value <= 7 else "med" if value <= 30 else "ok"
+            return f"<span class='pill {tone}'>{html.escape(text)}</span>", value
+        return html.escape(text), value
+    text = str(value).strip()
+    low = text.lower()
+    if DATE_RE.match(text):
+        moment = _date(text)
+        if moment:
+            clock = "" if len(text) <= 10 or moment.strftime('%H:%M') == "00:00" else f" <small>{moment.strftime('%H:%M')}</small>"
+            return f"<span title='{html.escape(text)}'>{moment.strftime('%Y-%m-%d')}{clock}</span>", moment.timestamp()
+    arm = _arm_parts(text)
+    if arm:
+        return f"<span title='{html.escape(text)}'>{html.escape(arm[0])}</span>", arm[0].lower()
+    if low.startswith(("https://", "http://")):
+        return f"<span title='{html.escape(text)}'>{html.escape(re.sub(r'^https?://', '', text).split('/')[0])}</span>", low
+    if GUID_RE.match(text):
+        return f"<span class='mono' title='{html.escape(text)}'>{html.escape(text[:8])}…</span>", low
+    for tone, words in TONE_WORDS.items():
+        if low in words:
+            return f"<span class='pill {tone}'>{html.escape(text)}</span>", low
+    short = _short_label(text)
+    title = f" title='{html.escape(text[:600])}'" if short != text or len(text) > 22 else ""
+    return f"<span{title}>{html.escape(short[:200])}</span>", low[:60]
+
+
+def _register_cols(dataset, rows, skip):
+    """Up to 5 columns for the register: table columns first, those used by rules, KPIs and charts ranked higher."""
+    tables = [t for t in CONFIG.get("tables", []) if t["dataset"] == dataset]
+    cols = list(dict.fromkeys(c for t in tables for c in (t.get("columns") or [])))
+    keys = list(dict.fromkeys(k for r in rows[:300] for k in r))
+    if not cols:
+        cols = keys[:12]
+    score = {}
+
+    def bump(field, points):
+        if field:
+            score[field] = score.get(field, 0) + points
+
+    def walk(cond, points):
+        stack = [cond or {}]
+        while stack:
+            c = stack.pop()
+            stack += c.get("all", []) + c.get("any", []) + ([c["not"]] if "not" in c else [])
+            bump(c.get("field"), points)
+    for r in CONFIG.get("rules", []):
+        if r["dataset"] == dataset:
+            walk(r.get("when"), 3)
+            for ref in re.findall(r"\{([^{}]+)\}", r.get("message") or ""):
+                bump(ref.strip(), 1)
+    for k in CONFIG.get("kpis", []):
+        if k["dataset"] == dataset:
+            walk(k.get("where"), 2)
+            bump(k.get("field"), 2)
+    for c in CONFIG.get("charts", []):
+        if c["dataset"] == dataset:
+            bump(c.get("by"), 1)
+    derived = {d["field"]: d["name"] for d in CONFIG.get("derive", []) if d["dataset"] == dataset}
+    for source_field, name in derived.items():
+        if name in score:
+            bump(source_field, score[name])
+    usable = [c for c in cols if c not in skip and _norm(c) not in ID_KEYS]
+    for c in usable:
+        if len({str(r.get(c)) for r in rows[:300]}) <= 1:
+            bump(c, -2)
+    ranked = sorted(usable, key=lambda c: (-score.get(c, 0), usable.index(c)))[:5]
+    return [c for c in usable if c in ranked]
+
+
+def _numeric_col(rows, field):
+    values = [r.get(field) for r in rows[:300] if r.get(field) not in (None, "")]
+    return bool(values) and all((isinstance(v, (int, float)) and not isinstance(v, bool)) or (isinstance(v, str) and NUM_RE.match(v.strip()) is not None)
+                                for v in values)
+
+
+def _detail(value):
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False, default=str)[:300]
+    return "" if value is None else str(value)[:300]
+
+
+def _report_data(ctx):
+    """Everything the interactive report needs: register items with their checks, KPI/chart/review filters and changes."""
+    now, data, findings = ctx["now"], ctx["data"], ctx["findings"]
+    rules = CONFIG.get("rules", [])
+    rule_ix = {r["id"]: i for i, r in enumerate(rules)}
+    sev_ix = {s: i for i, s in enumerate(SEVERITIES)}
+    by_item = {}
+    for f in findings:
+        if f["rule"] in rule_ix:
+            r = rules[rule_ix[f["rule"]]]
+            by_item.setdefault((r["dataset"], f["item"]), []).append([rule_ix[f["rule"]], f["message"], sev_ix.get(f["severity"], 4)])
+    order = []
+    for s in CONFIG["sources"]:
+        if data.get(s["id"]) is None:
+            continue
+        if any(r["dataset"] == s["id"] for r in rules) or any(t["dataset"] == s["id"] for t in CONFIG.get("tables", [])):
+            order.append(s["id"])
+    counts = {sid: sum(1 for (d, _) in by_item if d == sid) for sid in order}
+    order.sort(key=lambda sid: -counts[sid])
+    dsx = {sid: i for i, sid in enumerate(order)}
+    kpi_list, charts = CONFIG.get("kpis", []), CONFIG.get("charts", [])
+    kpi_n, chart_keys, budget = [0] * len(kpi_list), {}, int(ctx.get("embed_budget") or EMBED_BUDGET)
+    for ci, chart in enumerate(charts):
+        items = _chart_items(chart, data, now) or []
+        chart_keys[ci] = [k for k, _, other in items if not other]
+    datasets, review = [], None
+    for sid in order:
+        rows = data[sid]
+        keys = list(dict.fromkeys(k for r in rows[:300] for k in r))
+        name_f = _name_field(keys)
+        group_f = _find_field(keys, GROUP_KEYS)
+        sub_f = _find_field(keys, SUB_NAME_KEYS)
+        skip = {f for f in (name_f, group_f, sub_f, _find_field(keys, ("subscriptionid",))) if f}
+        cols = _register_cols(sid, rows, skip)
+        days_fields = _days_fields(sid)
+        tables = [t for t in CONFIG.get("tables", []) if t["dataset"] == sid]
+        table_cols = list(dict.fromkeys(c for t in tables for c in (t.get("columns") or [])))
+        rev_f, rev_kind = _review_field(sid, rows) if review is None and any(r["dataset"] == sid for r in rules) else (None, None)
+        items = []
+        for row in rows:
+            key = _row_key(sid, row)
+            checks = sorted(by_item.get((sid, key), []), key=lambda x: (x[2], x[0]))
+            worst = checks[0][2] if checks else len(SEVERITIES)
+            arm = _arm_parts(key) or next((_arm_parts(row.get(f)) for f in keys if _norm(f) in ID_KEYS and row.get(f)), None)
+            name = str(row.get(name_f) or "") if name_f else ""
+            if name.lower().startswith("/subscriptions/"):
+                name = name.rstrip("/").split("/")[-1]
+            name = name or (arm[0] if arm else "") or _row_name(row) or str(key)
+            group = str(row.get(group_f) or "") if group_f else (arm[1] if arm else "")
+            sub = str(row.get(sub_f) or "") if sub_f else ""
+            it = {"id": key, "n": name[:160], "g": " · ".join(x for x in (group, sub) if x)[:160], "w": worst,
+                  "x": [[c[0], c[1][:300]] for c in checks]}
+            if arm:
+                it["u"] = arm[2]
+            kp = [i for i, k in enumerate(kpi_list) if k["dataset"] == sid and _cond(row, k.get("where"), now)
+                  and (k.get("agg", "count") == "count" or (k.get("agg") == "distinct" and row.get(k.get("field")) not in (None, ""))
+                       or _num(row.get(k.get("field"))) is not None)]
+            for i in kp:
+                kpi_n[i] += 1
+            it["kp"] = kp
+            ch = {str(ci): _chart_key(c, row) for ci, c in enumerate(charts) if c["dataset"] == sid and _cond(row, c.get("where"), now)}
+            if ch:
+                it["c"] = ch
+            if rev_f:
+                it["o"] = str(row.get(rev_f) or "").strip()[:120]
+            items.append((it, row))
+        items.sort(key=lambda p: (p[0]["w"], -len(p[0]["x"]), p[0]["n"].lower()))
+        embedded = []
+        for it, row in items:
+            cells = [_ccell(c, row.get(c), days_fields) for c in cols]
+            it["h"], it["s"] = [c[0] for c in cells], [c[1] for c in cells]
+            detail = {f: _detail(row.get(f)) for f in table_cols if f in row or f in keys}
+            for f, v in row.items():
+                if len(detail) >= DETAIL_FIELDS:
+                    break
+                if f not in detail and v not in (None, "", [], {}):
+                    detail[f] = _detail(v)
+            it["r"] = detail
+            size = len(json.dumps(it, ensure_ascii=False, default=str)) + 1
+            if size > budget:
+                break
+            budget -= size
+            embedded.append(it)
+        labels = {f: _label(f) for f in dict.fromkeys(f for it in embedded for f in it["r"])}
+        title = next((t.get("title") for t in tables if t.get("title")), "") or _label(sid)
+        safe = re.sub(r"[^a-zA-Z0-9_-]", "_", sid)
+        datasets.append({"id": sid, "title": title, "total": len(items), "shown": len(embedded), "cols": [{"l": _label(c), "n": _numeric_col(rows, c)} for c in cols],
+                         "fields": cols, "lab": labels, "file": f"{CONFIG.get('file_prefix', 'report')}-{safe}", "csv": (ctx.get("csv") or {}).get(sid, ""),
+                         "items": embedded})
+        if rev_f:
+            review = {"d": dsx[sid], "field": rev_f, "kind": rev_kind, "rows": items}
+    per_rule = {}
+    for f in findings:
+        per_rule[f["rule"]] = per_rule.get(f["rule"], 0) + 1
+    out_rules = [{"t": r.get("title", r["id"]), "s": sev_ix.get(r.get("severity", "medium"), 2), "a": str(r.get("action") or "")[:240],
+                  "d": dsx.get(r["dataset"], -1), "n": per_rule.get(r["id"], 0)} for r in rules]
+    out_kpis = [{"l": k.get("label", k["id"]), "d": dsx.get(k["dataset"], -1), "n": kpi_n[i]} for i, k in enumerate(kpi_list)]
+    out_charts = [{"t": c.get("title") or _label(c["by"]), "d": dsx.get(c["dataset"], -1), "keys": chart_keys.get(ci, [])} for ci, c in enumerate(charts)]
+    chg = {}
+    diff = ctx.get("diff") or {}
+    for name, d in (diff.get("datasets") or {}).items():
+        if name not in dsx:
+            continue
+        for key in d.get("added", []):
+            chg.setdefault(f"{dsx[name]}:{key}", []).append(["added"])
+        for c in d.get("changed", []):
+            for x in c["changes"][:6]:
+                chg.setdefault(f"{dsx[name]}:{c['key']}", []).append(["changed", x["field"], str(x["from"])[:80], str(x["to"])[:80]])
+    return {"datasets": datasets, "rules": out_rules, "kpis": out_kpis, "charts": out_charts, "review": review, "chg": chg, "dsx": dsx}
+
+
+# ----------------------------------------------------------------------------- time series (optional CONFIG["series"])
+SERIES_COLORS = ("var(--chart)", "#d92d20", "#2e90fa", "#101828")
+WEEKDAYS = {"es": ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"], "en": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]}
+
+
+def _series_data(spec, data, now, days):
+    """Bin the rows of a time-series spec: (bins, {entity: [value or None per bin]}), or None when its dataset was not read."""
+    rows = data.get(spec["dataset"])
+    if rows is None:
+        return None
+    hours = max(1, int(spec.get("bin_hours", 1)))
+    start = (now - timedelta(days=days)).replace(minute=0, second=0, microsecond=0)
+    start -= timedelta(hours=start.hour % hours)
+    count = max(1, int((now - start).total_seconds() // (hours * 3600)) + 1)
+    bins = [start + timedelta(hours=hours * i) for i in range(count)]
+    agg, field, by = spec.get("agg", "avg" if spec.get("value") else "count"), spec.get("value"), spec.get("by")
+    cells = {}
+    for r in rows:
+        if not _cond(r, spec.get("where"), now):
+            continue
+        moment = _date(r.get(spec["time"]))
+        if moment is None or moment < start or moment > now:
+            continue
+        index = min(count - 1, int((moment - start).total_seconds() // (hours * 3600)))
+        entity = str(r.get(by) or "") if by else CONFIG["title"]
+        if entity.lower().startswith("/subscriptions/"):
+            entity = entity.rstrip("/").split("/")[-1]
+        number = 1.0 if agg == "count" else _num(r.get(field))
+        if number is None:
+            continue
+        cells.setdefault(entity, {}).setdefault(index, []).append(number)
+    out = {}
+    for entity, by_bin in cells.items():
+        values = [None] * count
+        for i, numbers in by_bin.items():
+            values[i] = round({"avg": sum(numbers) / len(numbers), "sum": sum(numbers), "count": float(len(numbers)),
+                               "max": max(numbers), "min": min(numbers)}.get(agg, sum(numbers) / len(numbers)), 2)
+        out[entity] = values
+    while len(bins) > 1 and out and all(v[-1] is None for v in out.values()):
+        bins.pop()
+        for v in out.values():
+            v.pop()
+    return bins, out
+
+
+def _nice_top(value):
+    if value <= 0:
+        return 1
+    if value <= 100 and value > 50:
+        return 100
+    magnitude = 10 ** max(0, len(str(int(value))) - 1)
+    for step in (1, 2, 2.5, 5, 10):
+        if value <= step * magnitude:
+            return step * magnitude
+    return value
+
+
+def _bin_label(moment, hours, long=False):
+    day = WEEKDAYS.get(CONFIG.get("language", "es"), WEEKDAYS["en"])[moment.weekday()]
+    end = moment + timedelta(hours=hours)
+    return f"{day} {moment.strftime('%d/%m')}" + (f" {moment.strftime('%H:%M')}–{end.strftime('%H:%M')} UTC" if long else "")
+
+
+def _series_line(si, spec, bins, values):
+    """Server-rendered SVG line chart (prints in the PDF without JavaScript) with a dashed threshold and a marker for the inspector."""
+    hours = max(1, int(spec.get("bin_hours", 1)))
+    threshold = _num(spec.get("threshold"))
+    good = spec.get("good", "down")
+
+    def worst(item):
+        numbers = [v for v in item[1] if v is not None]
+        if not numbers:
+            return (1, 0)
+        breach = sum(1 for v in numbers if threshold is not None and ((v > threshold) if good == "down" else (v < threshold)))
+        return (0, -breach, -max(numbers) if good == "down" else min(numbers))
+    ranked = sorted(values.items(), key=lambda kv: (worst(kv), kv[0]))
+    shown = ranked[:max(1, min(4, int(spec.get("limit", 3))))]
+    top = max([v for _, vals in shown for v in vals if v is not None] + ([threshold] if threshold is not None else []) + [0])
+    unit = str(spec.get("unit", ""))
+    top = 100 if unit.strip() == "%" and top <= 100 else _nice_top(top * 1.05)
+    width, height, left, right, upper, lower = 1000, 300, 52, 14, 14, 34
+    plot_w, plot_h = width - left - right, height - upper - lower
+    x = lambda i: left + (plot_w * i / max(1, len(bins) - 1))
+    y = lambda v: upper + plot_h * (1 - v / top)
+    parts = [f"<svg class='ts' viewBox='0 0 {width} {height}' role='img' aria-label='{html.escape(spec.get('title', ''))}' preserveAspectRatio='none'>"]
+    for k in range(5):
+        value = top * k / 4
+        parts.append(f"<line x1='{left}' x2='{width - right}' y1='{y(value):.1f}' y2='{y(value):.1f}' class='g'/>"
+                     f"<text x='{left - 8}' y='{y(value) + 4:.1f}' text-anchor='end'>{html.escape(_fmt(round(value, 2)))}{html.escape(unit)}</text>")
+    long_window = len(bins) * hours > 36
+    day_marks = [i for i, b in enumerate(bins) if b.hour < hours] if long_window else list(range(0, len(bins), max(1, len(bins) // 6)))
+    for i in day_marks:
+        parts.append(f"<line x1='{x(i):.1f}' x2='{x(i):.1f}' y1='{upper}' y2='{height - lower}' class='g'/>"
+                     f"<text x='{x(i) + 4:.1f}' y='{height - 12}'>{html.escape(_bin_label(bins[i], hours) if long_window else bins[i].strftime('%H:%M'))}</text>")
+    if threshold is not None:
+        label = spec.get("threshold_label") or f"{_fmt(threshold)}{unit}"
+        parts.append(f"<line x1='{left}' x2='{width - right}' y1='{y(threshold):.1f}' y2='{y(threshold):.1f}' class='thr'/>"
+                     f"<text x='{width - right}' y='{y(threshold) - 6:.1f}' text-anchor='end' class='thr-t'>{html.escape(str(label))}</text>")
+    legend = []
+    for n, (entity, vals) in enumerate(shown):
+        color = SERIES_COLORS[n % len(SERIES_COLORS)]
+        segment = []
+        for i, v in enumerate(vals + [None]):
+            if v is not None:
+                segment.append(f"{x(i):.1f},{y(v):.1f}")
+            elif segment:
+                parts.append(f"<polyline points='{' '.join(segment)}' style='stroke:{color}' class='ln'/>" if len(segment) > 1 else
+                             f"<circle cx='{segment[0].split(',')[0]}' cy='{segment[0].split(',')[1]}' r='2.5' style='fill:{color}'/>")
+                segment = []
+        numbers = [v for v in vals if v is not None]
+        stats = (f"{_dt('ts_avg')} {_fmt(round(sum(numbers) / len(numbers), 1))}{unit} · {_dt('ts_min')} {_fmt(min(numbers))}{unit} · "
+                 f"{_dt('ts_max')} {_fmt(max(numbers))}{unit} · " if numbers else "") + _dt("ts_bins").replace("{n}", str(len(numbers))).replace("{m}", str(len(vals)))
+        legend.append(f"<li><i style='background:{color}'></i><span><b>{html.escape(entity)}</b><small>{html.escape(stats)}</small></span></li>")
+    parts.append(f"<line class='mk' x1='0' x2='0' y1='{upper}' y2='{height - lower}' visibility='hidden'/></svg>")
+    more = len(values) - len(shown)
+    note = f"<p class='sm'>{html.escape(_dt('ts_more').replace('{n}', str(more)).replace('{k}', str(len(shown))))}</p>" if more > 0 else ""
+    payload = {"t": spec.get("title", ""), "u": unit, "h": hours, "l": [_bin_label(b, hours, True) for b in bins],
+               "s": [[entity, vals] for entity, vals in shown], "x0": left, "w": plot_w}
+    inspector = (f"<div class='tsi'><label for='ts{si}'>{html.escape(_dt('ts_inspect'))}</label>"
+                 f"<input id='ts{si}' type='range' min='0' max='{len(bins) - 1}' value='{len(bins) - 1}' data-ts='{si}'><output for='ts{si}'></output></div>")
+    return "".join(parts) + f"<ul class='tsl'>{''.join(legend)}</ul>{note}{inspector}", payload
+
+
+def _series_strip(spec, bins, values):
+    """Presence strips (heartbeat-style): one row per entity, a cell per bin with data or without; worst first."""
+    hours = max(1, int(spec.get("bin_hours", 1)))
+    total = len(bins)
+    full, gaps, none_ = 0, [], 0
+    for entity, vals in values.items():
+        seen = sum(1 for v in vals if v)
+        if seen == 0:
+            none_ += 1
+        elif seen >= 0.95 * total:
+            full += 1
+        else:
+            gaps.append((seen, entity, vals))
+    gaps.sort()
+    limit = max(1, int(spec.get("limit", 12)))
+    rows = []
+    for seen, entity, vals in gaps[:limit]:
+        rects, start = [], 0
+        for i in range(1, total + 1):
+            if i == total or bool(vals[i]) != bool(vals[start]):
+                rects.append(f"<rect x='{start}' y='0' width='{i - start}' height='1' class='{'on' if vals[start] else 'off'}'/>")
+                start = i
+        rows.append(f"<li><b title='{html.escape(entity)}'>{html.escape(entity)}</b><svg viewBox='0 0 {total} 1' preserveAspectRatio='none'>{''.join(rects)}</svg>"
+                    f"<span>{html.escape(_dt('ts_hours').replace('{n}', str(seen * hours)).replace('{m}', str(total * hours)))}</span></li>")
+    chips = (f"<span><i class='on'></i><b>{_e(full)}</b> {html.escape(_dt('ts_full'))}</span><span><i class='gap'></i><b>{_e(len(gaps))}</b> "
+             f"{html.escape(_dt('ts_gaps'))}</span><span><i class='off'></i><b>{_e(none_)}</b> {html.escape(_dt('ts_none'))}</span>")
+    more = f"<p class='sm'>{html.escape(_dt('ts_strip_more').replace('{n}', str(min(limit, len(gaps)))).replace('{m}', str(len(gaps))))}</p>" if gaps else ""
+    empty = f"<p class='sm'>{html.escape(_dt('ts_no_gaps'))}</p>" if not gaps else ""
+    return f"<div class='hb-chips'>{chips}</div><ul class='hb'>{''.join(rows)}</ul>{empty}{more}"
+
+
+def _series_section(ctx):
+    cards, payload = [], []
+    for spec in CONFIG.get("series", []):
+        result = _series_data(spec, ctx["data"], ctx["now"], ctx["days"])
+        title = html.escape(spec.get("title") or _label(spec.get("value") or spec["dataset"]))
+        sub = html.escape(spec.get("subtitle") or _dt("ts_bin").replace("{h}", str(max(1, int(spec.get("bin_hours", 1))))))
+        if result is None:
+            cards.append(f"<div class='card'><h3>{title}</h3><p class='sm'>{html.escape(_dt('unknown_kpi'))}</p></div>")
+            continue
+        bins, values = result
+        if not values:
+            cards.append(f"<div class='card'><h3>{title}</h3><p class='sm'>{html.escape(_dt('ts_empty'))}</p></div>")
+            continue
+        if spec.get("style") == "strip":
+            cards.append(f"<div class='card'><h3>{title}</h3>{f'<p class=sub>{sub}</p>' if sub else ''}{_series_strip(spec, bins, values)}</div>")
+        else:
+            svg, data = _series_line(len(payload), spec, bins, values)
+            payload.append(data)
+            cards.append(f"<div class='card ts-card'><h3>{title}</h3>{f'<p class=sub>{sub}</p>' if sub else ''}{svg}</div>")
+    return cards, payload
+
+
+def _json_script(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), default=str).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+
+# ----------------------------------------------------------------------------- HTML
 def _html(ctx):
     now, kpis, findings, diff, sources = ctx["now"], ctx["kpis"], ctx["findings"], ctx["diff"], ctx["sources"]
     lang = CONFIG.get("language", "es")
@@ -1205,175 +1862,312 @@ def _html(ctx):
     sig_ink, sig_bg, sig_line = tones[tone]
     tokens.update({"sig-ink": sig_ink, "sig-bg": sig_bg, "sig-line": sig_line})
     root = ":root{" + ";".join(f"--{k}:{v}" for k, v in tokens.items()) + "}"
+    rd = _report_data(ctx)
+    datasets, dsx = rd["datasets"], rd["dsx"]
     rows_total = sum(s.get("rows") or 0 for s in sources if s.get("status") == "OK")
     plural = _dt("sev_n")
     detail = ", ".join(f"{counts[s]} {plural[s][0 if counts[s] == 1 else 1]}" for s in SEVERITIES if counts[s]) or _dt("clean_sub")
     summary = (f"<b>{_e(rows_total)}</b> {_dt('items')} {_dt('in_sources')} <b>{len(sources)}</b> {_dt('sources')[0 if len(sources) == 1 else 1]} · "
-               f"<b>{len(findings)}</b> {_dt('findings_word')[0 if len(findings) == 1 else 1]}")
+               f"<b>{_e(len(findings))}</b> {_dt('findings_word')[0 if len(findings) == 1 else 1]}")
     if diff:
         summary += (f" · <b>{len(diff['new_findings'])}</b> {_t('new').lower()}, <b>{len(diff['resolved_findings'])}</b> "
                     f"{_t('resolved').lower()} {_dt('since')} {esc(str(diff['previous_utc'])[:10])}")
+    stamp = now.strftime("%Y-%m-%d %H:%M")
+    snap_state = _dt("snap_sim") if ctx["simulated"] else _dt("snap_partial") if ctx["status"] == "PARTIAL" else _dt("snap_ok")
     logo = BRAND_LOGO if isinstance(BRAND_LOGO, str) and BRAND_LOGO.startswith("data:image/") else ""
-    mark = (f"<img src='{esc(logo)}' alt='{esc(client or 'logo')}'>" if logo else
-            f"<span class='wordmark'>{esc(client or 'Azure SRE Agent')}</span>")
+    mark = (f"<img src='{esc(logo)}' alt='{esc(client or 'logo')}'>" if logo else f"<span class='wordmark'>{esc(client or 'Azure SRE Agent')}</span>")
     nav = _dt("nav")
+    started = [(i, r) for i, r in enumerate(rd["rules"]) if r["n"]]
+    started.sort(key=lambda p: (p[1]["s"], -p[1]["n"]))
+    review = rd["review"]
+    review_groups = {}
+    if review:
+        for it, _ in review["rows"]:
+            review_groups.setdefault(it.get("o", ""), []).append(it["w"])
+    events = []
+    if diff:
+        names = {}
+        for d in datasets:
+            for it in d["items"]:
+                names[(dsx[d["id"]], it["id"])] = it["n"]
+        main_ds = 0 if datasets else -1
+        def item_ref(key, dsi):
+            name = names.get((dsi, key))
+            label = name or (_arm_parts(key)[0] if _arm_parts(key) else str(key))
+            if name is not None:
+                return f"<button class='linkbtn' type='button' data-open='{esc(key)}' data-od='{dsi}'>{esc(label)}</button>"
+            return f"<b>{esc(label)}</b>"
+        rule_ds = {r["id"]: dsx.get(r["dataset"], main_ds) for r in CONFIG.get("rules", [])}
+        rule_title = {r["id"]: r.get("title", r["id"]) for r in CONFIG.get("rules", [])}
+        for kind, group in (("new", diff["new_findings"]), ("resolved", diff["resolved_findings"])):
+            for f in group:
+                rid = str(f["id"]).split("::", 1)[0]
+                events.append((kind, _badge(f["severity"]), f"{esc(rule_title.get(rid, f['title']))} · " + item_ref(f["item"], rule_ds.get(rid, main_ds))))
+        for name, d in diff["datasets"].items():
+            dsi = dsx.get(name, -1)
+            for key in d["added"]:
+                events.append(("added", "", item_ref(key, dsi)))
+            for key in d["removed"]:
+                events.append(("removed", "", item_ref(key, dsi)))
+            for c in d["changed"]:
+                bits = "; ".join(f"{esc(_label(x['field']))}: {esc(str(x['from']))} → {esc(str(x['to']))}" for x in c["changes"][:2])
+                events.append(("changed", "", item_ref(c["key"], dsi) + f" <small>{bits}</small>"))
+    total_items = sum(d["total"] for d in datasets)
     out = [f"<!doctype html><html lang='{lang}'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>",
-           "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'\">",
+           "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">",
            f"<title>{esc((client + ' · ') if client else '')}{esc(CONFIG['title'])}</title>",
-           f"<style>{FONT_CSS}{root}{DESIGN_CSS}</style></head><body>",
-           f"<header class='bar'><a class='brand' href='#top'>{mark}</a><nav aria-label='{esc(CONFIG["title"])}'>"
-           f"<a href='#summary'>{nav[0]}</a><a href='#findings'>{nav[1]}</a><a href='#data'>{nav[2]}</a><a href='#coverage'>{nav[3]}</a></nav>"
-           f"<div class='acts'><span class='tag'>Azure SRE Agent · {_dt('read_only')}</span>"
-           f"<button class='btn' type='button' data-print>{ICONS['print']}<span class='lbl'>{_dt('print')}</span></button></div></header>",
-           f"<div class='hero' id='top'><div class='hero-in'><div><h1>{esc(CONFIG['title'])}</h1>"]
+           f"<style>{FONT_CSS}{root}{DESIGN_CSS}</style></head><body><div class='shell'>"]
+    idx = [("top", nav["summary"], None), ("start", nav["start"], len(started)), ("register", nav["register"], total_items)]
+    if CONFIG.get("series"):
+        idx.append(("time", nav["time"], None))
+    if review:
+        idx.append(("review", nav["review"], len(review_groups)))
+    idx += [("changes", nav["changes"], len(events) if diff else None), ("sources", nav["sources"], len(sources)), ("how", nav["how"], None)]
+    links = "".join(f"<a href='#{a}'><span>{esc(label)}</span>{'' if n is None else f'<span class=n>{_e(n)}</span>'}</a>" for a, label, n in idx)
+    out.append(f"<aside class='side'><a class='brand' href='#top'>{mark}</a>{f'<div class=cap>{esc(client)} · Azure SRE Agent</div>' if client else ''}"
+               f"<nav class='idx' aria-label='{esc(_dt('index'))}'><div class='h'>{esc(_dt('index'))}</div>{links}</nav>"
+               f"<div class='foot'><div class='snap'><b>{esc(_dt('snapshot'))}</b>{stamp} UTC<br>{esc(snap_state)}</div>"
+               f"<p class='ro'><b>{esc(_dt('read_only'))}.</b> {esc(_dt('ro_note'))}</p>"
+               f"<button class='btn' type='button' data-print>{ICONS['print']}<span class='lbl'>{esc(_dt('print'))}</span></button></div></aside>")
+    out.append(f"<div class='content'><div class='print-head'><span class='ph-brand'>{mark}</span><span class='ph-tag'>Azure SRE Agent · {esc(_dt('read_only'))}</span></div>"
+               f"<div class='hero' id='top'><div class='hero-in'><div><h1>{esc(CONFIG['title'])}</h1>")
     if CONFIG.get("description"):
         out.append(f"<p class='lead'>{esc(CONFIG['description'])}</p>")
-    out.append(f"<p class='sum'>{summary}.</p><div class='meta'>")
-    out.append(f"<span>{_t('generated')}: {now.strftime('%Y-%m-%d %H:%M')} UTC</span><span>{_t('window')}: {ctx['days']} {_t('days')}</span>")
-    out.append(f"<span class='on'>{_t('simulated') if ctx['simulated'] else _t('live')}</span>")
+    out.append(f"<p class='sum'>{summary}.</p><div class='meta'><span class='on'>{esc(_dt('snapshot'))} {stamp} UTC</span>"
+               f"<span>{_t('window')}: {ctx['days']} {_t('days')}</span><span class='on'>{_t('simulated') if ctx['simulated'] else _t('live')}</span>"
+               f"<span>{ICONS['lock']}{esc(_dt('read_only'))}</span>")
     if ctx["status"] == "PARTIAL":
         out.append(f"<span class='on'>{esc(ctx['status'])}</span>")
-    out.append(f"</div></div><aside class='signal'><div class='k'>{_dt('verdict')}</div><b>{verdict}</b><p>{esc(detail)}</p></aside>")
+    out.append(f"</div></div><aside class='signal'><div class='k'>{_dt('verdict')}</div><b>{verdict}</b><p>{esc(detail)}</p>"
+               f"<p class='snapline'>{esc(snap_state)}</p></aside>")
     if findings:
         legend, segs = [], []
-        for s in SEVERITIES:
+        for i, s in enumerate(SEVERITIES):
             if counts[s]:
                 color = SEV_STYLE[s][2]
-                segs.append(f"<i style='width:{100 * counts[s] / len(findings):.2f}%;background:{color}' title='{esc(_dt('sev')[s])}: {counts[s]}'></i>")
-                legend.append(f"<span><i style='background:{color}'></i>{esc(_dt('sev')[s])} <b>{counts[s]}</b></span>")
-        out.append(f"<div class='dist'><div class='track' role='img' aria-label='{esc(detail)}'>{''.join(segs)}</div><div class='legend'>{''.join(legend)}</div></div>")
+                label = f"{_dt('sev')[s]}: {counts[s]}"
+                segs.append(f"<button type='button' data-sevf='{i}' style='width:{100 * counts[s] / len(findings):.2f}%;background:{color}' title='{esc(label)}' aria-label='{esc(label)}'></button>")
+                legend.append(f"<button type='button' data-sevf='{i}'><i style='background:{color}'></i>{esc(_dt('sev')[s])} <b>{_e(counts[s])}</b></button>")
+        out.append(f"<div class='dist'><div class='track'>{''.join(segs)}</div><div class='legend'>{''.join(legend)}</div></div>")
     out.append("</div></div><main>")
-    # KPIs
+    # KPI tiles: every count is a filter of the register
     deltas = {k["id"]: k for k in (diff or {}).get("kpis", [])}
     out.append("<div class='kpis' id='summary'>")
-    for k in kpis or [{"id": "findings", "label": _t("findings"), "value": len(findings), "unit": ""}]:
+    for i, k in enumerate(kpis or []):
+        info = rd["kpis"][i] if i < len(rd["kpis"]) else {"d": -1, "n": 0}
         d = deltas.get(k["id"])
         delta = ""
         if d and d["delta"] is not None:
             arrow = "\u2191" if d["delta"] > 0 else "\u2193" if d["delta"] < 0 else "="
             klass = "better" if d["trend"] == "better" else "worse" if d["trend"] == "worse" else ""
-            delta = f"<div class='delta {klass}'>{arrow} {_e(abs(d['delta']))} · {_dt('kpi_prev')} {_e(d['previous'])}</div>"
+            delta = f"<span class='delta {klass}'>{arrow} {_e(abs(d['delta']))} · {_dt('kpi_prev')} {_e(d['previous'])}</span>"
         unit = f"<small>{esc(k.get('unit', ''))}</small>" if k.get("unit") else ""
-        value = _e(k["value"]) if k["value"] is not None else "—"
-        out.append(f"<div class='kpi'><div class='v'>{value}{unit}</div><div class='l'>{esc(k['label'])}</div>{delta}</div>")
-    out.append("</div>")
+        if k["value"] is None:
+            out.append(f"<button class='kpi' type='button' disabled><span class='v unk'>{esc(_dt('unknown'))}</span><span class='l'>{esc(k['label'])}</span>"
+                       f"<span class='uk'>{esc(_dt('unknown_kpi'))}</span></button>")
+            continue
+        vclass = "warn" if k.get("good") == "down" and isinstance(k["value"], (int, float)) and k["value"] > 0 else ""
+        clickable = info["d"] >= 0 and info["n"] > 0
+        go = ""
+        if clickable:
+            spec_k = (CONFIG.get("kpis") or [{}] * (i + 1))[i]
+            word = _dt("view") if spec_k.get("agg", "count") == "count" else _dt("view_items")
+            go = f"<span class='go'>{esc(word.replace('{n}', _fmt(info['n'])))} \u2192</span>"
+        out.append(f"<button class='kpi' type='button' data-kpi='{i}'{'' if clickable else ' disabled'}><span class='v {vclass}'>{_e(k['value'])}{unit}</span>"
+                   f"<span class='l'>{esc(k['label'])}</span>{delta}{go}</button>")
+    if not kpis:
+        out.append(f"<button class='kpi' type='button' data-sevf=''><span class='v'>{_e(len(findings))}</span><span class='l'>{esc(_t('findings'))}</span></button>")
+    out.append(f"</div><p class='hint'>{esc(_dt('kpi_hint'))}</p>")
+    out.append(f"<div class='evidence'><b>{esc(_dt('evidence_b'))}</b> {esc(_dt('evidence'))}</div>")
     if ctx["simulated"]:
         out.append(f"<div class='sim'>{ICONS['alert']}{_dt('sim_banner')}</div>")
     if ctx["status"] == "PARTIAL":
         out.append(f"<div class='note'>{ICONS['alert']}<span>{_t('partial')}</span></div>")
     for name in ctx["not_evaluated"]:
         out.append(f"<div class='note'>{ICONS['alert']}<span>{esc(name)}: {_t('not_evaluated')}</span></div>")
-    # Overview: findings by rule + changes
-    out.append(f"<section id='findings'><div class='grid2'>")
-    if findings:
-        per_rule = {}
-        for f in findings:
-            per_rule.setdefault(f["rule"], [f["title"], f["severity"], 0])[2] += 1
-        items = [(f"<span class='dot' style='background:{SEV_STYLE.get(sev, SEV_STYLE['info'])[2]}'></span>{esc(title)}", count, SEV_STYLE.get(sev, SEV_STYLE["info"])[2])
-                 for title, sev, count in sorted(per_rule.values(), key=lambda x: (SEVERITIES.index(x[1]) if x[1] in SEVERITIES else 9, -x[2]))]
-        out.append(f"<div class='card'><h3>{_dt('by_rule')}</h3><p class='sub'>{_dt('by_rule_sub')}</p>{_bars(items)}</div>")
+    # Where to start
+    out.append(f"<section id='start'><div class='sh'><h2>{esc(nav['start'])}</h2><p>{esc(_dt('start_sub'))}</p></div>")
+    if started:
+        rows_html = []
+        by_rule_names = {}
+        for d in datasets:
+            for it in d["items"]:
+                for ri, _ in it["x"]:
+                    by_rule_names.setdefault(ri, [])
+                    if len(by_rule_names[ri]) < 3:
+                        by_rule_names[ri].append(it["n"])
+        for ri, r in started[:6]:
+            names_ = by_rule_names.get(ri, [])
+            more = r["n"] - len(names_)
+            ex = "".join(f"<b>{esc(n)}</b>" for n in names_) + (f"<span>{esc(_dt('and_more').replace('{n}', _fmt(more)))}</span>" if more > 0 else "")
+            button = (f"<button class='btn ghost' type='button' data-rule='{ri}'>{esc(_dt('view').replace('{n}', _fmt(r['n'])))}</button>"
+                      if r["d"] >= 0 else "")
+            rows_html.append(f"<div class='start-row'><div class='num'><b>{_e(r['n'])}</b>{_badge(SEVERITIES[r['s']])}</div>"
+                             f"<div><h3>{esc(r['t'])}</h3><p>{esc(r['a'] or _dt('default_action'))}</p><div class='ex'>{ex}</div></div>{button}</div>")
+        rest = started[6:]
+        if rest:
+            rows_html.append("<div class='start-more'>" + " · ".join(
+                f"<button class='linkbtn' type='button' data-rule='{ri}'>{esc(r['t'])} ({_e(r['n'])})</button>" for ri, r in rest) + "</div>")
+        out.append(f"<div class='card flat'>{''.join(rows_html)}</div>")
     else:
         out.append(f"<div class='card'><div class='empty'>{ICONS['check']}<div><b>{_dt('clean')}</b><span class='sm'>{_dt('clean_sub')}</span></div></div></div>")
-    out.append(f"<div class='card'><h3>{_t('changes')}</h3>")
-    if diff is None:
-        out.append(f"<p class='sub'>{_t('first_run')}</p>")
-    else:
-        out.append(f"<p class='sub'>{_t('prev')} {esc(str(diff['previous_utc'])[:16].replace('T', ' '))} UTC.</p>")
-        out.append(f"<div class='tiles'><div class='tile'><b>{len(diff['new_findings'])}</b><span>{_dt('new_items')}</span></div>"
-                   f"<div class='tile'><b>{len(diff['resolved_findings'])}</b><span>{_dt('resolved_items')}</span></div></div><ul class='list'>")
-        for label, items in ((_t("new"), diff["new_findings"]), (_t("resolved"), diff["resolved_findings"])):
-            for i in items[:5]:
-                out.append(f"<li>{_badge(i['severity'])}<span><b>{esc(label)}</b> · {esc(i['title'])}: {esc(i.get('name') or i['item'])}</span></li>")
-        out.append("</ul>")
-    out.append("</div></div>")
-    # Charts
     charts = []
-    for chart in CONFIG.get("charts", []):
+    for ci, chart in enumerate(CONFIG.get("charts", [])):
         items = _chart_items(chart, ctx["data"], now)
-        if items:
-            label = chart.get("title") or _label(chart["by"])
-            sub = chart.get("subtitle", "")
-            charts.append(f"<div class='card'><h3>{esc(label)}</h3>{f'<p class=sub>{esc(sub)}</p>' if sub else ''}"
-                          f"{_bars([(f'<span title={chr(39)}{esc(k)}{chr(39)}>{_breakable(_short_label(k))}</span>', v, None) for k, v in items], chart.get('unit', ''))}</div>")
-    if charts:
-        out.append(f"<div class='grid2' style='margin-top:16px'>{''.join(charts)}</div>")
-    # Findings register
-    if findings:
-        rules_seen = list(dict.fromkeys((f["rule"], f["title"]) for f in findings))
-        filters = (f"<select data-f='sev' aria-label='{_t('severity')}'><option value=''>{_dt('all_sev')}</option>"
-                   + "".join(f"<option value='{s}'>{esc(_dt('sev')[s])} ({counts[s]})</option>" for s in SEVERITIES if counts[s]) + "</select>"
-                   + f"<select data-f='rule' aria-label='{_t('rule')}'><option value=''>{_dt('all_rules')}</option>"
-                   + "".join(f"<option value='{esc(r)}'>{esc(t)}</option>" for r, t in rules_seen) + "</select>")
-        body = []
-        for f in findings[:500]:
-            chips = "".join(f"<span>{esc(_label(k))}: <b>{esc(_fmt(v))}</b></span>" for k, v in (f.get("row") or {}).items() if v not in (None, ""))
-            body.append(f"<tr data-sev='{esc(f['severity'])}' data-rule='{esc(f['rule'])}'>"
-                        f"<td data-raw='{esc(f['severity'])}' data-n='{SEVERITIES.index(f['severity']) if f['severity'] in SEVERITIES else 9}'>{_badge(f['severity'])}</td>"
-                        f"<td data-raw='{esc(f['title'])}'>{esc(f['title'])}</td>"
-                        + _item_td(f)
-                        + 
-f"<td data-raw='{esc(f['message'])}' class='wide'>{esc(f['message'])}{f'<div class=chips>{chips}</div>' if chips else ''}</td></tr>")
-        head = [(_t("severity"), "severity", ""), (_t("rule"), "rule", ""), (_t("item"), "item", ""), (_t("detail"), "message", "")]
-        out.append(f"<section style='margin-top:28px'><div class='sh'><h2>{_dt('detail_findings')} ({len(findings)})</h2><p>{_dt('detail_findings_sub')}</p></div>"
-                   + _table_card("", "", head, body, CONFIG.get("file_prefix", "report") + "-findings", filters) + "</section>")
-    out.append("</section>")
-    # Data tables
-    tables_html = []
-    for t in CONFIG.get("tables", []):
-        rows = ctx["data"].get(t["dataset"])
-        if rows is None:
+        if not items:
             continue
-        rows = [r for r in rows if _cond(r, t.get("where"), now)]
-        if t.get("sort"):
-            rows.sort(key=lambda r: (_num(r.get(t["sort"])) if _num(r.get(t["sort"])) is not None else str(r.get(t["sort"], ""))), reverse=bool(t.get("desc")))
-        cols = t.get("columns") or (list(rows[0].keys())[:8] if rows else [])
-        limit = int(t.get("limit", 50))
-        days_fields = _days_fields(t["dataset"])
-        sample = rows[:limit]
-        numeric_cols = {c for c in cols if sample and all(isinstance(r.get(c), (int, float)) or (isinstance(r.get(c), str) and NUM_RE.match(r.get(c) or "")) or r.get(c) in (None, "") for r in sample) and any(r.get(c) not in (None, "") for r in sample)}
-        head = [(_label(c), c, "n" if c in numeric_cols else "") for c in cols]
-        body = ["<tr>" + "".join(_td(c, r.get(c), days_fields) for c in cols) + "</tr>" for r in sample]
-        subtitle = f"{_t('showing')} {min(limit, len(rows))} {_t('of')} {len(rows)}"
-        tables_html.append(_table_card(t.get("title", t["dataset"]), subtitle, head, body,
-                                       CONFIG.get("file_prefix", "report") + "-" + re.sub(r"[^a-zA-Z0-9_-]", "_", t.get("title", t["dataset"]))[:40]))
-    if tables_html:
-        out.append(f"<section id='data'><div class='sh'><h2>{nav[2]}</h2></div><div style='display:grid;gap:16px'>{''.join(tables_html)}</div></section>")
+        top = max((v for _, v, _ in items if isinstance(v, (int, float))), default=0) or 1
+        clickable = rd["charts"][ci]["d"] >= 0
+        bars = []
+        for key, value, other in items:
+            width = max(0.0, min(100.0, 100.0 * (value or 0) / top))
+            label = f"<span class='bl' title='{esc(key)}'>{esc(_short_label(key))}</span><span class='bt'><i style='width:{width:.1f}%'></i></span><b>{_e(value)}{esc(chart.get('unit', ''))}</b>"
+            bars.append(f"<button class='brow' type='button' data-chart='{ci}' data-key='{'' if other else esc(key)}'>{label}</button>" if clickable
+                        else f"<div class='brow'>{label}</div>")
+        sub = chart.get("subtitle") or ""
+        hint = f"<span class='ix'>{esc(_dt('charts_sub'))}</span>" if clickable else ""
+        charts.append(f"<div class='card'><h3>{esc(chart.get('title') or _label(chart['by']))}</h3><p class='sub'>{esc(sub)}{' ' if sub and hint else ''}{hint}</p><div class='bars'>{''.join(bars)}</div></div>")
+    if charts:
+        out.append(f"<div class='grid2' style='margin-top:14px'>{''.join(charts)}</div>")
+    out.append("</section>")
+    # Register with inspector
+    single = len(datasets) == 1
+    reg_title = datasets[0]["title"] if single else nav["register"]
+    out.append(f"<section id='register'><div class='sh'><h2>{esc(reg_title)}</h2><p>{esc(_dt('reg_n').replace('{n}', _fmt(total_items)))} <span class='ix'>{esc(_dt('reg_sub'))}</span></p></div><div class='card flat'>")
+    if not single and datasets:
+        out.append("<div class='reg-head'><div class='tabs'>" + "".join(
+            f"<button type='button' data-d='{i}'>{esc(d['title'])}<span class='n'>{_e(d['total'])}</span></button>" for i, d in enumerate(datasets)) + "</div></div>")
+    for i, d in enumerate(datasets):
+        head = (f"<th data-c='-1' scope='col'>{esc(_t('item'))}</th><th data-c='-2' scope='col'>{esc(_dt('priority'))}</th>"
+                + "".join(f"<th data-c='{j}' scope='col'{' class=n' if c['n'] else ''} title='{esc(c['l'])}'>{esc(c['l'])}</th>" for j, c in enumerate(d["cols"])))
+        colgroup = "<colgroup><col style='width:27%'><col style='width:116px'>" + "".join("<col style='width:112px'>" if c["n"] else "<col>" for c in d["cols"]) + "</colgroup>"
+        out.append(f"<div class='rp' data-d='{i}'{'' if i == 0 else ' hidden'}><div class='tools'>"
+                   f"<div class='sevs' role='group' aria-label='{esc(_dt('priority'))}'></div>"
+                   f"<input class='f-q' type='search' placeholder='{esc(_dt('search'))}' aria-label='{esc(_dt('search'))}'>"
+                   f"<span class='chip-on' hidden><span></span><button type='button' aria-label='{esc(_dt('clear'))}' title='{esc(_dt('clear'))}'>{ICONS['close']}</button></span>"
+                   f"<button class='btn ghost f-csv' type='button'>{ICONS['download']}<span class='lbl'>{esc(_dt('export'))}</span></button><span class='cnt'></span></div>"
+                   f"<div class='wrap'><table class='rt'>{colgroup}<thead><tr>{head}</tr></thead><tbody></tbody></table></div>"
+                   f"<div class='more-row' hidden><button class='btn ghost' type='button'></button></div>"
+                   f"<noscript><p class='sm' style='padding:12px 20px'>{esc(_dt('noscript'))}</p></noscript></div>")
+    if not datasets:
+        out.append(f"<p class='sm' style='padding:16px 20px'>{esc(_t('not_evaluated'))}</p>")
+    out.append("</div></section>")
+    # Over time (optional series)
+    series_cards, series_payload = _series_section(ctx) if CONFIG.get("series") else ([], [])
+    if series_cards:
+        out.append(f"<section id='time'><div class='sh'><h2>{esc(nav['time'])}</h2><p>{esc(_dt('ts_sub'))}</p></div>"
+                   f"<div style='display:grid;gap:14px'>{''.join(series_cards)}</div></section>")
+    # Review by owner or group
+    if review:
+        label = _label(review["field"])
+        first = label.split(" ")[0]
+        lowered = label if (first.isupper() and len(first) > 1) else label[:1].lower() + label[1:]
+        title = _dt("review_owner") if review["kind"] == "owner" else _dt("review_by").replace("{label}", lowered)
+        present = [j for j, s in enumerate(SEVERITIES) if any(w == j for ws in review_groups.values() for w in ws)]
+        ordered = sorted(review_groups.items(), key=lambda kv: tuple(-sum(1 for w in kv[1] if w == j) for j in present) + (-len(kv[1]), kv[0].lower()))
+        head = (f"<th scope='col'>{esc(label)}</th><th class='n' scope='col' style='width:112px'>{esc(_dt('items_col'))}</th>"
+                f"<th class='mixc' scope='col' style='width:22%'>{esc(_dt('mix'))}</th>"
+                + "".join(f"<th class='n hide-s' scope='col' style='width:84px'>{esc(_dt('sev')[SEVERITIES[j]])}</th>" for j in present)
+                + f"<th class='n' scope='col' style='width:112px'>{esc(_dt('no_findings'))}</th>")
+        body = []
+        for value, ws in ordered[:15]:
+            shown = value or _dt("empty")
+            cells = [f"<td class='g' title='{esc(shown)}'>{esc(shown)}</td>",
+                     f"<td class='n'><button class='cbtn' type='button' data-grp='{esc(value)}' data-s=''>{_e(len(ws))}</button></td>"]
+            mix = "".join(f"<i style='width:{100 * sum(1 for w in ws if w == j) / len(ws):.1f}%;background:{SEV_STYLE[SEVERITIES[j]][2]}'></i>" for j in present)
+            clean_n = sum(1 for w in ws if w >= len(SEVERITIES))
+            mix += f"<i style='width:{100 * clean_n / len(ws):.1f}%;background:#12b76a'></i>" if clean_n else ""
+            cells.append(f"<td class='mixc'><div class='mixbar'>{mix}</div></td>")
+            for j in present:
+                n = sum(1 for w in ws if w == j)
+                cells.append(f"<td class='n hide-s'>" + (f"<button class='cbtn' type='button' data-grp='{esc(value)}' data-s='{j}'>{_e(n)}</button>" if n else "<span class='zero'>0</span>") + "</td>")
+            cells.append("<td class='n'>" + (f"<button class='cbtn' type='button' data-grp='{esc(value)}' data-s='{len(SEVERITIES)}'>{_e(clean_n)}</button>" if clean_n else "<span class='zero'>0</span>") + "</td>")
+            body.append("<tr>" + "".join(cells) + "</tr>")
+        more = len(ordered) - 15
+        foot = f"<p class='sm' style='padding:10px 20px'>{esc(_dt('more_groups').replace('{n}', _fmt(more)))}</p>" if more > 0 else ""
+        out.append(f"<section id='review'><div class='sh'><h2>{esc(title)}</h2><p>{esc(_dt('review_sub'))} <span class='ix'>{esc(_dt('review_ix'))}</span></p></div><div class='card flat'>"
+                   f"<table class='gt'><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table>{foot}</div></section>")
+    # Changes since the previous report (event log)
+    out.append(f"<section id='changes'><div class='sh'><h2>{esc(_t('changes'))}</h2>")
+    if diff is None:
+        out.append(f"</div><div class='card'><p class='sm' style='margin:0'>{esc(_dt('first_run'))}</p></div></section>")
     else:
-        out.append("<span id='data'></span>")
-    # Data changes since previous run
-    if diff and any(d["added"] or d["removed"] or d["changed"] for d in diff["datasets"].values()):
-        blocks = []
-        for name, d in diff["datasets"].items():
-            if not (d["added"] or d["removed"] or d["changed"]):
-                continue
-            rows = []
-            for c in d["changed"][:40]:
-                for x in c["changes"][:4]:
-                    rows.append(f"<tr><td>{esc(c['key'])}</td><td>{esc(_label(x['field']))}</td><td>{esc(str(x['from']))}</td><td>{esc(str(x['to']))}</td></tr>")
-            table = (f"<div class='wrap'><table><thead><tr><th>{_dt('key')}</th><th>{_t('field')}</th><th>{_t('before')}</th><th>{_t('after')}</th></tr></thead>"
-                     f"<tbody>{''.join(rows)}</tbody></table></div>") if rows else ""
-            added = "".join(f"<li><span class='pill ok'>+</span><span>{esc(k)}</span></li>" for k in d["added"][:10])
-            removed = "".join(f"<li><span class='pill neutral'>\u2212</span><span>{esc(k)}</span></li>" for k in d["removed"][:10])
-            blocks.append(f"<details open><summary>{esc(name)} · {_t('added')} {len(d['added'])} · {_t('removed')} {len(d['removed'])} · {_t('changed')} {len(d['changed'])}</summary>"
-                          f"<ul class='list' style='margin:10px 0'>{added}{removed}</ul>{table}</details>")
-        out.append(f"<section><div class='sh'><h2>{_dt('data_changes')}</h2><p>{_dt('changes_sub')}</p></div><div class='card'>{''.join(blocks)}</div></section>")
-    # Coverage
+        kinds = [k for k in ("new", "resolved", "added", "removed", "changed") if any(e[0] == k for e in events)]
+        chips = f"<button type='button' class='on' data-ev=''>{esc(_dt('ev_all'))} {_e(len(events))}</button>" + "".join(
+            f"<button type='button' data-ev='{k}'>{esc(_dt('ev')[k])} {_e(sum(1 for e in events if e[0] == k))}</button>" for k in kinds)
+        items_html = "".join(f"<li data-k='{k}'><span class='k'>{esc(_dt('ev')[k])}</span><span class='sv'>{b}</span><span class='t'>{t}</span></li>" for k, b, t in events[:200])
+        out.append(f"<p>{esc(_dt('events_sub').replace('{d}', str(diff['previous_utc'])[:16].replace('T', ' ')))}</p></div><div class='card'>"
+                   + (f"<div class='ev-tools'>{chips}</div><ul class='ev'>{items_html}</ul>" if events else f"<p class='sm' style='margin:0'>{esc(_dt('clean_sub'))}</p>")
+                   + "</div></section>")
+    # Coverage and sources, with receipts
     cov = []
     for s in sources:
-        st = s.get("status", "")
-        tone_s = "ok" if st == "OK" else "med" if st in ("PARTIAL", "EMPTY") else "crit"
+        st_ = s.get("status", "")
+        tone_s = "ok" if st_ == "OK" else "med" if st_ in ("PARTIAL", "EMPTY") else "crit"
         info = s.get("error") or s.get("warning") or (f"{s.get('file')} ({s.get('file_modified_utc')})" if s.get("file") else "")
-        cov.append(f"<tr><td><b>{esc(s['id'])}</b></td><td>{esc(s['type'])}</td><td><span class='pill {tone_s}'>{esc(st)}</span></td>"
-                   f"<td class='n' data-n='{s.get('rows') or 0}'>{_e(s.get('rows'))}</td><td class='wide'>{esc(str(info))}</td></tr>")
-    out.append(f"<section id='coverage'><div class='sh'><h2>{_t('coverage')}</h2><p>{_t('footer')}</p></div><div class='card flat'><div class='wrap' style='border-top:0'><table>"
-               f"<thead><tr><th>{_t('source')}</th><th>{_t('type')}</th><th>{_t('status')}</th><th class='n'>{_t('rows')}</th><th>{_t('detail')}</th></tr></thead>"
-               f"<tbody>{''.join(cov)}</tbody></table></div></div></section></main>")
+        rows_cell = _e(s.get("rows")) if s.get("status") == "OK" else esc(_dt("unknown"))
+        cov.append(f"<tr><td><b>{esc(s['id'])}</b></td><td class='hide-s'>{esc(s['type'])}</td><td><span class='pill {tone_s}'>{esc(st_)}</span></td>"
+                   f"<td class='n' data-l='{esc(_t('rows'))}'>{rows_cell}</td><td>{esc(str(info))}</td></tr>")
+    receipts = [esc(_dt("rec_snapshot").replace("{d}", stamp).replace("{w}", str(ctx["days"])).replace("{tool}", CONFIG["tool_name"]).replace("{v}", TOOL_VERSION))]
+    for d in datasets:
+        csv_name = d.get("csv") or ""
+        if d["shown"] < d["total"]:
+            receipts.append(esc(_dt("rec_cap").replace("{title}", d["title"]).replace("{n}", _fmt(d["shown"])).replace("{m}", _fmt(d["total"])).replace("{file}", csv_name)))
+        elif csv_name:
+            receipts.append(esc(_dt("rec_csv").replace("{title}", d["title"]).replace("{m}", _fmt(d["total"])).replace("{file}", csv_name)))
+    if ctx["not_evaluated"]:
+        receipts.append(esc(_dt("rec_not_eval").replace("{rules}", ", ".join(ctx["not_evaluated"]))))
+    receipts.append(esc(_dt("rec_unknown")))
+    out.append(f"<section id='sources'><div class='sh'><h2>{esc(nav['sources'])}</h2><p>{esc(_dt('sources_sub'))}</p></div><div class='card flat'>"
+               f"<table class='st'><thead><tr><th scope='col' style='width:20%'>{_t('source')}</th><th class='hide-s' scope='col' style='width:18%'>{_t('type')}</th>"
+               f"<th scope='col' style='width:15%'>{_t('status')}</th><th class='n' scope='col' style='width:12%'>{_t('rows')}</th><th scope='col'>{_t('detail')}</th></tr></thead>"
+               f"<tbody>{''.join(cov)}</tbody></table><div style='padding:4px 20px 16px'><h3 style='margin:12px 0 0;font-size:14px'>{esc(_dt('receipts'))}</h3>"
+               f"<ul class='receipts'>{''.join(f'<li>{r}</li>' for r in receipts)}</ul>"
+               f"<h3 class='ix' style='margin:16px 0 0;font-size:14px'>{esc(_dt('wp'))}</h3><p class='sm ix' style='margin:4px 0 0'>{esc(_dt('wp_sub'))}</p><div class='downloads ix'>"
+               + "".join(f"<button class='btn ghost' type='button' data-dl='items' data-d='{i}'>{ICONS['download']}{esc(_dt('wp_items').replace('{title}', d['title']))}</button>" for i, d in enumerate(datasets))
+               + f"<button class='btn ghost' type='button' data-dl='coverage'>{ICONS['download']}{esc(_dt('wp_cov'))}</button>"
+               f"<button class='btn ghost' type='button' data-dl='json'>{ICONS['download']}{esc(_dt('wp_json'))}</button></div></div></div></section>")
+    # How it's calculated (closed by default)
+    rule_rows = "".join(f"<tr><td>{_badge(r.get('severity', 'medium'))}</td><td><b>{esc(r.get('title', r['id']))}</b></td>"
+                        f"<td data-l='{esc(_dt('condition'))}'>{esc(_human(r.get('when')))}</td>"
+                        f"<td data-l='{esc(_dt('action'))}'>{esc(str(r.get('action') or _dt('default_action')))}</td></tr>" for r in CONFIG.get("rules", []))
+    agg_words = _dt("agg")
+    kpi_rows = []
+    for k in CONFIG.get("kpis", []):
+        agg = k.get("agg", "count")
+        calc = agg_words.get(agg, agg) + (f" {_label(k['field'])}" if k.get("field") and agg != "count" else "")
+        if k.get("where"):
+            calc += f" {_dt('where')} {_human(k['where'])}"
+        better = _dt("lower") if k.get("good") == "down" else _dt("higher") if k.get("good") == "up" else ""
+        kpi_rows.append(f"<tr><td><b>{esc(k.get('label', k['id']))}</b></td><td data-l='{esc(_dt('calculation'))}'>{esc(calc)}</td><td>{esc(better)}</td></tr>")
+    keys_text = "; ".join(f"{name}: {', '.join(_label(f) for f in fields)}" for name, fields in (CONFIG.get("keys") or {}).items())
+    compare = _dt("how_compare_txt").replace("{keys}", keys_text or "—") if CONFIG.get("history", "none") != "none" or ctx["simulated"] else _dt("how_compare_none")
+    out.append(f"<section id='how'><details class='how'><summary>{esc(nav['how'])}</summary><div class='how-body'><p class='sm'>{esc(_dt('how_sub'))}</p>"
+               f"<div><h4>{esc(_dt('verdict'))}</h4><p>{esc(_dt('how_verdict'))}</p></div>"
+               + (f"<div><h4>{esc(_dt('how_rules'))}</h4><table><thead><tr><th style='width:96px'>{esc(_t('severity'))}</th><th style='width:24%'>{esc(_t('rule'))}</th>"
+                  f"<th>{esc(_dt('condition'))}</th><th style='width:30%'>{esc(_dt('action'))}</th></tr></thead><tbody>{rule_rows}</tbody></table></div>" if rule_rows else "")
+               + (f"<div><h4>{esc(_dt('how_kpis'))}</h4><table><thead><tr><th style='width:28%'>{esc(_dt('how_kpis'))}</th><th>{esc(_dt('calculation'))}</th>"
+                  f"<th style='width:18%'></th></tr></thead><tbody>{''.join(kpi_rows)}</tbody></table></div>" if kpi_rows else "")
+               + f"<div><h4>{esc(_dt('how_compare'))}</h4><p>{esc(compare)}</p></div></div></details></section></main>")
     foot_logo = f"<img src='{esc(logo)}' alt=''>" if logo and not brand.get("logo_on_dark") else ""
     out.append(f"<footer><div class='fl'>{foot_logo}<span>{_dt('generated_by')} · {_dt('read_only')} · {esc(CONFIG['tool_name'])} v{TOOL_VERSION} · "
-               f"{now.strftime('%Y-%m-%d %H:%M')} UTC{(' · ' + esc(client)) if client else ''}</span></div></footer>")
-    out.append(f"<script>{DESIGN_JS}</script></body></html>")
+               f"{stamp} UTC{(' · ' + esc(client)) if client else ''}</span></div></footer></div></div>")
+    out.append(f"<aside class='insp' id='insp' role='dialog' aria-modal='false' aria-labelledby='insp-t' aria-hidden='true'><div class='ih'></div><div class='ib'></div></aside>")
+    js_text = {k: _dt(k) for k in ("count", "more", "filter", "none_match", "no_findings", "checks", "checks_col", "suggested", "default_action", "no_checks",
+                                    "what", "details", "portal", "close", "prev_item", "next_item", "item_changes", "empty", "others", "ev", "priority")}
+    js_text["item"] = _t("item")
+    js_text["all_items"] = _dt("all_items")
+    payload = {"t": js_text, "loc": "es-ES" if lang == "es" else "en-US", "page": REGISTER_PAGE, "print": PRINT_ROWS, "main": 0,
+               "sev": [{"label": _dt("sev")[s], "ink": SEV_STYLE[s][0], "soft": SEV_STYLE[s][1], "dot": SEV_STYLE[s][2]} for s in SEVERITIES],
+               "ds": [{k: d[k] for k in ("id", "title", "cols", "lab", "file", "items")} for d in datasets],
+               "rules": [{k: r[k] for k in ("t", "s", "a", "d")} for r in rd["rules"]], "kpis": [{k: x[k] for k in ("l", "d")} for x in rd["kpis"]],
+               "charts": rd["charts"], "review": {"d": review["d"]} if review else None, "chg": rd["chg"], "series": series_payload,
+               "cov": [[s_.get("id"), s_.get("type"), s_.get("status"), s_.get("rows") if s_.get("status") == "OK" else None,
+                        str(s_.get("error") or s_.get("warning") or "")[:300]] for s_ in sources],
+               "cov_head": [_t("source"), _t("type"), _t("status"), _t("rows"), _t("detail")], "prefix": CONFIG.get("file_prefix", "report"),
+               "icons": {"up": ICONS["up"], "down": ICONS["down"], "close": ICONS["close"]}}
+    out.append(f"<script type='application/json' id='rd'>{_json_script(payload)}</script><script>{DESIGN_JS}</script></body></html>")
     return "\n".join(out)
-
 
 def _pdf(html_text, path):
     """Print the same HTML to PDF with the headless Chromium that ships with Azure SRE Agent (Playwright)."""
@@ -1404,8 +2198,8 @@ def _pdf(html_text, path):
             try:
                 page = browser.new_page(viewport={"width": 1280, "height": 900})
                 page.route(re.compile(r"^https?://"), lambda route: route.abort())
-                page.set_content(html_text, wait_until="load")
                 page.emulate_media(media="print")
+                page.set_content(html_text, wait_until="load")
                 page.pdf(path=str(path), format="A4", landscape=landscape, print_background=True,
                          margin={"top": "12mm", "bottom": "14mm", "left": "10mm", "right": "10mm"},
                          display_header_footer=True, header_template="<span></span>", footer_template=footer)
@@ -1417,163 +2211,487 @@ def _pdf(html_text, path):
 
 
 # ----------------------------------------------------------------------------- outputs
+# Every file this tool writes stays within MAX_ARTIFACT_BYTES, the size the agent thread shares reliably: CSV files are split
+# into parts (every row kept), the HTML register embeds fewer items (and says so), and the JSON points to the CSV files.
+MAX_ARTIFACT_BYTES = 4_800_000
+
+
+def _csv_parts(base, header, rows):
+    """Write rows as UTF-8 CSV files of at most MAX_ARTIFACT_BYTES each; the header repeats in every part and no row is lost."""
+    def encode(values):
+        buffer = io.StringIO()
+        csv.writer(buffer).writerow(["" if v is None else v for v in values])
+        return buffer.getvalue().encode("utf-8")
+    head = b"\xef\xbb\xbf" + encode(header)
+    parts, chunk, size = [], [], len(head)
+    for row in rows:
+        line = encode(row)
+        if chunk and size + len(line) > MAX_ARTIFACT_BYTES:
+            parts.append(chunk)
+            chunk, size = [], len(head)
+        chunk.append(line)
+        size += len(line)
+    parts.append(chunk)
+    paths = []
+    for n, lines in enumerate(parts, 1):
+        path = base.with_name(base.stem + (f"-part{n}" if len(parts) > 1 else "") + base.suffix)
+        path.write_bytes(head + b"".join(lines))
+        paths.append(path)
+    return paths
+
+
+def _json_artifact(ctx, snapshot, findings_paths, data_paths):
+    doc = {"summary": ctx["summary"], "comparison": ctx["diff"], "snapshot": snapshot}
+    text = json.dumps(doc, ensure_ascii=False, indent=1, default=str)
+    if len(text.encode("utf-8")) <= MAX_ARTIFACT_BYTES:
+        return text
+    names = lambda paths: ", ".join(p.name for p in paths)
+    doc["snapshot"] = dict(snapshot, findings=f"{len(snapshot['findings'])} findings, every one in {names(findings_paths)}",
+                           datasets={n: f"{len(rows)} rows, all in {names(data_paths.get(n, []))}" for n, rows in snapshot["datasets"].items()})
+    text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), default=str)
+    if len(text.encode("utf-8")) <= MAX_ARTIFACT_BYTES or not ctx["diff"]:
+        return text
+    diff = ctx["diff"]
+    doc["comparison"] = dict(diff, new_findings=diff["new_findings"][:500], resolved_findings=diff["resolved_findings"][:500],
+                             lists_cut_to_500={"new_findings": len(diff["new_findings"]), "resolved_findings": len(diff["resolved_findings"])})
+    return json.dumps(doc, ensure_ascii=False, separators=(",", ":"), default=str)
+
+
 def _write_outputs(ctx, snapshot):
     root = Path.cwd()
     folder = root / CONFIG["tool_name"]
     folder.mkdir(parents=True, exist_ok=True)
     stamp = ctx["now"].strftime("%Y%m%dT%H%M%SZ")
     prefix = ("selftest-" if ctx["simulated"] else "") + CONFIG.get("file_prefix", CONFIG["tool_name"])
-    html_path, json_path, csv_path = (folder / f"{prefix}-{stamp}.html", folder / f"{prefix}-{stamp}.json", folder / f"{prefix}-{stamp}-findings.csv")
-    html_text = _html(ctx)
-    html_path.write_text(html_text, encoding="utf-8")
-    pdf_path = folder / f"{prefix}-{stamp}.pdf"
-    ctx["pdf"] = _pdf(html_text, pdf_path)
-    files = [html_path] + ([pdf_path] if ctx["pdf"] == "OK" and pdf_path.exists() else []) + [json_path, csv_path]
-    json_path.write_text(json.dumps({"summary": ctx["summary"], "comparison": ctx["diff"], "snapshot": snapshot}, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
-    with csv_path.open("w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["severity", "rule", "title", "item", "message"])
-        for f in ctx["findings"]:
-            writer.writerow([f["severity"], f["rule"], f["title"], f["item"], f["message"]])
+    html_path, json_path, pdf_path = folder / f"{prefix}-{stamp}.html", folder / f"{prefix}-{stamp}.json", folder / f"{prefix}-{stamp}.pdf"
+    findings_paths = _csv_parts(folder / f"{prefix}-{stamp}-findings.csv", ["severity", "rule", "title", "item", "message"],
+                                ([f["severity"], f["rule"], f["title"], f["item"], f["message"]] for f in ctx["findings"]))
+    data_paths = {}
     for name, rows in ctx["data"].items():
         if not rows:
             continue
-        path = folder / f"{prefix}-{stamp}-{re.sub(r'[^a-zA-Z0-9_-]', '_', name)}.csv"
         fields = list(dict.fromkeys(k for r in rows[:2000] for k in r))
-        with path.open("w", encoding="utf-8-sig", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
-            writer.writeheader()
-            writer.writerows(rows)
-        files.append(path)
+        data_paths[name] = _csv_parts(folder / f"{prefix}-{stamp}-{re.sub(r'[^a-zA-Z0-9_-]', '_', name)}.csv", fields,
+                                      ([r.get(f) for f in fields] for r in rows))
+    ctx["csv"] = {name: ", ".join(p.name for p in paths) for name, paths in data_paths.items()}
+    budget = EMBED_BUDGET
+    for _ in range(6):
+        ctx["embed_budget"] = budget
+        html_text = _html(ctx)
+        if len(html_text.encode("utf-8")) <= MAX_ARTIFACT_BYTES:
+            break
+        budget //= 2
+    html_path.write_text(html_text, encoding="utf-8")
+    ctx["pdf"] = _pdf(html_text, pdf_path)
+    if ctx["pdf"] == "OK" and pdf_path.exists() and pdf_path.stat().st_size > MAX_ARTIFACT_BYTES:
+        pdf_path.unlink()
+        ctx["pdf"] = "skipped: the PDF passed the 4,800,000-byte file limit; the HTML has the same report and its Print button"
+    json_path.write_text(_json_artifact(ctx, snapshot, findings_paths, data_paths), encoding="utf-8")
+    files = [html_path] + ([pdf_path] if ctx["pdf"] == "OK" and pdf_path.exists() else []) + [json_path] + findings_paths
+    core = len(files)
+    files += [p for paths in data_paths.values() for p in paths]
     match = re.search(r"/tmp/ThreadFiles/([0-9a-fA-F-]{36})", root.as_posix())
     links = {p.name: (f"/api/files/tmp/ThreadFiles/{match.group(1)}/{quote(CONFIG['tool_name'])}/{quote(p.name)}" if match else str(p)) for p in files}
-    return files, links, stamp, len(files) - len([n for n, r in ctx["data"].items() if r])
+    return files, links, stamp, core
 
 
 # ----------------------------------------------------------------------------- self_test data
+# Synthetic rows read like a real estate (names, groups, regions, SKUs, owners) and every rule gets rows that satisfy it, so a
+# self-test report shows every part of the design with plausible, fictional values (contoso.example, made-up GUIDs).
 SYN_NUMBER = {"days", "day", "hours", "hour", "minutes", "count", "size", "gb", "mb", "bytes", "percent", "pct", "cost", "total",
               "score", "age", "cpu", "memory", "num", "number", "qty", "amount", "duration", "latency", "usage"}
 SYN_DATE = {"date", "time", "timestamp", "datetime", "last", "first", "created", "modified", "updated", "expiry", "expires",
             "expiration", "generated", "heartbeat", "seen", "when", "start", "end"}
 SYN_STATUS = {"status", "state", "health", "result", "compliance", "provisioning", "outcome", "severity"}
+SYN_WORK = ["erp", "web", "orders", "sql", "batch", "crm", "payments", "reporting", "files", "gateway", "etl", "intranet"]
+SYN_ENV = ["prod", "prod", "dev", "test", "prod", "dev", "prod", "test"]
+SYN_RG = ["rg-erp-prod", "rg-web-prod", "rg-erp-prod", "rg-data-prod", "rg-shared-services", "rg-erp-prod", "rg-web-prod", "rg-analytics-dev",
+          "rg-data-prod", "rg-erp-prod", "rg-integration-test", "rg-web-prod"]
+SYN_SUBS = [("Production", "3f2a9c1e-7b4d-4e2a-9c51-0d6e8f4a2b17"), ("Production", "3f2a9c1e-7b4d-4e2a-9c51-0d6e8f4a2b17"),
+            ("Shared services", "8d41b7e2-2c9a-4f6b-a3d8-5e7c1b9f0a64"), ("Production", "3f2a9c1e-7b4d-4e2a-9c51-0d6e8f4a2b17"),
+            ("Development", "c62e0f9b-5a1d-4b8e-8f27-9b3d4e6a1c05")]
+SYN_REGIONS = ["westeurope", "westeurope", "northeurope", "spaincentral", "westeurope", "swedencentral", "northeurope", "westeurope"]
+SYN_PEOPLE = ["ana.garcia@contoso.example", "platform-team", "luis.martin@contoso.example", "data-team", "", "finance-it", "platform-team", "web-team"]
+SYN_KINDS = {
+    "disk": ("Microsoft.Compute/disks", "disk-{w}-{e}-{n:02d}"), "vm": ("Microsoft.Compute/virtualMachines", "vm-{w}-{e}-{n:02d}"),
+    "server": ("Microsoft.HybridCompute/machines", "srv-{w}-{s:04d}"), "app": ("", "{w}-{e}-app"), "user": ("", "{p}"),
+    "certificate": ("", "{w}.contoso.example"), "storage": ("Microsoft.Storage/storageAccounts", "st{w}{e}{n:02d}"),
+    "ip": ("Microsoft.Network/publicIPAddresses", "pip-{w}-{e}-{n:02d}"), "nsg": ("Microsoft.Network/networkSecurityGroups", "nsg-{w}-{e}-{n:02d}"),
+    "sql": ("Microsoft.Sql/servers", "sql-{w}-{e}-{n:02d}"), "web": ("Microsoft.Web/sites", "app-{w}-{e}-{n:02d}"),
+    "vault": ("Microsoft.KeyVault/vaults", "kv-{w}-{e}-{n:02d}"), "nic": ("Microsoft.Network/networkInterfaces", "nic-{w}-{e}-{n:02d}"),
+    "vnet": ("Microsoft.Network/virtualNetworks", "vnet-{w}-{e}-{n:02d}"), "plan": ("Microsoft.Web/serverFarms", "plan-{w}-{e}-{n:02d}"),
+    "insights": ("Microsoft.Insights/components", "appi-{w}-{e}-{n:02d}"), "rg": ("", "rg-{w}-{e}"),
+}
+SYN_MIXED = ["vm", "disk", "nic", "storage", "vnet", "vault", "web", "sql", "ip", "nsg", "plan", "insights"]
+SYN_TEXT = ["Enable soft delete for blobs", "Use availability zones for production VMs", "Right-size underused virtual machines",
+            "Enable Azure Backup for virtual machines", "Use TLS 1.2 or later", "Add a resource lock to critical resources"]
+SYN_NEG = {"eq": "ne", "ne": "eq", "in": "not_in", "not_in": "in", "empty": "not_empty", "not_empty": "empty", "gt": "lte", "gte": "lt",
+           "lt": "gte", "lte": "gt", "contains": "not_contains", "not_contains": "contains", "regex": "not_regex", "not_regex": "regex",
+           "expired": "not_expired", "not_expired": "expired", "expires_within_days": "expires_after_days", "expires_after_days": "expires_within_days",
+           "older_than_days": "not_older_than_days", "not_older_than_days": "older_than_days",
+           "newer_than_days": "not_newer_than_days", "not_newer_than_days": "newer_than_days"}
+SYN_PER_SEVERITY = {"critical": 2, "high": 3, "medium": 4, "low": 4, "info": 3}
+_SYN_KIND = {}
 
 
 def _tokens(name):
     return [t.lower() for t in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+", str(name))]
 
 
-def _synthetic_guess(name, i, now):
-    tokens = set(_tokens(name))
-    if tokens & SYN_NUMBER and not tokens & {"vm", "sku", "type", "tier", "name", "by", "id", "zone", "version"}:
-        return round([0.4, 2.5, 7, 18, 45, 120][i] * (24 if tokens & {"hours", "hour"} else 1), 1)
-    if tokens & SYN_DATE and not tokens & {"by", "user", "owner", "caller", "principal", "name", "upn", "email", "zone", "type", "format", "id"}:
-        return _iso(now - timedelta(hours=[2, 30, 75, 160, 300, 900][i]))
-    if "resource" in tokens and "id" in tokens:
-        return f"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-demo-{'aab'[i % 3]}/providers/Microsoft.Compute/virtualMachines/vm-demo-{i + 1:02d}"
-    if "id" in tokens and tokens & {"subscription", "tenant", "app", "object", "client", "principal"}:
-        return f"{'a1b2c3d4e5f6'[i] * 8}-0000-4000-8000-{i + 1:012d}"
-    if tokens & {"os", "platform"}:
-        return ["Windows", "Linux", "Windows", "Linux", "Windows", "Windows"][i]
+def _syn_guid(seed):
+    digest = hashlib.sha256(str(seed).encode()).hexdigest()
+    return f"{digest[:8]}-{digest[8:12]}-4{digest[13:16]}-a{digest[17:20]}-{digest[20:32]}"
+
+
+def _syn_kind(src, fields):
+    text = " ".join(str(src.get(k, "")) for k in ("id", "query", "path", "file", "pattern")).lower() + " " + " ".join(fields).lower()
+    checks = [("disk", ("compute/disks", "disk")), ("server", ("hybridcompute", "heartbeat", "computer")), ("vm", ("virtualmachines", "vmname")),
+              ("app", ("applications", "serviceprincipals", "passwordcredentials", "keycredentials", "appid")), ("user", ("/users", "userprincipalname")),
+              ("certificate", ("certificate",)), ("storage", ("storageaccounts",)), ("ip", ("publicipaddresses",)), ("nsg", ("networksecuritygroups",)),
+              ("sql", ("microsoft.sql",)), ("web", ("microsoft.web/sites",)), ("vault", ("keyvault/vaults", "vaults"))]
+    for kind, words in checks:
+        if any(w in text for w in words):
+            return kind
+    return "rg" if src.get("type") == "cost_management" else "mixed"
+
+
+def _syn_entity(kind, i):
+    work, env = SYN_WORK[(i * 7) % len(SYN_WORK)], SYN_ENV[i % len(SYN_ENV)]
+    k = SYN_MIXED[i % len(SYN_MIXED)] if kind == "mixed" else kind
+    provider, pattern = SYN_KINDS.get(k, SYN_KINDS["vm"])
+    person = SYN_PEOPLE[i % len(SYN_PEOPLE)] or "marta.lopez@contoso.example"
+    name = pattern.format(w=work, e=env, n=i + 1, s=(i * 37 + 11) % 997 + 1, p=person.split("@")[0])
+    rg = f"rg-{work}-{env}" if k == "rg" else SYN_RG[i % len(SYN_RG)]
+    sub_name, sub_id = SYN_SUBS[i % len(SYN_SUBS)]
+    rid = f"/subscriptions/{sub_id}/resourceGroups/{rg}/providers/{provider}/{name}" if provider else ""
+    return {"kind": k, "work": work, "env": env, "name": name, "rg": rg, "sub": sub_name, "sub_id": sub_id, "id": rid,
+            "type": provider.lower(), "region": SYN_REGIONS[i % len(SYN_REGIONS)], "person": person, "i": i}
+
+
+def _syn_value(field, ent, now):
+    """A plausible value for a column, from its name and the row's entity (name, group, subscription, region...)."""
+    i, last = ent["i"], str(field).split(".")[-1]
+    norm, tokens, full = _norm(field), set(_tokens(last)), str(field).lower()
+    if norm in ID_KEYS or ("resource" in tokens and "id" in tokens):
+        return ent["id"] or ent["name"]
+    if norm.startswith("subscription"):
+        return ent["sub_id"] if norm.endswith("id") else ent["sub"]
+    if norm in GROUP_KEYS:
+        return ent["rg"]
     if tokens & {"location", "region"}:
-        return ["westeurope", "northeurope", "westeurope", "spaincentral", "westeurope", "northeurope"][i]
+        return ent["region"]
+    if norm in ("type", "resourcetype"):
+        return ent["type"] or "microsoft.resources/resourcegroups"
+    if "id" in tokens and tokens & {"tenant", "app", "client", "object", "principal", "key", "application"}:
+        return _syn_guid(f"{field}-{i}")
+    if tokens & {"upn", "email", "mail"} or norm in ("userprincipalname", "caller", "createdby", "modifiedby", "initiatedby"):
+        return ent["person"]
+    if any(w in norm for w in OWNER_WORDS) or norm in OWNER_KEYS:
+        return SYN_PEOPLE[i % len(SYN_PEOPLE)]
+    if "environment" in norm or norm in ("env", "stage"):
+        return ["prod", "dev", "test", "prod", "", "prod", "dev", "test"][i % 8]
+    if "sku" in tokens or norm.endswith("sku"):
+        pools = {"disk": ["Premium_LRS", "StandardSSD_LRS", "Standard_LRS", "Premium_LRS", "PremiumV2_LRS", "StandardSSD_ZRS", "Premium_ZRS", "Standard_LRS"],
+                 "vm": ["Standard_D4s_v5", "Standard_B2ms", "Standard_E8s_v5", "Standard_D2s_v5", "Standard_F4s_v2", "Standard_D8s_v5"]}
+        pool = pools.get(ent["kind"], ["Standard", "Premium", "Basic", "Standard"])
+        return pool[i % len(pool)]
+    if "tier" in tokens:
+        return ["P10", "E10", "S10", "P20", "P30", "E15", "P15", "S20"][i % 8] if ent["kind"] == "disk" else ["Standard", "Premium"][i % 2]
+    if tokens & {"os", "platform"} or norm in ("ostype", "osname"):
+        return ["Windows", "Linux", "Windows", "Linux", "Windows", "Windows"][i % 6]
+    if norm == "osversion":
+        return ["Windows Server 2022", "Ubuntu 22.04", "Windows Server 2019", "Red Hat Enterprise Linux 9"][i % 4]
     if "currency" in tokens:
         return "EUR"
-    return None
+    if norm == "category":
+        return ["Security", "HighAvailability", "Cost", "Performance", "OperationalExcellence"][i % 5]
+    if norm == "impact":
+        return ["High", "Medium", "Low"][i % 3]
+    if tokens & {"problem", "recommendation", "description", "solution", "message", "summary", "title"}:
+        return SYN_TEXT[i % len(SYN_TEXT)]
+    if "operation" in tokens:
+        return ["MICROSOFT.COMPUTE/VIRTUALMACHINES/DELETE", "MICROSOFT.RESOURCES/SUBSCRIPTIONS/RESOURCEGROUPS/DELETE",
+                "MICROSOFT.NETWORK/PUBLICIPADDRESSES/DELETE", "MICROSOFT.STORAGE/STORAGEACCOUNTS/DELETE"][i % 4]
+    if tokens & {"certificate", "cert"} and not tokens & SYN_DATE:
+        return f"{ent['work']}.contoso.example"
+    if tokens & SYN_STATUS:
+        pools = {"disk": ["Unattached"], "vm": ["VM running", "VM deallocated", "VM running", "VM stopped"], "server": ["Connected", "Connected", "Disconnected"]}
+        pool = pools.get(ent["kind"], ["Succeeded", "Succeeded", "Failed", "Succeeded", "Warning"])
+        return pool[i % len(pool)]
+    if norm.startswith(("is", "has")) and len(norm) > 4:
+        return ["yes", "no"][i % 2]
+    if tokens & SYN_NUMBER and not tokens & {"vm", "sku", "type", "tier", "name", "by", "id", "zone", "version"}:
+        if tokens & {"gb", "size", "mb", "bytes"}:
+            return [32, 64, 128, 256, 512, 1024, 128, 2048][i % 8]
+        if tokens & {"cost", "amount", "total"}:
+            return [1240.5, 380.2, 96.75, 2210.0, 15.4, 640.0, 88.3, 1530.9][i % 8]
+        if tokens & {"percent", "pct", "cpu", "memory", "usage", "score"}:
+            return [12.5, 48.0, 91.2, 67.3, 5.4, 83.9, 22.1, 99.1][i % 8]
+        if tokens & {"hours", "hour"}:
+            return [0.5, 3, 30, 72, 180, 12, 6, 400][i % 8]
+        if tokens & {"days", "day", "age"}:
+            return [3, 12, 45, 90, 180, 7, 21, 400][i % 8]
+        if tokens & {"count", "number", "num", "qty"}:
+            return [1, 3, 7, 2, 12, 0, 5, 9][i % 8]
+        return [0.4, 2.5, 7, 18, 45, 120, 9, 60][i % 8]
+    if tokens & SYN_DATE and not tokens & {"by", "user", "owner", "caller", "principal", "name", "upn", "email", "zone", "type", "format", "id"}:
+        if tokens & {"expiry", "expires", "expiration", "end"}:
+            return _iso(now + timedelta(days=[-5, 3, 12, 25, 60, 120, 200, 400][i % 8], hours=6))
+        return _iso(now - timedelta(hours=[2, 30, 75, 160, 300, 900, 12, 48][i % 8]))
+    if "secret" in full or "credential" in full:
+        return ["ci-cd-secret", "api-key-2026", "backup-secret", "integration-secret"][i % 4]
+    if norm.endswith("name") or norm in NAME_HINTS or norm in ("computer", "hostname", "machine", "server", "vm", "resource", "application", "app"):
+        return ent["name"]
+    if norm == "tags":
+        return None
+    return f"{ent['work']}-{i + 1:02d}"
 
 
-def _synthetic_other(name):
-    return "OK" if set(_tokens(name)) & SYN_STATUS else ("Otro" if CONFIG.get("language") == "es" else "Other")
+def _syn_leaves(cond, want, out):
+    if not cond:
+        return
+    if "all" in cond:
+        for c in (cond["all"] if want else cond["all"][:1]):
+            _syn_leaves(c, want, out)
+    elif "any" in cond:
+        for c in (cond["any"][:1] if want else cond["any"]):
+            _syn_leaves(c, want, out)
+    elif "not" in cond:
+        _syn_leaves(cond["not"], not want, out)
+    elif cond.get("field"):
+        op = cond.get("op", "eq")
+        out.append((cond["field"], op if want else SYN_NEG.get(op, op), cond.get("value")))
 
 
-def _synthetic_spread(points):
-    ts = sorted(points)
-    low = ts[0] - abs(ts[0]) * 0.5 - (1 if ts[0] == 0 else 0)
-    high = [ts[-1] * f + (1 if ts[-1] == 0 else 0) for f in (1.1, 1.5, 2.5)]
-    core = [low] + [(a + b) / 2 for a, b in zip(ts, ts[1:])] + high[:1]
-    values = core + high[1:] + [low - abs(low) * 0.5]
-    values = values[:6] if len(core) <= 6 else core[:5] + high[:1]
-    return [round(v, 2) for v in values]
+def _syn_regex_sample(pattern):
+    text = re.sub(r"^\(\?i\)", "", str(pattern)).strip("^$")
+    if "|" in text:
+        text = text.split("|")[0]
+    text = re.sub(r"\\(.)", r"\1", text)
+    return re.sub(r"[.*+?\[\](){}^$]", "", text)
+
+
+def _syn_pick(base, reqs, i):
+    """Smallest change to `base` that meets every (op, value) requirement of one field."""
+    lo = hi = None
+    dlo = dhi = None
+    equal, allowed, banned, must, mustnt, empty = None, None, set(), [], [], None
+    for op, value in reqs:
+        number = _num(value)
+        if op == "eq":
+            equal = value
+        elif op == "ne":
+            banned.add(str(value).lower())
+        elif op == "in":
+            allowed = [v for v in (value or []) if str(v).lower() not in banned]
+        elif op == "not_in":
+            banned |= {str(v).lower() for v in (value or [])}
+        elif op in ("gt", "gte") and number is not None:
+            lo = max(lo, number + (1 if op == "gt" else 0)) if lo is not None else number + (1 if op == "gt" else 0)
+        elif op in ("lt", "lte") and number is not None:
+            hi = min(hi, number - (1 if op == "lt" else 0)) if hi is not None else number - (1 if op == "lt" else 0)
+        elif op == "contains":
+            must.append(str(value))
+        elif op == "not_contains":
+            mustnt.append(str(value).lower())
+        elif op == "regex":
+            must.append(_syn_regex_sample(value))
+        elif op == "not_regex":
+            mustnt.append(_syn_regex_sample(value).lower())
+        elif op in ("empty", "not_empty"):
+            empty = op == "empty"
+        elif op in ("expired", "not_expired", "expires_within_days", "expires_after_days", "older_than_days", "not_older_than_days",
+                    "newer_than_days", "not_newer_than_days"):
+            n = number or 0
+            bound = {"expired": ("hi", -1), "not_expired": ("lo", 1), "expires_within_days": ("hi", n), "expires_after_days": ("lo", n + 1),
+                     "older_than_days": ("hi", -n - 1), "not_older_than_days": ("lo", -n), "newer_than_days": ("lo", -n),
+                     "not_newer_than_days": ("hi", -n - 1)}[op]
+            if bound[0] == "hi":
+                dhi = min(dhi, bound[1]) if dhi is not None else bound[1]
+            else:
+                dlo = max(dlo, bound[1]) if dlo is not None else bound[1]
+    if empty is True:
+        return ""
+    if equal is not None and str(equal).lower() not in banned:
+        return equal
+    if allowed:
+        return allowed[i % len(allowed)]
+    if lo is not None or hi is not None:
+        current = _num(base)
+        if current is not None and (lo is None or current >= lo) and (hi is None or current <= hi):
+            return base
+        if lo is not None and hi is not None:
+            value = lo + (hi - lo) * [0.3, 0.5, 0.7][i % 3] if hi >= lo else lo
+        elif lo is not None:
+            value = lo + max(1, abs(lo) * [0.2, 0.6, 1.2, 2.5][i % 4])
+        else:
+            value = hi - max(1, abs(hi) * [0.2, 0.5, 0.8][i % 3])
+            if hi >= 0 and value < 0:
+                value = hi / 2
+        integral = all(float(b).is_integer() for b in (lo, hi) if b is not None) and (current is None or float(current).is_integer())
+        return int(round(value)) if integral and (lo is None or round(value) >= lo) and (hi is None or round(value) <= hi) else round(value, 1)
+    if dlo is not None or dhi is not None:
+        if dlo is not None and dhi is not None:
+            days = dlo + (dhi - dlo) * [0.3, 0.5, 0.7][i % 3] if dhi >= dlo else dlo
+        elif dlo is not None:
+            days = dlo + 3 + (i * 11) % 40
+        else:
+            days = dhi - 3 - (i * 7) % 20
+        return ("@days", days)
+    text = "" if base is None else str(base)
+    if empty is False and not text:
+        text = f"{SYN_WORK[i % len(SYN_WORK)]}-{i + 1:02d}"
+    low = text.lower()
+    if low in banned or any(m in low for m in mustnt if m):
+        opposite = {"yes": "no", "no": "yes", "true": "false", "false": "true"}
+        text = next((v for v in [opposite.get(low, "")] + ["Other", f"{SYN_WORK[(i + 3) % len(SYN_WORK)]}-{i + 1:02d}"]
+                     if v and v.lower() not in banned and not any(m in v.lower() for m in mustnt if m)), "Other")
+    for m in must:
+        if m and m.lower() not in text.lower():
+            text = f"{text} {m}".strip() if text else m
+    return text
+
+
+def _syn_apply(row, cond, want, ent, now, derived, i):
+    leaves = []
+    _syn_leaves(cond, want, leaves)
+    by_field = {}
+    for field, op, value in leaves:
+        by_field.setdefault(field, []).append((op, value))
+    for field, reqs in by_field.items():
+        spec = derived.get(field)
+        if spec:
+            days = _syn_pick(None, reqs, i)
+            days = days[1] if isinstance(days, tuple) else _num(days)
+            if days is None:
+                continue
+            sign = 1 if spec["type"] == "days_until" else -1
+            row[spec["field"]] = _iso(now + timedelta(days=sign * float(days), hours=12 * sign))
+            continue
+        picked = _syn_pick(row.get(field, _syn_value(field, ent, now)), reqs, i)
+        if isinstance(picked, tuple):
+            picked = _iso(now + timedelta(days=float(picked[1]), hours=6))
+        row[field] = picked
+
+
+def _syn_check(row, cond, now):
+    probe = dict(row)
+    for spec in CONFIG.get("derive", []):
+        moment = _date(probe.get(spec["field"]))
+        probe[spec["name"]] = None if moment is None else ((moment - now).days if spec["type"] == "days_until" else (now - moment).days)
+    return _cond(probe, cond, now)
 
 
 def _synthetic(src, now):
     if src.get("sample_rows"):
         return [dict(r) for r in src["sample_rows"]]
-    fields, rows, thresholds = {}, [], {}
-    for rule in CONFIG.get("rules", []) + [{"dataset": k["dataset"], "when": k.get("where")} for k in CONFIG.get("kpis", [])]:
-        if rule["dataset"] != src["id"]:
-            continue
-        stack = [rule.get("when") or {}]
+    sid = src["id"]
+    rules = [r for r in CONFIG.get("rules", []) if r["dataset"] == sid]
+    derived = {d["name"]: d for d in CONFIG.get("derive", []) if d["dataset"] == sid}
+    fields = []
+
+    def add(name):
+        if name and name not in fields:
+            fields.append(name)
+
+    def walk(cond):
+        stack = [cond or {}]
         while stack:
             c = stack.pop()
             stack += c.get("all", []) + c.get("any", []) + ([c["not"]] if "not" in c else [])
-            if c.get("field") and c.get("op") in ("gt", "gte", "lt", "lte") and _num(c.get("value")) is not None:
-                thresholds.setdefault(c["field"], set()).add(_num(c.get("value")))
-            if c.get("field"):
-                prev = fields.get(c["field"])
-                if prev and prev.get("op") in ("in", "eq") and c.get("op") in ("in", "eq"):
-                    values = lambda x: list(x["value"]) if isinstance(x.get("value"), list) else [x.get("value")]
-                    fields[c["field"]] = {"op": "in", "value": list(dict.fromkeys(values(prev) + values(c)))}
-                else:
-                    fields.setdefault(c["field"], c)
-    for key in (CONFIG.get("keys") or {}).get(src["id"], []):
-        fields.setdefault(key, {"op": "key"})
-    for k in CONFIG.get("kpis", []):
-        if k["dataset"] == src["id"] and k.get("field"):
-            fields.setdefault(k["field"], {"op": "gt", "value": 10} if k.get("agg", "count") not in ("count", "distinct") else {"op": "key"})
-    for c in CONFIG.get("charts", []):
-        if c["dataset"] == src["id"]:
-            fields.setdefault(c["by"], {"op": "group"})
-            if c.get("field") and c.get("agg", "count") not in ("count", "distinct"):
-                fields.setdefault(c["field"], {"op": "gt", "value": 100})
+            add(c.get("field"))
+    for key in (CONFIG.get("keys") or {}).get(sid, []):
+        add(key)
     for t in CONFIG.get("tables", []):
-        if t["dataset"] == src["id"]:
+        if t["dataset"] == sid:
             for col in t.get("columns", []):
-                fields.setdefault(col, {"op": "text"})
-    for rule in CONFIG.get("rules", []):
-        if rule["dataset"] == src["id"]:
-            for ref in re.findall(r"\{([^{}]+)\}", rule.get("message") or ""):
-                fields.setdefault(ref.strip(), {"op": "text"})
-    derived = {d["name"]: d for d in CONFIG.get("derive", []) if d["dataset"] == src["id"]}
-    for name in list(fields):
-        if name in derived:
-            spec, cond = derived[name], fields.pop(name)
-            limit = _num(cond.get("value")) or 30
-            sign = 1 if spec["type"] == "days_until" else -1
-            fields[spec["field"]] = {"op": "derived", "days": [sign * limit * f for f in (-0.5, 0.3, 0.9, 1.2, 2, 4)]}
+                add(col)
+    for r in rules:
+        walk(r.get("when"))
+        for ref in re.findall(r"\{([^{}]+)\}", r.get("message") or ""):
+            add(ref.strip())
+        for f in r.get("show", []):
+            add(f)
+    for k in CONFIG.get("kpis", []):
+        if k["dataset"] == sid:
+            add(k.get("field"))
+            walk(k.get("where"))
+    for c in CONFIG.get("charts", []):
+        if c["dataset"] == sid:
+            add(c.get("by"))
+            add(c.get("field"))
+            walk(c.get("where"))
     for d in derived.values():
-        fields.setdefault(d["field"], {"op": "derived", "days": [(1 if d["type"] == "days_until" else -1) * x for x in (-5, 3, 12, 25, 60, 120)]})
-    for i in range(6):
-        row = {}
-        for name, c in fields.items():
-            op, val = c.get("op"), c.get("value")
-            guess = _synthetic_guess(name, i, now) if op in ("text", "group", None) else None
-            if op == "derived":
-                row[name] = _iso(now + timedelta(days=c["days"][i]))
-            elif op in ("expired", "expires_within_days", "older_than_days", "newer_than_days"):
-                row[name] = _iso(now + timedelta(days=[-5, 3, 12, 25, 60, 120][i] * (-1 if op in ("older_than_days", "newer_than_days") else 1)))
-            elif op in ("gt", "gte", "lt", "lte") and len(thresholds.get(name, ())) > 1:
-                row[name] = _synthetic_spread(thresholds[name])[i]
-            elif op in ("gt", "gte", "lt", "lte"):
-                row[name] = round((_num(val) or 10) * [0.2, 0.6, 0.9, 1.1, 1.5, 2.5][i], 2)
-            elif op in ("in", "not_in"):
-                row[name] = (list(val) + [_synthetic_other(name)])[i % (len(val) + 1)]
-            elif op in ("eq", "ne"):
-                row[name] = val if i % 2 == 0 else _synthetic_other(name)
-            elif guess is not None:
-                row[name] = guess
-            elif op == "key":
-                row[name] = f"{name}-{i + 1:02d}"
-            elif op == "group":
-                row[name] = f"{name}-{'ABCAAB'[i]}"
-            elif op == "contains":
-                row[name] = f"{name}-{i + 1:02d} {val}" if i % 2 == 0 else f"{name}-{i + 1:02d}"
-            elif op == "not_empty":
-                row[name] = f"{name}-{i + 1:02d}" if i % 2 == 0 else ""
-            elif op == "empty":
-                row[name] = "" if i % 2 == 0 else f"{name}-{i + 1:02d}"
+        add(d["field"])
+    fields = [f for f in fields if f not in derived]
+    kind = _SYN_KIND.setdefault(sid, _syn_kind(src, fields))
+    ts_specs = [sp for sp in CONFIG.get("series", []) if sp.get("dataset") == sid and sp.get("time")]
+    if ts_specs:
+        return _synthetic_series(ts_specs[0], rules, fields, kind, derived, now)
+    plan = [r for r in rules for _ in range(SYN_PER_SEVERITY.get(r.get("severity", "medium"), 3))]
+    plan += [None] * (max(2, round(len(plan) * 0.3)) if rules else 12)
+    order = sorted(range(len(plan)), key=lambda j: (j * 2654435761) % 4294967296)
+    plan = [plan[j] for j in order]
+    rows = []
+    for i, target in enumerate(plan):
+        ent = _syn_entity(kind, i)
+        row = {f: _syn_value(f, ent, now) for f in fields}
+        for d in derived.values():
+            offsets = [-5, 3, 12, 25, 60, 120, 200, 400] if d["type"] == "days_until" else [-2, -10, -35, -95, -200, -400, -20, -60]
+            row[d["field"]] = _iso(now + timedelta(days=offsets[i % len(offsets)], hours=12))
+        if target is not None:
+            _syn_apply(row, target.get("when"), True, ent, now, derived, i)
+        else:
+            for _ in range(2):
+                for r in rules:
+                    if _syn_check(row, r.get("when"), now):
+                        _syn_apply(row, r.get("when"), False, ent, now, derived, i)
+        rows.append(row)
+    for k in CONFIG.get("kpis", []):
+        if k["dataset"] == sid and k.get("where") and rows and not any(_syn_check(r, k["where"], now) for r in rows):
+            _syn_apply(rows[-1], k["where"], True, _syn_entity(kind, len(rows) - 1), now, derived, len(rows) - 1)
+    return [{k: v for k, v in r.items() if v is not None} for r in rows] or [{"item": f"item-{i + 1:02d}", "value": i} for i in range(6)]
+
+def _synthetic_series(spec, rules, fields, kind, derived, now):
+    """Rows per entity and time bin: business-hours waves, one entity over the threshold, weekend gaps, and presence patterns for strips."""
+    hours = max(1, int(spec.get("bin_hours", 1)))
+    days = int(CONFIG.get("lookback_days", 7))
+    start = (now - timedelta(days=days)).replace(minute=0, second=0, microsecond=0)
+    count = max(1, int((now - start).total_seconds() // (hours * 3600)))
+    strip = spec.get("style") == "strip"
+    threshold = _num(spec.get("threshold"))
+    scale = threshold / 0.85 if threshold else 100.0
+    rows = []
+    for e in range(16 if strip else 6):
+        ent = _syn_entity(kind, e)
+        base = {f: _syn_value(f, ent, now) for f in fields}
+        if spec.get("by"):
+            base[spec["by"]] = ent["name"]
+        level = [0.92, 0.3, 0.2, 0.45, 0.12, 0.6][e % 6]
+        for i in range(count):
+            moment = start + timedelta(hours=hours * i)
+            weekend, hour = moment.weekday() >= 5, moment.hour
+            if strip:
+                present = {9: i < count - 30, 10: not 1 <= hour < 5, 11: not weekend, 12: not 60 <= i * hours < 80,
+                           13: i * hours < 48, 14: i % 7 != 3}.get(e, True)
+                if not present:
+                    continue
+                value = 60
             else:
-                row[name] = f"{name}-{i + 1:02d}"
-        rows.append(row or {"item": f"item-{i + 1:02d}", "value": i})
+                if e == 2 and weekend:
+                    continue
+                busy = 0 if weekend or not 8 <= hour < 19 else 1 - abs(hour - 13.5) / 6
+                noise = ((i * 37 + e * 11) % 17) / 17
+                value = scale * (level + (0.04 * noise if e == 0 else 0.32 * busy + 0.05 * noise))
+            row = dict(base)
+            row[spec["time"]] = _iso(moment + timedelta(minutes=min(59, 30 * hours)))
+            if spec.get("value"):
+                row[spec["value"]] = round(value, 1)
+            rows.append(row)
+    for n, rule in enumerate(rules):
+        for j in range(SYN_PER_SEVERITY.get(rule.get("severity", "medium"), 3)):
+            if rows:
+                _syn_apply(rows[(n * 97 + j * 131) % len(rows)], rule.get("when"), True, _syn_entity(kind, j), now, derived, j)
     return rows
 
 
@@ -1605,21 +2723,35 @@ def _selftest_collect(src, now):
 
 
 def _selftest_previous(data, now):
+    """The simulated previous report: two items are new now, two flagged items were resolved since, and one value changed."""
     previous = {}
     for name, rows in data.items():
         if rows is None:
             continue
-        rows = [dict(r) for r in rows[:-1]]
-        if rows:
-            first = rows[0]
-            for field, value in first.items():
-                if _num(value) is not None and not str(field).startswith("_"):
-                    first[field] = round(_num(value) * 0.8, 2)
-                    break
-            gone = dict(rows[-1])
-            for k in (CONFIG.get("keys") or {}).get(name, []):
-                gone[k] = f"{gone.get(k)}-retired"
-            rows.append(gone)
+        rows = [dict(r) for r in rows]
+        keys = (CONFIG.get("keys") or {}).get(name, [])
+        rules = [r for r in CONFIG.get("rules", []) if r["dataset"] == name]
+        if len(rows) > 5:
+            flagged = [r for r in rows[2:] if any(_syn_check(r, rule.get("when"), now) for rule in rules)]
+            rows = rows[2:]
+            kind = _SYN_KIND.get(name, "mixed")
+            for j, source_row in enumerate(flagged[:2]):
+                gone, ent = dict(source_row), _syn_entity(kind, len(data[name]) + j)
+                for f in list(gone):
+                    norm = _norm(f)
+                    if f in keys or norm in ID_KEYS or (norm.endswith("name") and norm not in GROUP_KEYS + SUB_KEYS):
+                        gone[f] = _syn_value(f, ent, now)
+                rows.append(gone)
+        tracked = [f for f in _tracked_fields(name) if f not in keys]
+        for r in rows[:2]:
+            numeric = [f for f in tracked if _num(r.get(f)) not in (None, 0) and not DATE_RE.match(str(r.get(f)))]
+            if numeric:
+                number = _num(r[numeric[0]])
+                r[numeric[0]] = int(number * 0.8) if float(number).is_integer() else round(number * 0.8, 1)
+                continue
+            region = next((f for f in tracked if _norm(f) in ("location", "region") and r.get(f) in SYN_REGIONS), None)
+            if region:
+                r[region] = "northeurope" if r[region] != "northeurope" else "westeurope"
         previous[name] = rows
     earlier = now - timedelta(days=7)
     _derive(previous, earlier)
@@ -1629,9 +2761,9 @@ def _selftest_previous(data, now):
 
 
 # ----------------------------------------------------------------------------- entry point
-# Azure SRE Agent hands only ~4,000 characters of a tool result to the model: keep the answer inside that budget
-# and save the complete result as a JSON file linked from the answer.
-RESULT_BUDGET = 3800
+# Azure SRE Agent hands only ~4,000 characters of a tool result to the model. The answer stays around 3,000 characters (the
+# complete result is saved as a JSON file linked from the answer, and the report files carry everything).
+RESULT_BUDGET = 3000
 
 
 def _link(name):
@@ -1777,9 +2909,17 @@ def _run_tool(mode="report", publish="no", lookback_days=0):
     published = []
     if publish == "yes" and not simulated:
         published = _publish(files[:core], json.dumps(snapshot, ensure_ascii=False, default=str).encode(), stamp)
-    return dict(summary, sources=sources, top_findings=[{k: f[k] for k in ("severity", "title", "item", "message")} for f in findings[:15]],
-                comparison=None if not diff else {"kpis": diff["kpis"], "new": diff["new_findings"][:10], "resolved": diff["resolved_findings"][:10],
-                                                  "datasets": {n: {k: len(v) for k, v in d.items()} for n, d in diff["datasets"].items()}},
+    def short(item):
+        arm = _arm_parts(item)
+        return arm[0] if arm else str(item)[:80]
+    top = [{"severity": f["severity"], "title": f["title"], "item": f.get("name") or short(f["item"]), "message": f["message"][:140]} for f in findings[:6]]
+    comparison = None
+    if diff:
+        comparison = {"kpis": [{k: x[k] for k in ("id", "now", "previous", "delta", "trend")} for x in diff["kpis"]],
+                      "new": [{"severity": x["severity"], "title": x["title"], "item": x.get("name") or short(x["item"])} for x in diff["new_findings"][:5]],
+                      "resolved": [{"severity": x["severity"], "title": x["title"], "item": x.get("name") or short(x["item"])} for x in diff["resolved_findings"][:5]],
+                      "datasets": {n: {k: len(v) for k, v in d.items()} for n, d in diff["datasets"].items()}}
+    return dict(summary, sources=[{k: v for k, v in s.items() if v not in (None, "")} for s in sources], top_findings=top, comparison=comparison,
                 files=links, pdf=ctx.get("pdf"), published=published, elapsed_s=round(time.time() - started, 1))
 
 

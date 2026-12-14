@@ -30,7 +30,8 @@ TOOL_DESCRIPTION = (
     "spec fields (spec_json=<recipe or topic> returns its details); environment discovers what the agent identity can read "
     "(subscriptions, Log Analytics workspaces, storage, roles); brand reads a customer website and proposes the report identity "
     "(official logo, colours, font) with a sample branded report; probe reads a few live rows for a spec; scaffold generates, "
-    "lints, self-tests and live-checks the Python tool, whose report is a branded interactive HTML plus a PDF of the same design; get returns the generated Builder blocks, code and guides page by "
+    "lints, self-tests and live-checks the Python tool, whose report is a branded interactive HTML plus a PDF of the same design, "
+    "and packs a case folder that deploys with one command (IaC); get returns the generated Builder blocks, code, guides and IaC page by "
     "page; lint checks tool code. Every result fits the tool-result size limit."
 )
 TOOL_PARAMETERS = [

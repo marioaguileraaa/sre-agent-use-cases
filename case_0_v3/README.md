@@ -4,14 +4,15 @@
 
 `/agent sre-usecase-builder` turns *"I need a weekly report of orphaned managed disks"* into a Python tool whose code was
 generated, linted, self-tested with the network blocked and checked against your real data. It also gives you
-the Skill, Subagent and Scheduled task blocks to paste in Builder, the exact permissions the agent needs, and a setup guide.
+the Skill, Subagent and Scheduled task blocks to paste in Builder, the exact permissions the agent needs, a setup guide,
+and the same use case as a case folder that deploys with one command (IaC), like every case of this field guide.
 It asks no questions unless it cannot know where the data lives.
 
 | | |
 |---|---|
 | **Audience** | Microsoft and partner engineers, customer platform / SRE teams building their own SRE Agent scenarios |
 | **Time to install** | 5 minutes with the deploy script, about 15 minutes by hand in Builder |
-| **Time per new use case** | 2–4 minutes of chat plus 10 minutes of copy-paste in Builder |
+| **Time per new use case** | 2–4 minutes of chat, then one command (`./iac/deploy.ps1`) or 10 minutes of copy-paste in Builder |
 | **Permissions it needs** | None of its own. It reads only what the agent managed identity can already read, so it can live-check the generated tool |
 | **Status** | Deployed and run live end to end: builder → generated tool → generated subagent → report → scheduled task (evidence below) |
 
@@ -34,7 +35,24 @@ recorded again with kit 3.1, after updating the generated tool, to show the new 
 | 6 | **Open the report.** The interactive HTML report on live data: verdict, indicators, charts, a findings register you can search and filter, the data tables, and the same report as PDF |
 | 7 | **Schedule it.** Automation > Scheduled task, with the cron from block 4 (`0 7 * * 1`, Mondays 07:00 UTC) |
 
-*The video was recorded before the November 2026 portal update. The steps below show today's portal: **Build + configure > Agent Canvas**, **Custom agents** and `/agent` in the chat.*
+*The video was recorded before the November 2026 portal update. The steps below show today's portal: **Build + configure > Agent Canvas**, **Custom agents** and `/agent` in the chat.
+It also shows the report of kit 3.1; kit 3.2 generates the report described in [Report design](#report-design-branded-html-and-pdf).*
+
+### What's new in kit 3.2.0 (14 December 2026)
+
+- **A report you can work from**, at the level of the field guide's current cases: a dated snapshot with a read-only
+  chip; KPI tiles whose every count filters the register (with a ✕ chip to clear it); *Where to start* with the
+  suggested check of each rule and **View N** buttons; one register row per item (not per finding) with a record panel
+  that lists what to review, most urgent first; review by owner or resource group; optional time charts with a
+  threshold and an interval inspector, and heartbeat strips; changes since the previous report as an event log;
+  coverage receipts (unknown is never zero); CSV of exactly the filtered rows; and *How it's calculated*, closed.
+- **Self-test data that looks real** (fictional names, groups, regions, SKUs, owners) and fires every rule, so the
+  self-test report is a credible demo.
+- **One-command deployment of each generated use case**: the builder also returns `<name>-case.zip` with
+  `iac/case.json` and `iac/deploy.ps1` for the shared engine [`shared/iac`](../shared/iac/README.md), with `-WhatIf`
+  and `-ExistingAgentId`. See [Deploy a generated use case with one command](#deploy-a-generated-use-case-with-one-command-iac).
+- New spec fields: `action` on each rule, `review_by` and `series`. The generated tool's answer to the chat stays under
+  about 3,000 characters.
 
 ---
 
@@ -49,6 +67,7 @@ recorded again with kit 3.1, after updating the generated tool, to show the new 
 7. [Install — option B: by hand in Builder, step by step](#install--option-b-by-hand-in-builder-step-by-step)
 8. [Use it: create a new use case from chat](#use-it-create-a-new-use-case-from-chat)
 9. [Deploy, run and schedule the generated use case](#deploy-run-and-schedule-the-generated-use-case)
+   ([one command](#deploy-a-generated-use-case-with-one-command-iac) or by hand)
 10. [Report design: branded HTML and PDF](#report-design-branded-html-and-pdf)
 11. [Permissions for the generated use cases](#permissions-for-the-generated-use-cases)
 12. [What it can build](#what-it-can-build)
@@ -95,6 +114,8 @@ When it finishes, wait about **15 minutes** (a new agent prepares its Python env
 propagate). Then open **New chat**, type `/agent`, pick `sre-usecase-builder` and describe an idea, for example *I need
 a weekly report of orphaned managed disks (not attached to any VM) across my subscriptions, with size and SKU, so we
 can clean up waste.* It is safe to run the script again; it prints the commands that remove everything it created.
+Each use case the builder generates then deploys the same way, with its own `iac/deploy.ps1`
+([details](#deploy-a-generated-use-case-with-one-command-iac)).
 
 Checked on 11 December 2026 in a lab, on an agent that the case 15 script had just created: the script added the
 builder in 2 min 48 s (26 seconds with `-ExistingAgentId`); the saved kit answered `catalog` (kit 3.1.2) in 2 seconds
@@ -109,7 +130,8 @@ agent identity, and `brand` reported a website outside the allowed hosts as not 
 |---|---|
 | Each new scenario is a small software project: discovering the API, writing Python, guessing column names, debugging in the Builder playground, and writing a skill and subagent prompts | One sentence in chat. The kit writes the code from a declarative spec, so each use case starts from the same tested engine |
 | Code is often handed over untested, with placeholders that fail on the first run | The code is linted, self-tested and, when the identity allows it, run against live data **before** it reaches the user |
-| Every report looks different, and there is no "what changed since last time" | Every generated report has the same polished, interactive design: verdict, KPIs with trend, findings by severity, charts, changes since the previous run, a searchable findings register, and downloadable HTML, **PDF**, CSV and JSON files. Name a company and the report carries its logo, colours and font, read from its website |
+| Every report looks different, and there is no "what changed since last time" | Every generated report has the same interactive design as the field guide's cases: verdict, KPI counts that filter the register, where to start, a record per item with what to review, review by owner, changes since the previous run, coverage receipts, and downloadable HTML, **PDF**, CSV and JSON files. Name a company and the report carries its logo, colours and font, read from its website |
+| Each new scenario is deployed by hand, object by object | Each generated use case also comes as a case folder that deploys with one command (`./iac/deploy.ps1 -WhatIf`, then without it), on a new agent or on the one you have |
 | Permissions are found by trial and error (`403` in production) | The exact `az` commands per data source come with the blocks, and the agent's existing roles are detected |
 | Customers wait for an expert to build each scenario | Customer teams build their own scenarios safely: generated tools are **read-only by design** |
 
@@ -145,7 +167,9 @@ flowchart LR
     K --> G["Generated tool<br/>run-&lt;name&gt;.py"]
     G --> L["lint"] --> S["self_test<br/>(network blocked)"] --> D["live discover<br/>(agent identity)"]
     D --> B["4 Builder blocks<br/>+ permissions + SETUP.md"]
+    D --> Z["case ZIP<br/>iac/case.json + iac/deploy.ps1"]
     B --> U
+    Z --> U
 ```
 
 1. **catalog**: the subagent reads the compact list of recipes, source types and spec fields, and picks the closest recipe.
@@ -153,7 +177,7 @@ flowchart LR
 3. **brand** (only when the idea names a company or a website): the kit reads the public website once and returns the official logo (SVG when the site has one), the primary and accent colours and the closest font preset. The logo is cached and embedded by the kit; it never passes through the chat.
 4. **spec**: the subagent writes a declarative JSON spec with sources, rules, KPIs, tables, charts, labels and schedule.
 5. **scaffold**: the kit validates the spec, generates `run-<name>.py`, lints it, runs it in `self_test` mode with the network blocked, and then runs `discover` against live data when the identity can.
-6. **get answer**: the kit returns the ready-to-paste answer: verification, permissions, values to fill, the 4 Builder blocks and file links, including the self-test report in HTML and PDF.
+6. **get answer**: the kit returns the ready-to-paste answer: the one-command deployment, verification, permissions, values to fill, the 4 Builder blocks and file links, including the self-test report in HTML and PDF and the case ZIP.
 
 **The generated tool** is one Python file driven entirely by a `CONFIG = {...}` block:
 
@@ -203,13 +227,13 @@ The agent URL is the address in your browser when the SRE Agent portal is open, 
 The script:
 
 1. Creates or updates the Python tool `sre-usecase-builder-kit` (timeout 300 s), the skill `sre-usecase-builder`, and the subagent `sre-usecase-builder` with the skill and tool linked.
-2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.1.2` and the 6 recipes.
+2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.2.0` and the 6 recipes.
 
 ```text
 OK  tools/sre-usecase-builder-kit  (202)
 OK  skills/sre-usecase-builder  (202)
 OK  agents/sre-usecase-builder  (202)
-Sandbox smoke test: {'status': 'OK', 'kit_version': '3.1.2', 'recipes': ['vm-heartbeat-gaps', ...]}
+Sandbox smoke test: {'status': 'OK', 'kit_version': '3.2.0', 'recipes': ['vm-heartbeat-gaps', ...]}
 Done. In the agent chat run:  /agent sre-usecase-builder  and describe your use case.
 ```
 
@@ -242,7 +266,7 @@ The dialog has three tabs: **Code**, **Test playground** and **Identity**. On th
 | Code | Paste the whole [`sre-usecase-builder-kit.py`](sre-usecase-builder-kit.py). No edits needed |
 
 ```text
-Builds working Azure SRE Agent use cases. operation=catalog returns a compact index of recipes, source types and spec fields (spec_json=<recipe or topic> returns its details); environment discovers what the agent identity can read (subscriptions, Log Analytics workspaces, storage, roles); brand reads a customer website and proposes the report identity (official logo, colours, font) with a sample branded report; probe reads a few live rows for a spec; scaffold generates, lints, self-tests and live-checks the Python tool, whose report is a branded interactive HTML plus a PDF of the same design; get returns the generated Builder blocks, code and guides page by page; lint checks tool code. Every result fits the tool-result size limit.
+Builds working Azure SRE Agent use cases. operation=catalog returns a compact index of recipes, source types and spec fields (spec_json=<recipe or topic> returns its details); environment discovers what the agent identity can read (subscriptions, Log Analytics workspaces, storage, roles); brand reads a customer website and proposes the report identity (official logo, colours, font) with a sample branded report; probe reads a few live rows for a spec; scaffold generates, lints, self-tests and live-checks the Python tool, whose report is a branded interactive HTML plus a PDF of the same design, and packs a case folder that deploys with one command (IaC); get returns the generated Builder blocks, code, guides and IaC page by page; lint checks tool code. Every result fits the tool-result size limit.
 ```
 
 There is no *Requirements* field and no parameter editor: the parameters come from `def main(...)`.
@@ -265,7 +289,7 @@ On the **Identity** tab, leave **Enable Azure Identity OFF**. The kit uses the a
 **1** Test playground tab · **2** **Test** · **3** `operation` = `catalog` (the boxes start empty) ·
 **4** *Create tool*, still grey.
 
-Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.1.2` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
+Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.2.0` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
 
 ![Function test succeeded](docs/images/04b-python-tool-test-result.png)
 
@@ -395,7 +419,8 @@ The answer always has the same sections:
 | 3. Permissions | Roles already granted and the exact `az` commands for the missing ones |
 | 4. Values to fill | Only when something could not be discovered (for example a SharePoint folder) |
 | 5. Builder blocks | Python tool, Skill, Subagent and Scheduled task, ready to paste |
-| 6. Files | Links to download the tool `.py`, `BUILDER-BLOCKS.md`, `SETUP.md`, the spec and the self-test report (HTML and PDF) |
+| 6. Deploy with one command | The link to `<name>-case.zip` and the `./iac/deploy.ps1` commands (see [below](#deploy-a-generated-use-case-with-one-command-iac)) |
+| 7. Files | Links to download the tool `.py`, `BUILDER-BLOCKS.md`, `SETUP.md`, the spec and the self-test report (HTML and PDF) |
 
 ![Verification and permissions](docs/images/19-builder-verification.png)
 
@@ -422,6 +447,61 @@ SharePoint site"* or *"explain the permissions"*. The builder regenerates and re
 
 ## Deploy, run and schedule the generated use case
 
+Two ways to create the generated use case in your agent: one command (IaC), or by hand in the portal with the four blocks.
+
+### Deploy a generated use case with one command (IaC)
+
+The builder also writes the use case as a case folder in the layout of this field guide, and hands it back as
+`<name>-case.zip`:
+
+| File | Purpose |
+|---|---|
+| `iac/case.json` | What to deploy, for the shared engine [`shared/iac`](../shared/iac/README.md): the tool, skill, subagent and scheduled task, the Azure roles by source type (`Reader`, `Log Analytics Reader`, `Cost Management Reader`), Microsoft Graph permissions and the extra outbound hosts |
+| `iac/deploy.ps1` | The one command. It finds `shared/iac/SreAgentCase.psm1` in the clone (or `-EnginePath`) and runs it |
+| `iac/grant-data-access.ps1` | Only when a source reads a Blob container, an ADX database or a SharePoint site: the access the engine cannot give at subscription scope |
+| `run-<name>.py`, `skills/<name>/SKILL.md`, `subagent-instructions.txt` | The tool (the engine writes the identity's client ID into `IDENTITY_CLIENT_ID`), the skill and the subagent instructions |
+| `README.md`, `<name>-SETUP.md`, `<name>-BUILDER-BLOCKS.md`, `<name>-spec.json` | The guides, the blocks to paste by hand and the spec to regenerate it |
+
+Unzip it inside a clone of this repository and run the script, as for any case:
+
+```powershell
+git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases
+Expand-Archive ~/Downloads/orphaned-managed-disks-case.zip -DestinationPath generated
+cd generated/orphaned-managed-disks
+./iac/deploy.ps1 -Location swedencentral -WhatIf                                  # the plan; changes nothing
+./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID> -WhatIf
+./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID>     # adds it to your agent
+```
+
+Without `-ExistingAgentId` it creates a new agent (`sre-<name>` in `rg-sre-<name>`); with it, the use case joins the
+agent you already have (`-IdentityClientId` picks the identity when the agent has several). The other parameters
+(`-SubscriptionIds`, `-ManagementGroupId`, `-SkipGrant`, `-SkipScheduledTask`) are those of every case. The example in
+[`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/) is such a folder, so it deploys straight from the
+clone: `cd case_0_v3/examples/orphaned-managed-disks` and the same commands.
+
+`-WhatIf` on an existing lab agent (identifiers replaced):
+
+```text
+== Checking prerequisites
+   OK  Subscription '<subscription>' (<subscription id>), tenant <tenant id>, user <user>
+   OK  Existing agent <agent> in <resource group>
+   OK  Case orphaned-managed-disks: 1 tool(s) run-orphaned-managed-disks [3 inputs]; skill(s) orphaned-managed-disks; subagent(s) orphaned-managed-disks
+       Instructions of orphaned-managed-disks: 1070 characters, starting 'You are the Orphaned managed disks (not attached to any VM) assistant.'
+       Prompt of task 'orphaned-managed-disks-weekly': 406 characters, starting 'Run `run-orphaned-managed-disks` with mode=report and publish=no. Then'
+   OK  Agent identity: client ID <client id>, object ID <object id>
+   !!  Existing agent: nothing is deployed in Azure; the plan follows.
+
+== Then, without -WhatIf
+       Azure roles for the agent identity on the subscription '<subscription>': Reader
+       Agent: tool(s) run-orphaned-managed-disks; skill(s) orphaned-managed-disks; subagent(s) orphaned-managed-disks; task(s) 'orphaned-managed-disks-weekly' (0 7 * * 1 UTC)
+```
+
+Values the builder could not discover (`<placeholders>`) must be filled in `CONFIG` of the tool file first; the script
+stops and names them. `<subscription id>` is filled with the first subscription of `-SubscriptionIds`.
+
+### Deploy by hand in the portal
+
 The answer and the downloadable `<name>-SETUP.md` contain the exact steps. In short:
 
 | Step | Where | What |
@@ -437,7 +517,7 @@ The answer and the downloadable `<name>-SETUP.md` contain the exact steps. In sh
 The generated `SETUP.md` and `BUILDER-BLOCKS.md` use these same paths, and send you to the Azure portal for the Client ID
 (see [Prerequisites](#prerequisites)).
 
-A complete example of every generated file is in [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/).
+A complete example of every generated file, including the IaC case folder, is in [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/).
 
 **Run the generated subagent.** In a new chat, type `/agent`, pick the generated subagent (`orphaned-managed-disks` in this example) and ask for the report.
 The generated skill has the same name, so here too type `/agent` first: `/orphaned-managed-disks` on its own offers the skill, not the specialist.
@@ -495,7 +575,19 @@ looks exactly like the demo did. The LLM only chooses *what* to show (charts, co
 
 ![Generated HTML report with a customer brand](docs/images/28-generated-report-branded.png)
 
-**The PDF** is the same HTML, printed by headless Chromium inside the agent sandbox, so both always match:
+**Work from it**: every count filters the register, and each row opens a record with what to review, most urgent
+first, the suggested check of each rule and the item's data. Here *Premium/Ultra orphaned* (8) filters the register and
+the first disk is open:
+
+![KPI filter and item record](docs/images/31-generated-report-inspector.png)
+
+**Over time** (optional `series`), when the idea is about behaviour over time: lines with a dashed threshold and an
+interval inspector, and heartbeat-style strips, worst first (another fictional use case, self-test data):
+
+![Time charts with a threshold, the interval inspector and heartbeat strips](docs/images/32-generated-report-time.png)
+
+**The PDF** is the same HTML, printed by headless Chromium inside the agent sandbox, so both always match. The print
+layout drops the buttons, adds the logo on top, and opens *How it's calculated*:
 
 ![PDF pages of the same report](docs/images/29-generated-report-pdf.png)
 
@@ -505,20 +597,25 @@ looks exactly like the demo did. The LLM only chooses *what* to show (charts, co
 
 | Part | Detail |
 |---|---|
-| Top bar | Customer logo (or a wordmark), section links and a **Print / PDF** button |
-| Hero | Title, purpose, the verdict (*Urgent action*, *Needs attention* or *No relevant issues*) and a severity bar |
-| KPI cards | Each indicator with its change versus the previous run, coloured by whether up is good or bad |
-| Findings by rule and changes | Bars per rule; new and resolved findings since the previous report |
-| Charts | Bar charts declared in the spec: count, sum, average, distinct, or buckets such as *days to expiry* |
-| Findings register | Search, filter by severity and rule, sort by any column, paging and CSV export |
-| Data tables | Smart cells: dates, Azure resource IDs as portal links, GUIDs, status pills, *days left* in colour, numbers in the report language |
-| Data changes and coverage | Added, removed and changed rows; every source with its status and row count, so a failed source is never shown as zero |
+| Report index | A sidebar with the logo (or a wordmark), the sections with their counts, the dated snapshot and **Print / PDF**. On a phone it becomes a bar |
+| Hero | Title, purpose, a summary line, chips for the dated snapshot, the window, live or simulated data and read-only; the verdict (*Urgent action*, *Needs attention* or *No relevant issues*) and a severity bar whose segments filter the register |
+| KPI tiles | Each indicator with its change versus the previous run. Every count is a button: it filters the register to the items behind it, with a ✕ chip to clear the filter. A KPI of a failed source reads *unknown*, never 0 |
+| Where to start | One row per rule that fired, most urgent first: count, priority, the rule's suggested check (`action`), three example items and **View N** |
+| Distribution charts | Bar charts declared in the spec (count, sum, average, distinct, or buckets such as *days to expiry*); each bar filters the register |
+| Register | One row per item (an item that breaks three rules appears once, with *3 checks*), most urgent first, 10–12 rows visible on a laptop. Search, priority filter, sort, **CSV of exactly the filtered rows**. A row opens the item's record: what to review with suggested checks, the portal link, its changes since the previous report and its data |
+| Over time (optional `series`) | Line charts with a dashed threshold and an interval inspector, or heartbeat-style strips, worst first |
+| Review | By owner when the data has an owner column, else by resource group (or `review_by`): items by most urgent check; every count filters the register |
+| Changes since the previous report | An event log (new, resolved, added, removed, changed) with filters; items open their record |
+| Coverage and sources | Every source with its status and rows, and receipts: the snapshot, how many items the register embeds and which CSV has them all, rules not evaluated, *unknown is not zero* |
+| How it's calculated | Closed by default: the verdict, each rule's condition and suggested check, each KPI's calculation and how runs are compared |
 
-The report is fully responsive (phone, tablet, desktop) and is a single, self-contained file. It makes no external
-requests, has a strict Content-Security-Policy (`default-src 'none'`), and embeds its fonts and logo, so it opens offline
-from a Teams chat, an email or SharePoint. The PDF is A4, switches to landscape when a table has more than 6 columns,
-and has page numbers. If Chromium is not available in a sandbox, the run still succeeds (`pdf: skipped`) and the
-HTML **Print / PDF** button does the same.
+The report is fully responsive (no table overflows at 1280 or 1920 pixels; on a phone the register becomes cards) and
+is a single, self-contained file. It makes no external requests, has a strict Content-Security-Policy
+(`default-src 'none'`), and embeds its fonts and logo, so it opens offline from a Teams chat, an email or SharePoint.
+With large inputs the register embeds the most urgent items up to about 3 MB and says so in the receipts, and the CSV
+files keep every row: 50,000 rows give a 3.1 MB HTML. The PDF is A4, switches to landscape when a table has more than
+6 columns, and has page numbers. If Chromium is not available in a sandbox, the run still succeeds (`pdf: skipped`)
+and the HTML **Print / PDF** button does the same.
 
 **Spec fields that control the design** (all optional):
 
@@ -526,6 +623,9 @@ HTML **Print / PDF** button does the same.
 |---|---|
 | `brand` | `{name, website, logo_url, primary, accent, dark, font, hero, logo_on_dark}`. `font` is `plex` (default, technical), `nunito` (rounded) or `fira` (humanist). `hero` is `auto`, `brand`, `dark` or `light` |
 | `charts` | `[{title, dataset, by, agg, field, where, buckets, limit}]`, for example `{"title": "Capacity by resource group", "dataset": "disks", "by": "resourceGroup", "agg": "sum", "field": "SizeGB"}` |
+| `rules[].action` | The first check for the owner, one sentence. Shown in *Where to start* and in each item's record |
+| `review_by` | The column of the review table, for example `"Owner"`. Default: an owner-like column filled in most rows, else the resource group |
+| `series` | Optional time charts: `[{title, dataset, time, value, by, agg, bin_hours, threshold, threshold_label, unit, style}]`; `style: "strip"` draws heartbeat-style presence. The source returns one row per entity and time bin |
 | `labels` | Column titles: `{"SizeGB": "Size (GB)", "displayName": "Application"}` |
 | `pdf` | `auto` (default) or `off` |
 
@@ -601,7 +701,18 @@ tools that delete, restart, change configuration or grant permissions.
 
 ## Live evidence
 
-Verified on a lab Azure SRE Agent (identifiers removed). These runs used kit 3.1.1; 3.1.2 (9 December 2026) only rewords the generated setup guides: where to find the agent identity, and the optional Description field of the custom agent.
+Verified on a lab Azure SRE Agent (identifiers removed). Kit 3.2.0 (14 December 2026) was checked locally and against
+the lab, read-only:
+
+| Check, kit 3.2.0 | Result |
+|---|---|
+| The video's idea (resources missing the mandatory tags `owner` and `environment`), spec as the builder writes it | `scaffold`: lint PASS, self-test 3/3 rules fired, case ZIP written |
+| The generated tool, `mode=report` on a lab subscription, read-only, with the signed-in user instead of the agent identity | `OK` in 17 s: 537 resources in 38 resource groups; HTML 0.95 MB with PDF; 2,455 characters to the chat; no overflow at 1280 or 1920 pixels |
+| The same tool with 50,000 synthetic rows | HTML 3.1 MB, the receipts name the CSV with every row; 2,502 characters to the chat |
+| `./iac/deploy.ps1 -WhatIf` of a generated case, on an existing lab agent and for a new agent | Plan OK through the unchanged `shared/iac` engine: Reader, tool, skill, subagent and weekly task; `az deployment sub what-if` lists the new agent's resources |
+| Kit test suites | `tests/test_kit.py` (now also the report parts, IaC, time series, size and coverage) and `tests/test_report_mocked.py`: **0 failures** |
+
+Earlier runs used kit 3.1.1; 3.1.2 (9 December 2026) only reworded the generated setup guides.
 
 | Step | Result |
 |---|---|
@@ -636,6 +747,8 @@ Verified on a lab Azure SRE Agent (identifiers removed). These runs used kit 3.1
 | Wrong logo or colours | Say it in the same thread: *"use primary #0E5A5A and accent #FF7A59"* or *"use the logo at https://.../logo.svg"*. The builder regenerates and re-tests |
 | `brand: website not readable: HTTP 403` and the default design | The agent's outbound access is **Limited** and the website's host is not allowed (agents created by the [one-command deployment](#deploy-everything-with-one-command-iac) start that way). Add the host in **Settings** > **Workspace configuration** > **Networking** and ask again, or give the colours yourself |
 | You want no brand | Say *"use the default design"* |
+| `shared/iac/SreAgentCase.psm1 not found` from a generated `iac/deploy.ps1` | Unzip the case inside a clone of this repository (for example in `generated/`), or pass `-EnginePath <clone>/shared/iac/SreAgentCase.psm1` |
+| `Fill these values in CONFIG ... first` from `iac/deploy.ps1` | The builder could not discover a value (a SharePoint site, a workspace): edit `CONFIG` in `run-<name>.py` and run the script again |
 | The tool code is large (150–250 KB) | Normal: the fonts and the logo are embedded so the report works offline. Paste the whole file; do not remove the constants at the end |
 
 ---
@@ -646,8 +759,9 @@ The kit is a single file built from modules:
 
 ```powershell
 python src\build_kit.py            # writes sre-usecase-builder-kit.py and prints size + sha256
-python tests\test_kit.py           # catalog, spec validation, scaffold, lint, self_test, paging, budget, report design
+python tests\test_kit.py           # catalog, spec validation, scaffold, lint, self_test, paging, budget, report design, IaC, series, size
 python tests\test_report_mocked.py # every source type with mocked HTTP, report, PDF, publish, comparison
+python src\make_example.py         # regenerates examples/orphaned-managed-disks (default and Contoso designs, IaC case folder)
 ```
 
 | Module | Content |
@@ -655,12 +769,13 @@ python tests\test_report_mocked.py # every source type with mocked HTTP, report,
 | `src/kit_1_catalog.py` | Source types, operators, Graph roles and recipes |
 | `src/kit_2_build.py` | Spec validation with fix hints (including brand, charts, labels and pdf), and code generation |
 | `src/kit_3_blocks.py` | The 4 Builder blocks and the permission plan by source type |
-| `src/kit_4_ops.py` | Operations (catalog, environment, probe, scaffold, get, lint, brand), budget and paging, SETUP and BUILDER-BLOCKS templates |
+| `src/kit_4_ops.py` | Operations (catalog, environment, probe, scaffold, get, lint, brand), budget and paging, SETUP and BUILDER-BLOCKS templates, and the IaC case folder (`case.json`, `deploy.ps1`, grant script, ZIP) |
 | `src/kit_5_brand.py` | Brand discovery from a public website: logo (SVG sanitiser, trimming, PNG fallback), palette, font preset, cache |
 | `src/kit_6_assets.py` | Embedded font presets, generated by `src/make_assets.py` (license texts in `src/fonts-OFL.txt`) |
-| `src/usecase_tool_template.py` | The engine every generated tool is built from: sources, rules, KPIs, comparison, the HTML design engine and PDF, CSV and JSON, publishing, self-test |
+| `src/usecase_tool_template.py` | The engine every generated tool is built from: sources, rules, KPIs, comparison, the HTML design engine (register, record panel, review, time charts, receipts) and PDF, CSV and JSON, publishing, self-test data |
+| `src/make_example.py` | Regenerates the example folder |
 
-Rules for contributions: keep every tool result under 3,800 characters (use `get` paging), keep `main()` at the top, keep generated tools read-only,
+Rules for contributions: keep every kit result under 3,800 characters (use `get` paging) and every generated tool answer under about 3,000, keep `main()` at the top, keep generated tools read-only,
 and change the report look only in `usecase_tool_template.py` (the agent must never write report code).
 
 ---
@@ -675,6 +790,6 @@ and change the report look only in `usecase_tool_template.py` (the agent must ne
 | [`deploy-to-sre-agent.py`](deploy-to-sre-agent.py) | Installs the three objects with one command and smoke-tests them |
 | [`iac/`](iac/) | One-command deployment of a new agent with the builder: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) |
 | [`prompts.md`](prompts.md) | Ready-to-use prompts in English and Spanish |
-| [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/) | Full output for one idea: spec, generated tool, Builder blocks, setup guide, self-test report in HTML and PDF (default and branded design) |
+| [`examples/orphaned-managed-disks/`](examples/orphaned-managed-disks/) | Full output for one idea: spec, generated tool, Builder blocks, setup guide, the IaC case folder (`iac/`, `skills/`, instructions, README) and the self-test report in HTML and PDF (default and branded design) |
 | `src/`, `tests/` | Kit source and tests |
 | `docs/images/` | Screenshots used in this guide |

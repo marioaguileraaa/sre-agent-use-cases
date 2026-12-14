@@ -30,7 +30,8 @@
           }
         ]
       },
-      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached for {DaysUnattached} days in {resourceGroup}"
+      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached for {DaysUnattached} days in {resourceGroup}",
+      "action": "Confirm with the owner that the data is not needed, snapshot it if in doubt, then delete the disk or move it to Standard HDD."
     },
     {
       "id": "large_unattached",
@@ -42,7 +43,8 @@
         "op": "gte",
         "value": 512
       },
-      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached in {resourceGroup}"
+      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached in {resourceGroup}",
+      "action": "Check whether a VM still needs it (a resize, a restore test); if not, snapshot and delete it."
     },
     {
       "id": "unattached_30d",
@@ -54,7 +56,8 @@
         "op": "gte",
         "value": 30
       },
-      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached for {DaysUnattached} days in {resourceGroup}"
+      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached for {DaysUnattached} days in {resourceGroup}",
+      "action": "Ask the owner of the resource group whether the disk is still needed; delete it or record why it stays."
     },
     {
       "id": "recently_unattached",
@@ -66,7 +69,8 @@
         "op": "lt",
         "value": 30
       },
-      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached for {DaysUnattached} days in {resourceGroup}"
+      "message": "{DiskName} ({Sku}, {SizeGB} GB) unattached for {DaysUnattached} days in {resourceGroup}",
+      "action": "Usually a VM that was deleted or rebuilt: confirm the owner knows, and recheck next week."
     }
   ],
   "kpis": [

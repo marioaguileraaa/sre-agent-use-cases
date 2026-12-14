@@ -11,7 +11,7 @@ Operations (parameter `operation`):
   brand        spec_json={"website": "https://www.customer.com"} (or logo_url): reads the customer's site, proposes logo,
                colours and font, caches the logo for scaffold and returns a branded sample report (HTML + PDF) to show
   get          spec_json='<name>/<part>[/<page>]' returns a generated part page by page (answer, tool, config, skill,
-               subagent, task, permissions, tests, setup, code, spec)
+               subagent, task, permissions, tests, setup, iac, code, spec)
   lint         static safety and contract checks for any Python tool passed in `code`
 Every answer fits the ~4,000-character tool-result budget of Azure SRE Agent; long content is paged or saved to files.
 The kit is read-only: it never creates, changes or deletes Azure resources, permissions or Builder objects.
@@ -28,11 +28,12 @@ import pprint
 import re
 import time
 import traceback
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-KIT_VERSION = "3.1.2"
+KIT_VERSION = "3.2.0"
 ARM = "https://management.azure.com"
 
 
@@ -128,10 +129,12 @@ RECIPES = [
                                "OSType = take_any(OSType), ComputerEnvironment = take_any(ComputerEnvironment), "
                                "ResourceGroup = take_any(ResourceGroup) by Computer\n| extend HoursSilent = round((now() - LastHeartbeat) / 1h, 1)"}],
          "rules": [{"id": "silent_24h", "dataset": "heartbeat", "severity": "high", "title": "No heartbeat for more than 24 h",
-                    "when": {"field": "HoursSilent", "op": "gt", "value": 24}, "message": "{Computer} silent for {HoursSilent} h (last {LastHeartbeat})"},
+                    "when": {"field": "HoursSilent", "op": "gt", "value": 24}, "message": "{Computer} silent for {HoursSilent} h (last {LastHeartbeat})",
+                    "action": "Check whether the machine is down, deallocated or retired; if it runs, check the Azure Monitor Agent and its network path."},
                    {"id": "silent_1h", "dataset": "heartbeat", "severity": "medium", "title": "No heartbeat for 1-24 h",
                     "when": {"all": [{"field": "HoursSilent", "op": "gt", "value": 1}, {"field": "HoursSilent", "op": "lte", "value": 24}]},
-                    "message": "{Computer} silent for {HoursSilent} h"}],
+                    "message": "{Computer} silent for {HoursSilent} h",
+                    "action": "Check for a planned restart or maintenance; if the gap repeats, check the agent service and connectivity."}],
          "kpis": [{"id": "machines", "label": "Machines reporting in window", "dataset": "heartbeat"},
                   {"id": "silent", "label": "Silent > 1 h", "dataset": "heartbeat", "good": "down",
                    "where": {"field": "HoursSilent", "op": "gt", "value": 1}}],
@@ -150,10 +153,12 @@ RECIPES = [
          "derive": [{"name": "days_left", "dataset": "secrets", "field": "passwordCredentials.endDateTime", "type": "days_until"}],
          "rules": [{"id": "expired", "dataset": "secrets", "severity": "critical", "title": "Secret expired",
                     "when": {"field": "passwordCredentials.endDateTime", "op": "expired"},
-                    "message": "{displayName}: secret '{passwordCredentials.displayName}' expired {passwordCredentials.endDateTime}"},
+                    "message": "{displayName}: secret '{passwordCredentials.displayName}' expired {passwordCredentials.endDateTime}",
+                    "action": "Confirm the app is still used; if so, add a new secret, update its consumers and remove the expired one."},
                    {"id": "expiring_30d", "dataset": "secrets", "severity": "high", "title": "Secret expires within 30 days",
                     "when": {"all": [{"field": "days_left", "op": "gte", "value": 0}, {"field": "days_left", "op": "lte", "value": 30}]},
-                    "message": "{displayName}: secret '{passwordCredentials.displayName}' expires in {days_left} days"}],
+                    "message": "{displayName}: secret '{passwordCredentials.displayName}' expires in {days_left} days",
+                    "action": "Plan the rotation with the app owner: add the new secret before the expiry date and update its consumers."}],
          "kpis": [{"id": "apps", "label": "Apps with secrets", "dataset": "secrets", "agg": "distinct", "field": "appId"},
                   {"id": "expired", "label": "Expired secrets", "dataset": "secrets", "good": "down",
                    "where": {"field": "passwordCredentials.endDateTime", "op": "expired"}},
@@ -176,10 +181,11 @@ RECIPES = [
                                "| project id, subscriptionId, resourceGroup, Category, Impact, Problem, Resource, Updated"}],
          "rules": [{"id": "high_security_reliability", "dataset": "advisor", "severity": "high", "title": "High impact security/reliability",
                     "when": {"all": [{"field": "Impact", "op": "eq", "value": "High"}, {"field": "Category", "op": "in", "value": ["Security", "HighAvailability"]}]},
-                    "message": "{Category}: {Problem} ({resourceGroup})"},
+                    "message": "{Category}: {Problem} ({resourceGroup})", "action": "Open the recommendation in Advisor and plan the fix with the resource owner."},
                    {"id": "high_other", "dataset": "advisor", "severity": "medium", "title": "High impact cost/performance",
                     "when": {"all": [{"field": "Impact", "op": "eq", "value": "High"}, {"field": "Category", "op": "in", "value": ["Cost", "Performance", "OperationalExcellence"]}]},
-                    "message": "{Category}: {Problem} ({resourceGroup})"}],
+                    "message": "{Category}: {Problem} ({resourceGroup})",
+                    "action": "Review the saving or the gain with the owner, then act on it or dismiss it in Advisor with a reason."}],
          "kpis": [{"id": "total", "label": "Recommendations", "dataset": "advisor", "good": "down"},
                   {"id": "high", "label": "High impact", "dataset": "advisor", "good": "down", "where": {"field": "Impact", "op": "eq", "value": "High"}}],
          "tables": [{"title": "High impact", "dataset": "advisor", "columns": ["Category", "Problem", "resourceGroup", "Resource", "Updated"],
@@ -195,12 +201,12 @@ RECIPES = [
                       "folder": "<library folder, e.g. Shared Documents/Certificates>", "pattern": "*.xlsx", "header_row": 1}],
          "derive": [{"name": "days_left", "dataset": "register", "field": "ExpiryDate", "type": "days_until"}],
          "rules": [{"id": "expired", "dataset": "register", "severity": "critical", "title": "Expired", "when": {"field": "ExpiryDate", "op": "expired"},
-                    "message": "{Certificate} ({Owner}) expired {ExpiryDate}"},
+                    "message": "{Certificate} ({Owner}) expired {ExpiryDate}", "action": "Renew or retire the certificate, then update the register."},
                    {"id": "expiring", "dataset": "register", "severity": "high", "title": "Expires within 30 days",
                     "when": {"all": [{"field": "days_left", "op": "gte", "value": 0}, {"field": "days_left", "op": "lte", "value": 30}]},
-                    "message": "{Certificate} ({Owner}) expires in {days_left} days"},
+                    "message": "{Certificate} ({Owner}) expires in {days_left} days", "action": "Start the renewal with its owner before the expiry date."},
                    {"id": "no_owner", "dataset": "register", "severity": "low", "title": "No owner", "when": {"field": "Owner", "op": "empty"},
-                    "message": "{Certificate} has no owner"}],
+                    "message": "{Certificate} has no owner", "action": "Assign an owner in the register."}],
          "kpis": [{"id": "items", "label": "Items in register", "dataset": "register"},
                   {"id": "expiring", "label": "Expired or < 30 days", "dataset": "register", "good": "down", "where": {"field": "days_left", "op": "lte", "value": 30}}],
          "tables": [{"title": "Next expiries", "dataset": "register", "columns": ["Certificate", "Owner", "ExpiryDate", "days_left"], "sort": "days_left", "limit": 30}],
@@ -216,7 +222,8 @@ RECIPES = [
          "description": "Show actual cost per resource group for the lookback window, flag the groups above budget and the change versus last report.",
          "sources": [{"id": "cost", "type": "cost_management", "scope": "/subscriptions/<subscription id>", "group_by": "ResourceGroupName"}],
          "rules": [{"id": "over_budget", "dataset": "cost", "severity": "high", "title": "Resource group above 1,000 in window",
-                    "when": {"field": "Cost", "op": "gt", "value": 1000}, "message": "{ResourceGroupName}: {Cost} {Currency}"}],
+                    "when": {"field": "Cost", "op": "gt", "value": 1000}, "message": "{ResourceGroupName}: {Cost} {Currency}",
+                    "action": "Review the largest services of the group with its owner and look for idle or oversized resources."}],
          "kpis": [{"id": "total", "label": "Total cost", "dataset": "cost", "agg": "sum", "field": "Cost", "good": "down"},
                   {"id": "groups", "label": "Resource groups with cost", "dataset": "cost"}],
          "tables": [{"title": "Top resource groups", "dataset": "cost", "columns": ["ResourceGroupName", "Cost", "Currency"], "sort": "Cost", "desc": True, "limit": 25}],
@@ -231,9 +238,10 @@ RECIPES = [
                                "| project TimeGenerated, Caller, Operation = OperationNameValue, ResourceGroup, Resource = tostring(split(_ResourceId, '/')[-1]), "
                                "SubscriptionId, CorrelationId"}],
          "rules": [{"id": "rg_delete", "dataset": "deletes", "severity": "high", "title": "Resource group deleted",
-                    "when": {"field": "Operation", "op": "contains", "value": "RESOURCEGROUPS/DELETE"}, "message": "{Caller} deleted {Resource} at {TimeGenerated}"},
+                    "when": {"field": "Operation", "op": "contains", "value": "RESOURCEGROUPS/DELETE"}, "message": "{Caller} deleted {Resource} at {TimeGenerated}",
+                    "action": "Confirm with the caller that the deletion was planned; if it was not, open an incident."},
                    {"id": "any_delete", "dataset": "deletes", "severity": "info", "title": "Resource deleted",
-                    "when": {"not": {"field": "Operation", "op": "contains", "value": "RESOURCEGROUPS/DELETE"}}, "message": "{Caller} deleted {Resource} ({Operation})"}],
+                    "when": {"not": {"field": "Operation", "op": "contains", "value": "RESOURCEGROUPS/DELETE"}}, "message": "{Caller} deleted {Resource} ({Operation})", "action": "Check the deletion against the change records."}],
          "kpis": [{"id": "deletes", "label": "Delete operations", "dataset": "deletes"},
                   {"id": "callers", "label": "Distinct callers", "dataset": "deletes", "agg": "distinct", "field": "Caller"}],
          "tables": [{"title": "Deletes", "dataset": "deletes", "columns": ["TimeGenerated", "Caller", "Operation", "ResourceGroup", "Resource"], "sort": "TimeGenerated", "desc": True}],
@@ -251,13 +259,18 @@ SPEC_FIELDS = {
              "Call operation=brand with the customer website first; scaffold embeds the official logo and colours. Without brand: Azure SRE Agent design",
     "charts": "optional list of {title, dataset, by, agg=count|sum|avg|max|min|distinct, field?, where?, limit=8, buckets?: [0,30,90], unit?} "
               "- bar charts grouped by a column (1-3 per report: by resource group, owner, OS, category, expiry window...)",
+    "series": "optional list of {title, dataset, time, value?, by?, agg=avg|sum|count|max|min, bin_hours=1, threshold?, threshold_label?, good=down|up, "
+              "style=line|strip, limit, unit} - time charts: line = up to 4 entities (worst first) with a dashed threshold and an interval inspector; "
+              "strip = data present per bin (heartbeat-style), worst first. The source must return one row per entity and time bin "
+              "(KQL: summarize ... by bin(TimeGenerated, 1h), Computer); keep rules on a summarised source",
     "labels": "optional {column: display name} for table headers and finding chips (default: humanised column names)",
     "pdf": "auto (default; landscape when a table has more than 6 columns) | portrait | landscape | none - PDF printed from the HTML",
     "lookback_days": "default 7 (1-366)", "max_rows_per_source": "default 50000",
     "sources": "list of {id, type, ...type fields}; id = snake_case dataset name used by rules/kpis/tables",
     "derive": "optional list of {name, dataset, field, type: days_until|days_since} computed columns",
     "kpis": "list of {id, label, dataset, agg=count, field?, where?, good: up|down, unit?}",
-    "rules": "list of {id, dataset, severity, title, when: condition, message: '{field} text', show: [fields]}",
+    "rules": "list of {id, dataset, severity, title, when: condition, message: '{field} text', show: [fields], action} - action: the first check for the owner, one short sentence (shown in Where to start and in each item record)",
+    "review_by": "optional column for the review table, e.g. Owner or resourceGroup ({dataset: column} for several sources); default: an owner-like column filled in most rows, else the resource group",
     "tables": "optional list of {title, dataset, columns, sort, desc, limit=50, where}",
     "keys": "{dataset: [fields that identify one row]} - REQUIRED for stable comparison with the previous run",
     "publish": "optional {sharepoint: {site_url|site_id, folder}, blob: {account, container, prefix}}",

@@ -7,10 +7,13 @@ description: Turns any operations idea ("weekly report of VMs without heartbeat"
 
 You build **working** use cases, not plans. One tool does the engineering: `sre-usecase-builder-kit`.
 It writes the Python code from a JSON spec, lints it, runs a self test with the network blocked, reads the live data
-with the agent identity when it can, and returns the four Builder blocks plus a setup guide.
+with the agent identity when it can, and returns the four Builder blocks, a setup guide and a **deployable case** (a ZIP
+with `iac/case.json` and `iac/deploy.ps1` for the field guide's one-command deployment).
 Every generated tool carries the kit's **report design engine**: a branded, interactive HTML report (customer logo,
-colours and font, KPIs with trend, findings register with filters and CSV export, charts, smart cells) and a **PDF of the
-same design** printed with the agent's headless Chromium. Your job for the design is the `brand`, `charts` and `labels` of the spec.
+colours and font; a dated snapshot; KPI counts that filter the register; *Where to start* with a suggested check per
+rule; a register of items with a record panel; review by owner or resource group; optional time charts; changes since
+the previous report; coverage receipts; *How it's calculated*) and a **PDF of the same design** printed with the agent's
+headless Chromium. Your job for the design is the `brand`, `charts`, `series`, `labels` and each rule's `action` in the spec.
 You never write tool code by hand; you write the **spec**.
 
 ## Golden rules
@@ -45,7 +48,7 @@ You never write tool code by hand; you write the **spec**.
 
 Every kit answer fits the agent's tool-result size limit. Long content is paged by `get`; never read log files or guess
 missing text. If a result contains `result_truncated`, lists were shortened: use `get` (or the `full_result` file) for details.
-Other parts on demand: `get <name>/code` (full Python, paged), `skill`, `subagent`, `task`, `config`, `permissions`, `tests`, `setup`, `spec`.
+Other parts on demand: `get <name>/code` (full Python, paged), `skill`, `subagent`, `task`, `config`, `permissions`, `tests`, `setup`, `iac`, `spec`.
 
 ## Writing a good spec
 
@@ -55,6 +58,14 @@ Other parts on demand: `get <name>/code` (full Python, paged), `skill`, `subagen
 - `charts`: 1-3 bar charts that show *where* the problem is: group by resource group, subscription, owner, OS, category, caller...
   For dates use a derived `days_left`/`days_since` with `buckets` (e.g. `[0, 30, 90]`). `agg: sum` + `field` for cost or size.
 - `labels`: display names for the columns of tables and finding chips, in the report language (`{"HoursSilent": "Horas sin señal"}`).
+- Every rule gets an `action`: one short sentence with the first check for the owner ("Confirm with the owner that the
+  data is not needed, then delete the disk"). It is the reason shown in *Where to start* and in each item's record.
+- `review_by` (optional): the column for the review table (`"Owner"`, `"resourceGroup"`). By default the report uses an
+  owner-like column filled in most rows, else the resource group. Only set it when the idea names how teams split the work.
+- `series` (optional, only when the idea is about behaviour over time: CPU, latency, heartbeats, errors per hour): a
+  separate source that returns one row per entity and time bin (KQL `summarize CPU = avg(CounterValue) by Computer,
+  Hour = bin(TimeGenerated, 2h)`) and `{title, dataset, time, value, by, agg, bin_hours, threshold, unit}`; `style: strip`
+  for heartbeat-style presence (`agg: count`). Keep the rules on a summarised source (one row per entity).
 - Write `title`, `description`, KPI labels, rule titles, rule messages, table titles and chart titles in the report `language`.
 - `pdf`: leave `auto` (landscape when a table has more than 6 columns). `none` only if the user does not want a PDF.
 
@@ -89,7 +100,10 @@ Other parts on demand: `get <name>/code` (full Python, paged), `skill`, `subagen
 5. **Builder blocks** - the content of `get <name>/answer` (all pages, in order, unchanged): Block 1 Python tool (parameters,
    code file link, `CONFIG` section), Block 2 Skill, Block 3 Subagent, Block 4 Scheduled task, permission commands and test steps.
    Do not paste the full tool code unless the user asks; then use `get <name>/code` page by page.
-6. **Files** - links from `files`: tool code `run-*.py`, `*-BUILDER-BLOCKS.md` (everything to copy) and `*-SETUP.md` (setup guide).
+6. **Deploy with one command** - the `*-case.zip` link from `files` and the commands from `get <name>/answer` (they start
+   with `./iac/deploy.ps1 -Location <region> -WhatIf`; `-ExistingAgentId` adds the use case to an agent the user already has).
+   Say it is the alternative to pasting the blocks, and that the ZIP goes inside a clone of the field guide repository.
+7. **Files** - links from `files`: tool code `run-*.py`, `*-BUILDER-BLOCKS.md` (everything to copy) and `*-SETUP.md` (setup guide).
 
 ## When something fails
 

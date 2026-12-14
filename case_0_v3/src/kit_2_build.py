@@ -64,6 +64,7 @@ def _check_condition(cond, where, errors):
 KPI_FIELDS = {"id", "label", "dataset", "agg", "field", "where", "good", "unit"}
 KPI_AGG_ALIASES = ("aggregation", "aggregate", "agg_type", "function")
 CHART_FIELDS = {"title", "subtitle", "dataset", "by", "agg", "field", "where", "limit", "buckets", "unit"}
+SERIES_FIELDS = {"title", "subtitle", "dataset", "time", "value", "by", "agg", "where", "bin_hours", "threshold", "threshold_label", "good", "style", "limit", "unit"}
 BRAND_FIELDS = ("name", "website", "logo_url", "primary", "accent", "dark", "font", "hero", "logo_on_dark")
 
 
@@ -200,6 +201,14 @@ def _validate(spec):
         if not r.get("when"):
             errors.append({"path": f"rules[{i}].when", "error": "rule without condition", "fix": "add when: {field, op, value}"})
         _check_condition(r.get("when"), f"rules[{i}].when", errors)
+        if r.get("action") is not None and not isinstance(r.get("action"), str):
+            errors.append({"path": f"rules[{i}].action", "error": "action must be text", "fix": "one short sentence: the first check for the owner"})
+        elif isinstance(r.get("action"), str) and len(r["action"]) > 240:
+            warnings.append(f"rules[{i}].action is longer than 240 characters: the report shows the first 240.")
+    review_by = spec.get("review_by")
+    if review_by is not None and not isinstance(review_by, (str, dict)):
+        errors.append({"path": "review_by", "error": "review_by must be a column name or {dataset: column}", "fix": '"Owner" or {"disks": "resourceGroup"}'})
+        review_by = None
     kpis = spec.get("kpis") or []
     for i, k in enumerate(kpis):
         if not isinstance(k, dict):
@@ -245,6 +254,34 @@ def _validate(spec):
         if b is not None and not (isinstance(b, list) and b and all(isinstance(x, (int, float)) for x in b) and b == sorted(b)):
             errors.append({"path": f"charts[{i}].buckets", "error": "buckets must be ascending numbers", "fix": "e.g. [0, 30, 90] for days left"})
         _check_condition(c.get("where"), f"charts[{i}].where", errors)
+    series = spec.get("series") or []
+    if not isinstance(series, list):
+        errors.append({"path": "series", "error": "series must be a list", "fix": '[{"title": "CPU", "dataset": "perf", "time": "TimeGenerated", "value": "CPU", "by": "Computer"}]'})
+        series = []
+    for i, ts in enumerate(series):
+        if not isinstance(ts, dict):
+            errors.append({"path": f"series[{i}]", "error": "series item must be an object", "fix": "{title, dataset, time, value?, by?, agg, bin_hours, threshold?, style: line|strip}"})
+            continue
+        for field in list(ts):
+            if field not in SERIES_FIELDS:
+                warnings.append(f"series[{i}]: field '{field}' is not used (allowed: {', '.join(sorted(SERIES_FIELDS))}).")
+        ds(ts, f"series[{i}]")
+        if not ts.get("time"):
+            errors.append({"path": f"series[{i}].time", "error": "series needs time (the timestamp column)", "fix": "e.g. TimeGenerated, or a bin(TimeGenerated, 1h) column"})
+        agg = ts.get("agg", "avg" if ts.get("value") else "count")
+        if agg not in ("avg", "sum", "count", "max", "min"):
+            errors.append({"path": f"series[{i}].agg", "error": f"unknown agg '{agg}'", "fix": "avg, sum, count, max or min"})
+        if agg != "count" and not ts.get("value"):
+            errors.append({"path": f"series[{i}].value", "error": f"agg {agg} needs value (the numeric column)", "fix": "e.g. CPUPercent, or agg count to count rows"})
+        if ts.get("style", "line") not in ("line", "strip"):
+            errors.append({"path": f"series[{i}].style", "error": "style must be line or strip", "fix": "line: values with a threshold; strip: data present or not (heartbeat)"})
+        if not isinstance(ts.get("bin_hours", 1), int) or not 1 <= ts.get("bin_hours", 1) <= 24:
+            errors.append({"path": f"series[{i}].bin_hours", "error": "bin_hours must be an integer from 1 to 24", "fix": "1 for hourly data"})
+        if ts.get("threshold") is not None and not isinstance(ts.get("threshold"), (int, float)):
+            errors.append({"path": f"series[{i}].threshold", "error": "threshold must be a number", "fix": "e.g. 85"})
+        if ts.get("good", "down") not in ("up", "down"):
+            errors.append({"path": f"series[{i}].good", "error": "good must be up or down", "fix": "down: values over the threshold are bad"})
+        _check_condition(ts.get("where"), f"series[{i}].where", errors)
     tables = spec.get("tables") or []
     for i, t in enumerate(tables):
         ds(t, f"tables[{i}]")
@@ -284,6 +321,10 @@ def _validate(spec):
               "identity_client_id": "", "lookback_days": days, "max_rows_per_source": int(spec.get("max_rows_per_source", 50000)),
               "file_prefix": name, "sources": sources, "derive": derive, "kpis": kpis, "rules": rules, "tables": tables, "keys": keys,
               "publish": publish, "history": history}
+    if review_by:
+        config["review_by"] = review_by
+    if series:
+        config["series"] = series
     cadence = {v: k for k, v in CRON_PRESETS.items()}.get(cron, "scheduled")
     meta = {"name": name, "title": title, "description": description, "audience": str(spec.get("audience", "")), "cron": cron,
             "brand_source": {k: brand_in.get(k) for k in ("website", "logo_url") if brand_in.get(k)},
@@ -318,6 +359,9 @@ def _referenced_fields(config):
             add(c["dataset"], f, f"chart {c.get('title', c.get('by'))}")
         for cond in _conditions(c.get("where")):
             add(c["dataset"], cond.get("field"), f"chart {c.get('title', c.get('by'))}")
+    for ts in config.get("series", []):
+        for f in (ts.get("time"), ts.get("value"), ts.get("by")):
+            add(ts["dataset"], f, f"series {ts.get('title', ts.get('value') or '')}")
     for t in config.get("tables", []):
         for f in t.get("columns", []) + ([t["sort"]] if t.get("sort") else []):
             add(t["dataset"], f, f"table {t.get('title', '')}")

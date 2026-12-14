@@ -22,6 +22,7 @@ in Spanish and are shown here in English: the builder answers in the language yo
 
 - Every morning, list the VMs and Arc servers that stopped sending heartbeat in the last 24 hours, grouped by resource group, using workspace `<workspace name>`.
 - Weekly report of servers with average CPU above 85% or free disk below 10% over the last 7 days.
+- Weekly report of servers under CPU pressure, with a CPU chart over the week (85% threshold) and the heartbeat of each server by hour.
 - Daily report of the 5xx errors of my Application Gateways in the last 24 hours, with the most affected URLs.
 
 ### Azure Resource Graph / ARM
@@ -69,6 +70,10 @@ The builder regenerates and re-tests after each change.
 | Publish to Blob | Publish the report to storage account `<account>`, container `sre-reports`. |
 | Add a column or KPI | Add the disk tier as a column and a KPI with the total GB of Premium disks. |
 | Add a chart | Add a chart of orphaned capacity (GB) by resource group. |
+| Add a time chart | Add a chart of average CPU over the week with a line at 85%. |
+| Say what to check first | For the Premium disks, the first check is to confirm with the owner and take a snapshot before deleting. |
+| Review by team | Group the review by the `CostCenter` tag instead of the resource group. |
+| Deploy with one command | Give me the one-command deployment (the case ZIP and the `deploy.ps1` commands) for my existing agent. |
 | Use a customer's look | Use the logo and colours of https://www.contoso.com. |
 | Fix the brand | Use primary #0E5A5A, accent #FF7A59 and the logo at `<https URL of the logo>`. |
 | Rename columns | Call the columns "Disk", "Size (GB)" and "Days unattached". |
