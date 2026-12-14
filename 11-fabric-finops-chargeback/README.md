@@ -593,7 +593,7 @@ Day 2 gives Cost Management the 24-48 h it needs to publish the last days of the
 
 ## Step 9 - Read the report, section by section
 
-> The report, the CSVs and the snapshot are in **English**. All screenshots come from the **anonymized** sample run: capacities, workspaces, items, groups, users and IDs are pseudonyms. The sample was generated with `identities=visible` because every identity in it is fictitious (`userNN@contoso.com`); by default the report masks people.
+> The report, the CSVs and the snapshot are in **English**. All screenshots come from the **anonymized** sample run: capacities, workspaces, items, groups, users and IDs are pseudonyms. The sample was generated with `identities=visible` because every identity in it is fictitious (`userNN@contoso.com`); by default the report masks people. On 14 December 2026 it was regenerated with the current tool (version 5.2) from the same anonymized data; the figures did not change.
 
 **View it yourself:** [open the sample report](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-run/fabric-finops-20261106T095840Z.html) in your browser (GitHub Pages). GitHub itself shows HTML as source: to keep a copy, open [`sample-run/fabric-finops-20261106T095840Z.html`](sample-run/fabric-finops-20261106T095840Z.html), click **Download raw file**, and double-click it. One file, no dependencies.
 

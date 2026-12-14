@@ -11,11 +11,11 @@ Consolidate **incidents, technical anomalies, and prioritized recommended action
 | Monthly scheduled automation (`30 8 1 * *`) plus bounded `query` views (`summary`, `incidents`, `anomalies`, `actions`, `resources`, `advisor`, `coverage`) under the 3,500-byte JSON transport budget | Customer branding in public Git source (`CLIENT_NAME = "Customer"` and `CLIENT_LOGO_DATA_URI = ""` by default) |
 
 A sample run with simulated data is in [`sample-run/`](sample-run/):
-- the [HTML report](sample-run/ops-digest-20261101T083000Z-e61ef24b7c7b.html) (download it and open it in a browser);
-- the [JSON snapshot](sample-run/ops-digest-20261101T083000Z-e61ef24b7c7b-snapshot.json);
-- the [incidents and anomalies CSV](sample-run/ops-digest-20261101T083000Z-e61ef24b7c7b-incidents.csv) and the [recommended actions CSV](sample-run/ops-digest-20261101T083000Z-e61ef24b7c7b-actions.csv).
+- the [HTML report](sample-run/ops-digest-20261101T083000Z-0ec1cb5559db.html) (download it and open it in a browser);
+- the [JSON snapshot](sample-run/ops-digest-20261101T083000Z-0ec1cb5559db-snapshot.json);
+- the [incidents and anomalies CSV](sample-run/ops-digest-20261101T083000Z-0ec1cb5559db-incidents.csv) and the [recommended actions CSV](sample-run/ops-digest-20261101T083000Z-0ec1cb5559db-actions.csv).
 
-The tool wrote these four files offline from a synthetic dataset, with no Azure call: the customer is `Contoso` and every resource name and GUID is fictitious (`contoso-arc-srv-01`, `00000000-0000-0000-0000-000000000001`). The report labels this data `SIMULATED`. The report is in English; the agent answers in the user's language (English by default).
+The tool wrote these four files offline from a synthetic dataset, with no Azure call: the customer is `Contoso` and every resource name and GUID is fictitious (`contoso-arc-srv-01`, `00000000-0000-0000-0000-000000000001`). The report labels this data `SIMULATED`. The files were regenerated on 14 December 2026 with the current tool (the version of 11 December 2026). In the dataset one Service Health record has a start time without a time-zone offset: the tool skips and counts it and marks that source `partial`, and still reads every page. The report is in English; the agent answers in the user's language (English by default).
 
 > [!NOTE]
 > **Update 16 November 2026 — today's portal.** The portal screenshots of Steps 2 to 7 were recaptured in today's portal: **Build + configure → Agent Canvas**, **Create ▾**, a Python tool dialog with **Code / Test playground / Identity** tabs and no parameter editor, **Custom agents**, `/agent` in chat and **Automation → Create ▾ → Scheduled task**. The Step 5 evidence card comes from an earlier run. On 9 December 2026 the portal screenshots of Steps 2 to 5 and 7 were captured again: the custom agent form and its details panel now have a **Description** field; the scheduled task form has not changed.
@@ -203,7 +203,7 @@ Open **New chat**, type `/agent` followed by the specialist name and pick **oper
 
 ![HTML report cover and executive synthesis](images/04-report-cover-and-executive-synthesis.png)
 
-*HTML dossier cover (`04-report-cover-and-executive-synthesis.png`, from the [sample run](sample-run/ops-digest-20261101T083000Z-e61ef24b7c7b.html): simulated `Contoso` data, labeled `SIMULATED`): **(1)** slim top bar with the client plaque, section navigation with live counts, `Read-only` chip, `Dark mode` and `Print / PDF`; **(2)** verdict-first header: evaluation window, one-sentence summary, generation/window/subscription/data-provenance/coverage chips, verdict card and severity distribution; **(3)** KPI cards for alerts, Service Health, control-plane and telemetry anomalies, recommended actions and resources, followed by the simulated-data and partial-coverage notices. Below them, the period summary opens with `What to do now` (horizon counts and the top five prioritized actions) next to the executive summary and provenance.*
+*HTML dossier cover (`04-report-cover-and-executive-synthesis.png`, from the [sample run](sample-run/ops-digest-20261101T083000Z-0ec1cb5559db.html): simulated `Contoso` data, labeled `SIMULATED`): **(1)** slim top bar with the client plaque, section navigation with live counts, `Read-only` chip, `Dark mode` and `Print / PDF`; **(2)** verdict-first header: evaluation window, one-sentence summary, generation/window/subscription/data-provenance/coverage chips, verdict card and severity distribution; **(3)** KPI cards for alerts, Service Health, control-plane and telemetry anomalies, recommended actions and resources, followed by the simulated-data and partial-coverage notices. Below them, the period summary opens with `What to do now` (horizon counts and the top five prioritized actions) next to the executive summary and provenance.*
 
 ![Unified incidents and technical anomalies ledger](images/05-report-incidents-and-anomalies-ledger.png)
 

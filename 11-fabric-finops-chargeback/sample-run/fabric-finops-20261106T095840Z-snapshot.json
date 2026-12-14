@@ -1,6 +1,6 @@
 {
   "status": "ok",
-  "version": "5.1",
+  "version": "5.2",
   "auth_mode": "cross_tenant",
   "generated_utc": "2026-11-06T09:10:24Z",
   "period": "Last 30 days",

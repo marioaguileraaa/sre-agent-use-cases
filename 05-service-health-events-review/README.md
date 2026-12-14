@@ -179,6 +179,7 @@ from the validated request and receipt, not a fabricated ID prefix.
 | [Monthly task prompt](monthly-task-prompt.md) | Copy-ready monthly fields/prompt; creates no actual task |
 | [Tests](tests/test_contract.py), [browser check](tests/test_report_ui.py) | Permanently SIMULATED source-shaped checks and offline UI verification |
 | [Private replay helper](tests/private_replay.py) | Explicit opt-in operator-receipt replay/budget check; no source call or bundled private input |
+| [Sample report](sample-run/service-health-sample.html) | Open it in a browser: the offline demo (`tests/offline_demo.py`) rendered with the current code; **SIMULATED** data, no Azure read |
 | [PRODUCT.md](PRODUCT.md), [SURFACE.md](SURFACE.md), [DESIGN.md](DESIGN.md) | Case-local product, surface and built design contracts |
 | [iac/deploy.ps1](iac/deploy.ps1), [iac/case.json](iac/case.json) | [One-command deployment](#deploy-everything-with-one-command-iac) with the [shared engine](../shared/iac/README.md) |
 

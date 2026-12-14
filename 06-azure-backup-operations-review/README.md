@@ -142,6 +142,7 @@ is absent, disclose it instead of creating/protecting resources.
 | [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md), [SURFACE.md](SURFACE.md) | Scoped product truth, implemented palette/components and surface behavior |
 | [tests/support.py](tests/support.py), [tests/test_report.py](tests/test_report.py), [tests/test_ui.py](tests/test_ui.py) | Labeled synthetic source responses, focused offline acceptance and browser checks |
 | [tests/offline_demo.py](tests/offline_demo.py) | Actual four-file **SIMULATED** invocation in a new temporary cwd |
+| [sample-run/azure-backup-sample.html](sample-run/azure-backup-sample.html) | Sample report to open in a browser: a real 14-day lab run (14 December 2026, three vaults, 56 Backup jobs) re-rendered by this tool with names and identifiers replaced |
 
 Factory contracts and cases03/04 supplied prior art for explicit UAMI auth,
 bounded GETs, strict continuation, source receipts, raster checks and atomic

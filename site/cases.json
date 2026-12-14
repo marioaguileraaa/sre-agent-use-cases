@@ -89,8 +89,8 @@
       "delivers": "HTML report, CSV and JSON",
       "image": "site/img/plates/02.webp",
       "thumb": "site/img/plates/02-thumb.webp",
-      "full": "02-arc-defender-posture-audit/images/v2-live-overview.png",
-      "caption": "Sample render of the live report, fictional subscription. Field marks: 1 report title and live scope · 2 the sections (posture, attack paths, resources, recommendations, CVEs, compliance, sources).",
+      "full": "02-arc-defender-posture-audit/sample-run/defender-cloud-report-sample.html",
+      "caption": "Sample run of the live report on a fictional subscription.",
       "compare": [
         "13-rbac-privileged-access-review"
       ]
@@ -128,8 +128,8 @@
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/03.webp",
       "thumb": "site/img/plates/03-thumb.webp",
-      "full": "03-infrastructure-operations-health/images/infra03-current-overview.png",
-      "caption": "Lab run. Field marks: 1 report title and time window · 2 the fleet register of Azure and Arc machines.",
+      "full": "03-infrastructure-operations-health/sample-run/infrastructure-operations-sample.html",
+      "caption": "Real lab run with names and identifiers replaced.",
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "09-update-manager-patching-failure-investigation"
@@ -148,8 +148,8 @@
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/05.webp",
       "thumb": "site/img/plates/05-thumb.webp",
-      "full": "05-service-health-events-review/images/report-01-overview.png",
-      "caption": "Sample run with simulated data. Field marks: 1 the review window, stated before any result · 2 communications to review, by lane.",
+      "full": "05-service-health-events-review/sample-run/service-health-sample.html",
+      "caption": "Sample run with simulated data.",
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "12-sqlmi-maintenance-resilience"
@@ -168,8 +168,8 @@
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/06.webp",
       "thumb": "site/img/plates/06-thumb.webp",
-      "full": "06-azure-backup-operations-review/images/step5-01-actual-report-overview.png",
-      "caption": "Lab run. Field marks: 1 requested window · 2 approved vaults and coverage note · 3 full downloads · 4 expected protection shown as Unknown, never guessed.",
+      "full": "06-azure-backup-operations-review/sample-run/azure-backup-sample.html",
+      "caption": "Real lab run with names and identifiers replaced.",
       "compare": [
         "10-operations-incidents-anomalies-digest"
       ]
@@ -187,8 +187,8 @@
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/09.webp",
       "thumb": "site/img/plates/09-thumb.webp",
-      "full": "09-update-manager-patching-failure-investigation/images/04-report-cover-and-cycle-summary.png",
-      "caption": "Sample run with simulated data. Field marks: 1 read-only chip, exports and print · 2 verdict-first cover and scope · 3 summary of the patching cycle.",
+      "full": "09-update-manager-patching-failure-investigation/sample-run/patch-20261020T160000Z-18966844ec9a.html",
+      "caption": "Sample run with simulated data: nine Azure and Arc servers, with the most likely cause for each patching blocker.",
       "compare": [
         "03-infrastructure-operations-health"
       ]
@@ -206,8 +206,8 @@
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/10.webp",
       "thumb": "site/img/plates/10-thumb.webp",
-      "full": "10-operations-incidents-anomalies-digest/images/04-report-cover-and-executive-synthesis.png",
-      "caption": "Sample run with simulated data. Field marks: 1 sections, read-only and print · 2 executive synthesis and verdict · 3 counts by source.",
+      "full": "10-operations-incidents-anomalies-digest/sample-run/ops-digest-20261101T083000Z-0ec1cb5559db.html",
+      "caption": "Sample run with simulated data: one month of alerts, Service Health, anomalies and Advisor, turned into 27 prioritised actions.",
       "compare": [
         "03-infrastructure-operations-health",
         "05-service-health-events-review"
@@ -286,8 +286,8 @@
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/04.webp",
       "thumb": "site/img/plates/04-thumb.webp",
-      "full": "04-aks-well-architected-review/images/aks04-report-06-fleet-filters.png",
-      "caption": "Sample run with simulated data: 7 clusters in 3 subscriptions. Field marks: 1 subscription and cluster filters · 2 fleet indicators · 3 one row per cluster, including one that could not be read.",
+      "full": "04-aks-well-architected-review/sample-run/simulated-20261010T120000Z-4596adfa1b2c.html",
+      "caption": "Sample run with simulated data: 7 clusters in 3 subscriptions.",
       "compare": [
         "08-databricks-dependency-configuration-review"
       ]
@@ -305,8 +305,8 @@
       "delivers": "HTML report, two CSVs and JSON",
       "image": "site/img/plates/08.webp",
       "thumb": "site/img/plates/08-thumb.webp",
-      "full": "08-databricks-dependency-configuration-review/images/19-report-fleet-filters.png",
-      "caption": "Sample run with simulated data: 4 workspaces in 3 subscriptions. Field marks: 1 subscription, workspace and search filters · 2 fleet indicators · 3 one row per workspace · 4 a workspace the agent cannot read inside, still reviewed from the Azure side.",
+      "full": "08-databricks-dependency-configuration-review/sample-run/simulated-20261016T120000Z-c0a7e5d10b2c.html",
+      "caption": "Sample run with simulated data: 4 workspaces in 3 subscriptions.",
       "compare": [
         "04-aks-well-architected-review",
         "15-azure-finops-monthly-review"
@@ -342,7 +342,7 @@
       "image": "site/img/plates/15.webp",
       "thumb": "site/img/plates/15-thumb.webp",
       "full": "15-azure-finops-monthly-review/sample-run/finops-review-2026-10-20261112T161319Z-923eef2b.html",
-      "caption": "Real lab run with names and identifiers replaced.",
+      "caption": "Real lab run with identifiers replaced.",
       "compare": [
         "11-fabric-finops-chargeback",
         "04-aks-well-architected-review"

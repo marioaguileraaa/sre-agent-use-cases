@@ -454,9 +454,11 @@ a local copy for configuration/pasting.
 | [`PRODUCT.md`](PRODUCT.md) | Scenario-local, confirmed product boundaries; no changes to earlier cases. |
 | [`DESIGN.md`](DESIGN.md) | Report visual contract (Azure SRE Agent report family in this scenario's petrol palette), tokens, responsive and print behavior. |
 | [`images/`](images/) | Captures with red callouts. Report screenshots re-render dated lab snapshots with pseudonymized names and identifiers; portal captures are actual and reviewed; identifiers are masked and visible lab names use the same pseudonyms. Historical UI examples are dated in their captions; the `newui-*.png` captures show today's portal (9 December 2026), taken read-only with this guide's values typed in: nothing was created, tested, sent or run. |
+| [`sample-run/infrastructure-operations-sample.html`](sample-run/infrastructure-operations-sample.html) | Sample report to open in a browser: a real seven-day lab run of this tool (14 December 2026, 70 resources) re-rendered with names and identifiers replaced. |
 
 Raw API handoffs are ignored, private validation inputs. They are not a
-committed dataset, deployed fixture or sample report.
+committed dataset or deployed fixture; the only committed report is the sample
+in the table above, whose observations are real lab evidence under pseudonymized names.
 
 ## Step 0 - Fixed scope and read access
 
