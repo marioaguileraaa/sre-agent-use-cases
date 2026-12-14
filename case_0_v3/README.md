@@ -20,23 +20,20 @@ It asks no questions unless it cannot know where the data lives.
 
 [![Tutorial video: the SRE use-case builder from one sentence to a scheduled use case](docs/video/sre-usecase-builder-tutorial-poster.jpg)](docs/video/sre-usecase-builder-tutorial.mp4)
 
-*Click the image to play the video (MP4, 2:06, no voice-over: it opens on the finished report, every step is captioned on screen, and the camera zooms into each highlighted area so it reads well on a projector). It is also on the [use-case field guide](https://marioaguileraaa.github.io/sre-agent-use-cases/#tutorial).*
+*Click the image to play the video (MP4, 2:05, no voice-over: it opens on the idea and the report it produced, every step is captioned on screen and every speed-up is labelled). It is also on the [use-case field guide](https://marioaguileraaa.github.io/sre-agent-use-cases/#tutorial).*
 
-A real run on a lab Azure SRE Agent (names and identifiers replaced), sped up while the agent works. Steps 5 and 6 were
-recorded again with kit 3.1, after updating the generated tool, to show the new report design and its PDF:
+A real run with kit 3.2.1 on a lab Azure SRE Agent on 14 December 2026, in today's portal (names and identifiers
+replaced). Step 4 animates the literal output of the two real deploy runs, trimmed:
 
 | Step | What you see |
 |---|---|
-| 1 | **Describe the idea.** New chat, `/agent sre-usecase-builder`, and one sentence: *"I need a weekly report of Azure resources that are missing the mandatory tags owner and environment, grouped by resource group and resource type, so each team can fix its own resources."* |
-| 2 | **The builder works on its own.** No questions: recipe, environment, JSON spec, code generation, lint, self-test and a live read. About 2 minutes |
-| 3 | **Review the answer.** Status `READY_LIVE_VERIFIED`, the permissions with exact `az` commands, and the 4 Builder blocks |
-| 4 | **Create it in Builder.** Python tool (paste the code, Identity off, `mode=self_test` test, Create), then the skill and the subagent with their blocks |
-| 5 | **Run it.** `/agent missing-mandatory-tags`: 464 resources in 34 resource groups missing tags, with the verdict, indicators, top findings and the report files (HTML, PDF, CSV, JSON) |
-| 6 | **Open the report.** The interactive HTML report on live data: verdict, indicators, charts, a findings register you can search and filter, the data tables, and the same report as PDF |
-| 7 | **Schedule it.** Automation > Scheduled task, with the cron from block 4 (`0 7 * * 1`, Mondays 07:00 UTC) |
-
-*The video was recorded before the November 2026 portal update. The steps below show today's portal: **Build + configure > Agent Canvas**, **Custom agents** and `/agent` in the chat.
-It also shows the report of kit 3.1; kit 3.2 generates the report described in [Report design](#report-design-branded-html-and-pdf).*
+| 1 | **Describe the idea.** New chat, `/agent sre-usecase-builder`, and one sentence: *"I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service plans and old snapshots, so each team can clean up what it no longer uses."* |
+| 2 | **The builder writes and tests it.** No questions: it picks the `orphaned-resources` recipe, checks Reader access, generates the code (lint PASS), runs the self-test (19/19 rules) and a live read (25 rows). The full answer arrived in under 90 seconds |
+| 3 | **Download the case.** The answer with its verification (`READY_LIVE_VERIFIED`) and **Deploy with one command**: `orphaned-resources-case.zip` with the tool, skill, subagent and deploy script |
+| 4 | **Deploy it with one command.** `./iac/deploy.ps1 -Location swedencentral -WhatIf` shows the plan and deploys nothing. The same command without `-WhatIf` creates a new agent with its identity, Log Analytics and Application Insights, gives the identity Reader on the subscription and adds the tool, skill, subagent and weekly task (`Done in 04:51`) |
+| 5 | **Run your new subagent.** `/agent orphaned-resources` in the agent the deploy created: a live report from the lab's Azure data, 36 orphaned resources, 16 of them of types that cost money |
+| 6 | **Open the report.** Counts that filter the register, where to start (a paid App Service plan with no apps), a record per resource with what to review, and review by owner |
+| 7 | **Already scheduled.** Automation shows `orphaned-resources-weekly`, created by the deploy: Mondays 07:00 UTC (`0 7 * * 1`) |
 
 ### What's new in kit 3.2.1 (14 December 2026)
 
