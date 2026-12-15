@@ -232,6 +232,11 @@
           el("dd", {}, compareWith.map((o) => el("a", { href: `#plate-${o.no}` }, `No. ${o.no} ${o.name}`)))) : null),
       el("a", { class: "guide", href: guideUrl, rel: "noopener" }, isBriefCollection ? "Open the collection on GitHub" : "Open the step-by-step guide", icon()),
       c.iac ? iacCard(c, guideUrl) : null,
+      c.tutorial ? iacCard({ ...c, folder: "generated/orphaned-resources", iac: {
+        generated: true,
+        what: "After the builder returns orphaned-resources-case.zip, deploy that case separately.",
+        needs: "Owner on the target subscription. Review the generated SETUP.md and its exact source permissions first."
+      } }, `${repoUrl}/tree/main/${c.folder}`) : null,
       c.tutorial ? tutorialCard(c) : null,
       c.sample ? sampleCard(c) : null);
 
@@ -249,7 +254,6 @@
 
   function tutorialCard(c) {
     const t = c.tutorial;
-    // Name from content: "Watch the tutorial (2:06)" first, then the teaser; the time badge is visual only.
     const card = el("button", { class: "tutorial", type: "button", "aria-haspopup": "dialog", "data-tutorial": "" },
       el("span", { class: "tutorial-thumb" },
         el("img", { src: t.thumb || t.poster, alt: "", width: 208, height: 117, loading: "lazy", decoding: "async" }),
@@ -262,13 +266,9 @@
     return card;
   }
 
-  // One-command deployment: a stamped card under the guide button that opens on the exact commands.
-  function iacCard(c, guideUrl) {
-    const repoName = repoUrl.split("/").pop();
-    const lines = [`git clone ${repoUrl}`, `cd ${repoName}/${c.folder}`, "./iac/deploy.ps1 -Location swedencentral"];
-    const text = lines.join("\n");
-    const code = el("pre", { class: "iac-code", tabindex: "0", "aria-label": "Deployment commands" }, el("code", {}, text));
-    const label = el("span", {}, "Copy");
+  function copyBlock(text, title, action) {
+    const code = el("pre", { class: "iac-code", tabindex: "0", "aria-label": title }, el("code", {}, text));
+    const label = el("span", {}, action);
     const copy = el("button", { class: "iac-copy", type: "button", "data-iac-copy": "" },
       svg('<rect x="8.5" y="8.5" width="11" height="11" rx="1.5"/><path d="M15.5 4.5h-10a1 1 0 0 0-1 1v10"/>', "icon copy-glyph"),
       svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', "icon tick"),
@@ -287,25 +287,52 @@
       }
       copy.classList.toggle("is-done", ok);
       label.textContent = ok ? "Copied" : "Press Ctrl+C";
-      status.textContent = ok ? "Commands copied" : "Commands selected. Press Ctrl+C to copy them.";
+      status.textContent = ok ? `${title} copied` : "Text selected. Press Ctrl+C (Command+C on Mac) to copy.";
       clearTimeout(reset);
-      reset = setTimeout(() => { copy.classList.remove("is-done"); label.textContent = "Copy"; status.textContent = ""; }, 2400);
+      reset = setTimeout(() => { copy.classList.remove("is-done"); label.textContent = action; status.textContent = ""; }, 2400);
     });
+    return el("div", { class: "iac-panel" },
+      el("div", { class: "iac-bar" }, el("span", {}, title), copy), code, status);
+  }
+
+  function deploymentCommand(c) {
+    return `./iac/deploy.ps1 -Location swedencentral${c.no === "16" ? " @app" : ""}`;
+  }
+
+  function iacCard(c, guideUrl) {
+    const generated = c.iac.generated;
+    const builder = c.folder === "case_0_v3";
+    const setup = generated
+      ? ["Expand-Archive ./orphaned-resources-case.zip -DestinationPath ./generated", "Set-Location ./generated/orphaned-resources"]
+      : [`git clone ${repoUrl}`, `Set-Location ./${repoUrl.split("/").pop()}/${c.folder}`];
+    if (c.no === "16") setup.push(
+      "$app = @{",
+      "    AppInsightsId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Insights/components/<component>'",
+      "    FunctionAppId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Web/sites/<function app>'",
+      "    WebAppId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Web/sites/<web app>'",
+      "}");
+    const command = deploymentCommand(c);
     return el("details", { class: "iac", "data-iac": "" },
       el("summary", {},
         el("span", { class: "iac-stamp", "aria-hidden": "true" }, svg('<path d="M5 7.5l4.5 4.5L5 16.5M12 17h7"/>', "iac-glyph"), el("span", {}, "IaC")),
         el("span", { class: "iac-text" },
-          el("b", {}, el("span", { class: "vh" }, "Infrastructure as code: "), "Deploy it with one command"),
+          el("b", {}, el("span", { class: "vh" }, "Infrastructure as code: "),
+            generated ? "2. Deploy the generated case" : builder ? "1. Install the builder" : "Deploy it with one command"),
           el("span", {}, c.iac.what || "The agent, its read-only access and this case, in about 5 minutes.")),
         svg('<path d="M6 9.5l6 6 6-6"/>', "iac-chevron")),
       el("div", { class: "iac-body" },
-        el("div", { class: "iac-panel" },
-          el("div", { class: "iac-bar" }, el("span", {}, "PowerShell"), copy),
-          code, status),
         el("p", { class: "iac-note" },
-          "Azure Cloud Shell, or PowerShell 7 with Azure CLI. Add ", el("code", {}, "-WhatIf"), " to see the plan first; it changes nothing.",
-          c.iac.needs ? ` You need ${c.iac.needs}` : null, " ",
-          el("a", { href: `${guideUrl}#deploy-everything-with-one-command-iac`, rel: "noopener" }, "How it works", icon()))));
+          "Use Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI, signed in to the intended tenant and subscription. ",
+          c.iac.needs ? `You need ${c.iac.needs} ` : "",
+          "Deployment creates resources and role assignments; SRE Agent, model/runtime, monitoring and queries may incur costs. Read-only describes the running case, not its installation. ",
+          el("a", { href: `${guideUrl}#${generated ? "deploy-a-generated-use-case-with-one-command-iac" : "deploy-everything-with-one-command-iac"}`, rel: "noopener" }, "Requirements and permissions", icon())),
+        el("p", { class: "iac-note" }, generated
+          ? "Start at the root of the existing field-guide clone, not inside case_0_v3. Upload or copy orphaned-resources-case.zip there first. Extract once into generated; the shared engine stays in the clone."
+          : "Start outside the clone for this first setup. If you already cloned the guide, skip git clone and enter this case folder in that clone.",
+          c.no === "16" ? " Replace the three resource ID placeholders with your approved component and apps before previewing. Python 3.9+ is required; GitHub Code access remains a separate manual step." : ""),
+        copyBlock([...setup, `${command} -WhatIf`].join("\n"), "PowerShell preview", "Copy preview command"),
+        el("p", { class: "iac-note" }, "Review the -WhatIf plan first; it changes nothing in Azure. Then, only if approved, run the following in the same PowerShell session and folder. Do not clone or change directory again."),
+        copyBlock(command, "PowerShell deployment", "Copy deployment command")));
   }
 
   // Sample report: same card shape as the tutorial, opens the report in a new tab.
@@ -324,32 +351,81 @@
 
   function buildPlayer(c) {
     const t = c.tutorial;
-    const video = el("video", { controls: true, playsinline: true, muted: true, preload: "none", poster: t.poster, width: 1920, height: 1080 },
+    const video = el("video", { controls: true, playsinline: true, muted: true, preload: "metadata", poster: t.poster, width: 1920, height: 1080,
+      tabindex: "0", "aria-label": "Builder walkthrough, silent with on-screen captions. Use the chapters below to seek." },
       el("source", { src: t.video, type: "video/mp4" }));
     video.muted = true;
     const close = el("button", { class: "player-close", type: "button", "aria-label": "Close the tutorial" },
       svg('<path d="M6 6l12 12M18 6 6 18"/>', "icon"));
-    const download = el("a", { href: t.video, download: "" }, "Download the video");
+    const download = el("a", { href: t.video, download: "" }, "Download the full video (MP4, 35.2 MB)");
+    const chapterStatus = el("p", { class: "player-status", role: "status" });
+    const chapters = el("nav", { class: "player-chapters", "aria-label": "Walkthrough chapters" },
+      el("ol", {}, t.chapters.map((chapter) => {
+        const time = `${Math.floor(chapter.at / 60)}:${String(chapter.at % 60).padStart(2, "0")}`;
+        const button = el("button", { type: "button", "data-seek": chapter.at },
+          el("span", {}, time), chapter.title);
+        button.addEventListener("click", () => {
+          const seek = () => {
+            video.currentTime = chapter.at;
+            chapterStatus.textContent = `${time} — ${chapter.title}.${video.paused ? " Press Play to watch." : ""}`;
+            video.focus({ preventScroll: true });
+          };
+          if (video.readyState >= 1) seek();
+          else {
+            video.addEventListener("loadedmetadata", seek, { once: true });
+            video.load();
+          }
+        });
+        return el("li", {}, button);
+      })));
+    const steps = el("section", { class: "player-steps", "aria-labelledby": "player-steps-title" },
+      el("h3", { id: "player-steps-title" }, "Try it yourself"),
+      el("p", {}, "Install the builder from plate 00 first. These are two separate installations: case_0_v3 installs the builder; the ZIP it returns installs your new case."),
+      el("ol", {}, t.chapters.map((chapter, i) => el("li", {},
+        el("h4", {}, chapter.title), el("p", {}, chapter.text),
+        i === 0 ? [
+          copyBlock("/agent sre-usecase-builder", "Select the builder", "Copy agent command"),
+          copyBlock(t.prompt, "Your idea", "Copy the prompt")
+        ] : null,
+        i === 3 ? [
+          el("p", {}, "In PowerShell 7 with Azure CLI, you need Owner on the target subscription. Read the generated SETUP.md and approve its exact source permissions and possible SRE Agent, model/runtime, monitoring and query costs first. Start at the root of your existing field-guide clone with the downloaded ZIP copied or uploaded there."),
+          copyBlock("Expand-Archive ./orphaned-resources-case.zip -DestinationPath ./generated\nSet-Location ./generated/orphaned-resources\n./iac/deploy.ps1 -Location swedencentral -WhatIf",
+            "Generated case preview", "Copy preview command"),
+          el("p", {}, "After reviewing the plan, stay in generated/orphaned-resources in the same session. Only this next command deploys; do not repeat extraction or change directory."),
+          copyBlock("./iac/deploy.ps1 -Location swedencentral", "Generated case deployment", "Copy deployment command")
+        ] : null,
+        i === 4 ? copyBlock("/agent orphaned-resources", "Select your new subagent", "Copy agent command") : null))),
+      el("p", {}, "Evidence: an anonymized lab run, not customer data. The video shows 36 findings, including 16 of potentially billable resource types, not 16 charges or measured savings. The Contoso sample linked from plate 00 is a separate fictional, simulated report."));
     const dlg = el("dialog", { class: "player", "aria-labelledby": "player-title" },
       el("div", { class: "player-head" },
         el("h2", { id: "player-title" }, t.title),
         close),
       el("div", { class: "player-screen" }, video),
+      el("div", { class: "player-reading" },
       el("p", { class: "player-foot" },
         `Plate ${c.no}, ${c.name.toLowerCase()} · ${t.duration} · no voice-over, every step is captioned on screen · `,
         download,
         " · ",
-        el("a", { href: `${repoUrl}/tree/main/${c.folder}`, rel: "noopener" }, "Step-by-step guide")));
-    // Say how big the download is before anyone taps it on a phone.
-    fetch(t.video, { method: "HEAD" }).then((r) => {
-      const bytes = Number(r.headers.get("content-length"));
-      if (r.ok && bytes > 0) download.textContent = `Download the video (MP4, ${Math.max(1, Math.round(bytes / 1e6))} MB)`;
-    }).catch(() => {});
-    close.addEventListener("click", () => dlg.close());
-    dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+        el("a", { href: `${repoUrl}/tree/main/${c.folder}`, rel: "noopener" }, "Step-by-step guide")),
+        chapters, chapterStatus, steps));
+    video.addEventListener("error", () => {
+      chapterStatus.textContent = "The video could not be loaded. Download the full MP4 or follow the steps below.";
+    });
+    const closePlayer = () => {
+      if (location.hash === "#tutorial") {
+        if (history.state?.fieldGuideTutorial) history.back();
+        else history.replaceState(null, "", `${location.pathname}${location.search}#plate-00`);
+      }
+      dlg.close();
+    };
+    close.addEventListener("click", closePlayer);
+    dlg.addEventListener("click", (e) => { if (e.target === dlg) closePlayer(); });
+    dlg.addEventListener("cancel", (e) => { e.preventDefault(); closePlayer(); });
     dlg.addEventListener("close", () => {
       video.pause();
-      if (location.hash === "#tutorial") history.replaceState(null, "", location.pathname + location.search);
+      const target = player.opener?.isConnected ? player.opener
+        : document.querySelector("[data-tutorial]") || document.querySelector("[data-tutorial-launcher]");
+      target?.focus();
     });
     document.body.append(dlg);
     return { dlg, video };
@@ -358,10 +434,10 @@
   function openPlayer(c, opener) {
     if (!player) player = buildPlayer(c);
     if (player.dlg.open) return;
-    player.dlg.showModal();
     player.opener = opener;
-    const p = player.video.play();
-    if (p && p.catch) p.catch(() => {});
+    if (location.hash !== "#tutorial") history.pushState({ fieldGuideTutorial: true }, "", "#tutorial");
+    player.dlg.showModal();
+    player.dlg.querySelector(".player-close").focus({ preventScroll: true });
   }
 
   function renderPlates(families, cases) {
@@ -466,14 +542,22 @@
     addEventListener("resize", more, { passive: true });
     more();
     cases.filter((c) => !c.curated).forEach(enrich);
-    if (location.hash === "#tutorial") {
+    const syncTutorial = () => {
+      if (location.hash === "#tutorial") {
+        const withVideo = cases.find((c) => c.tutorial);
+        if (withVideo) openPlayer(withVideo, platesEl.querySelector("[data-tutorial]"));
+      } else if (player?.dlg.open) player.dlg.close();
+    };
+    document.querySelector("[data-tutorial-launcher]")?.addEventListener("click", (event) => {
       const withVideo = cases.find((c) => c.tutorial);
-      const card = platesEl.querySelector("[data-tutorial]");
-      if (withVideo && card) {
-        card.closest(".plate")?.scrollIntoView();
-        openPlayer(withVideo, card);
-      }
-    } else if (location.hash) {
+      if (!withVideo) return;
+      event.preventDefault();
+      openPlayer(withVideo, event.currentTarget);
+    });
+    addEventListener("hashchange", syncTutorial);
+    addEventListener("popstate", syncTutorial);
+    syncTutorial();
+    if (location.hash && location.hash !== "#tutorial") {
       const target = document.getElementById(location.hash.slice(1));
       if (target) {
         target.scrollIntoView();

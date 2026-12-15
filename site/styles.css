@@ -728,22 +728,33 @@ p { margin: 0; text-wrap: pretty; }
   color: var(--ink-soft);
 }
 
-/* Sized by height as well as width: title, 16:9 video and footer always fit one screen. */
+.walkthrough-link {
+  display: inline-block;
+  margin: 0 0 20px;
+  font: 700 1rem/1.5 var(--display);
+}
+
+/* The player and its independently scrolling reading pane share one viewport. */
 .player {
-  --pad: clamp(16px, 2vw, 24px);
-  width: min(1240px, 94vw, calc((94svh - 2 * var(--pad) - 120px) * 16 / 9 + 2 * var(--pad)));
+  --pad: clamp(8px, 1.5vw, 20px);
+  width: min(1440px, 98vw);
   max-width: none;
-  max-height: 94svh;
+  height: 96svh;
+  max-height: 96svh;
   padding: var(--pad);
   border: 0;
   border-radius: 6px;
   background: var(--cloth-deep);
   color: var(--cloth-soft);
   box-shadow: 0 32px 80px -24px rgba(0, 0, 0, 0.6);
-  overflow: auto;
+  overflow: hidden;
 }
 .player::backdrop { background: rgba(17, 45, 37, 0.86); }
-.player[open] { animation: player-in 0.45s var(--ease) both; }
+.player[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, auto) minmax(80px, 1fr);
+  animation: player-in 0.45s var(--ease) both;
+}
 .player[open]::backdrop { animation: backdrop-in 0.35s var(--ease) both; }
 @keyframes player-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
 @keyframes backdrop-in { from { opacity: 0; } }
@@ -755,7 +766,7 @@ html:has(.player[open]) { overflow: hidden; scrollbar-gutter: stable; }
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
 }
 .player h2 {
   align-self: center;
@@ -781,17 +792,52 @@ html:has(.player[open]) { overflow: hidden; scrollbar-gutter: stable; }
 .player-close .icon { width: 18px; height: 18px; }
 .player-screen {
   aspect-ratio: 16 / 9;
+  width: 100%;
+  max-height: 64svh;
   border-radius: 2px;
   overflow: hidden;
   background: #000;
 }
-.player-screen video { display: block; width: 100%; height: 100%; }
+.player-screen video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.player-reading { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 4px 12px; }
 .player-foot {
   margin-top: 12px;
   font-family: var(--display);
   font-size: 0.9375rem;
 }
 .player-foot a { color: var(--cloth-ink); text-decoration-color: var(--brass); }
+.player-chapters ol { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 16px 0; list-style: none; }
+.player-chapters button {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--brass);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--cloth-ink);
+  cursor: pointer;
+  text-align: left;
+  font: 600 0.875rem/1.4 var(--display);
+}
+.player-chapters button:hover { background: var(--cloth); }
+.player-chapters button span { color: var(--brass-soft); margin-right: 8px; }
+.player-status { font: 600 0.875rem/1.5 var(--display); }
+.player-steps { max-width: 90ch; margin-top: 20px; }
+.player-steps h3, .player-steps h4 { color: var(--cloth-ink); }
+.player-steps h3 { font-size: 1.4rem; }
+.player-steps h4 { margin: 0 0 8px; font-size: 1.1rem; }
+.player-steps ol { padding-left: 24px; }
+.player-steps li { padding-left: 4px; margin: 24px 0; }
+.player-steps p { margin: 12px 0; }
+.player-steps .iac-panel { border: 1px solid rgba(201, 164, 76, 0.5); margin: 12px 0; }
+@media (max-height: 500px) and (min-width: 600px) {
+  .player { width: 99vw; height: 98svh; max-height: 98svh; grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr); gap: 8px 12px; }
+  .player[open] { grid-template-rows: auto minmax(0, 1fr); }
+  .player-head { grid-column: 1 / -1; margin: 0; }
+  .player h2 { font-size: 1.1rem; }
+  .player-screen { align-self: center; max-height: 100%; }
+  .player-reading { grid-column: 2; grid-row: 2; }
+  .player-foot { margin-top: 0; }
+}
 
 @media (max-width: 520px) {
   .tutorial { grid-template-columns: 1fr; padding: 10px; }
@@ -908,6 +954,7 @@ a.sample-main { text-decoration: none; }
   border-bottom: 1px solid rgba(201, 164, 76, 0.22);
   color: var(--cloth-soft);
   font: 600 0.8125rem/1 var(--display);
+  flex-wrap: wrap;
 }
 .iac-code {
   margin: 0;
@@ -915,7 +962,8 @@ a.sample-main { text-decoration: none; }
   overflow-x: auto;
   color: var(--cloth-ink);
   font: 500 0.8125rem/1.75 ui-monospace, "Cascadia Mono", "SFMono-Regular", Menlo, Consolas, monospace;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 2;
   scrollbar-color: rgba(201, 164, 76, 0.55) transparent;
 }

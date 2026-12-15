@@ -20,20 +20,22 @@ It asks no questions unless it cannot know where the data lives.
 
 [![Tutorial video: the SRE use-case builder from one sentence to a scheduled use case](docs/video/sre-usecase-builder-tutorial-poster.jpg)](docs/video/sre-usecase-builder-tutorial.mp4)
 
-*Click the image to play the video (MP4, 2:05, no voice-over: it opens on the idea and the report it produced, every step is captioned on screen and every speed-up is labelled). It is also on the [use-case field guide](https://marioaguileraaa.github.io/sre-agent-use-cases/#tutorial).*
+*Click the image to play the full montage C (MP4, 2:05, 35.2 MB, no audio). Every step is captioned on screen and every speed-up is labelled. The [field-guide walkthrough](https://marioaguileraaa.github.io/sre-agent-use-cases/#tutorial) has seven keyboard-accessible chapters and copyable steps; it waits for you to press Play.*
 
 A real run with kit 3.2.1 on a lab Azure SRE Agent on 14 December 2026, in today's portal (names and identifiers
-replaced). Step 4 animates the literal output of the two real deploy runs, trimmed:
+replaced). Montage C uses the blue PowerShell deployment view. Step 4 animates selected literal output of the two real deploy runs; the published 125-second montage is not cut down. This anonymized lab is separate from the fictional Contoso self-test sample below.
 
 | Step | What you see |
 |---|---|
 | 1 | **Describe the idea.** New chat, `/agent sre-usecase-builder`, and one sentence: *"I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service plans and old snapshots, so each team can clean up what it no longer uses."* |
 | 2 | **The builder writes and tests it.** No questions: it picks the `orphaned-resources` recipe, checks Reader access, generates the code (lint PASS), runs the self-test (19/19 rules) and a live read (25 rows). The full answer arrived in under 90 seconds |
-| 3 | **Download the case.** The answer with its verification (`READY_LIVE_VERIFIED`) and **Deploy with one command**: `orphaned-resources-case.zip` with the tool, skill, subagent and deploy script |
-| 4 | **Deploy it with one command.** `./iac/deploy.ps1 -Location swedencentral -WhatIf` shows the plan and deploys nothing. The same command without `-WhatIf` creates a new agent with its identity, Log Analytics and Application Insights, gives the identity Reader on the subscription and adds the tool, skill, subagent and weekly task (`Done in 04:51`) |
-| 5 | **Run your new subagent.** `/agent orphaned-resources` in the agent the deploy created: a live report from the lab's Azure data, 36 orphaned resources, 16 of them of types that cost money |
+| 3 | **Download the case.** The answer with its verification (`READY_LIVE_VERIFIED`) and **Deploy with one command**: `orphaned-resources-case.zip` with the tool, skill, subagent and deploy script. Keep the field-guide clone for its shared IaC engine |
+| 4 | **Deploy it with one command.** From the root of that clone, extract the ZIP into `generated`, then enter `generated/orphaned-resources` (not `case_0_v3`, which installs the builder). `./iac/deploy.ps1 -Location swedencentral -WhatIf` shows the plan and deploys nothing in Azure. After approval, the same command without `-WhatIf`, in the same folder and session, creates a new agent with its identity, Log Analytics and Application Insights, gives the identity Reader on the subscription and adds the tool, skill, subagent and weekly task (`Done in 04:51`). Deployment requires Owner and may incur agent, model/runtime, monitoring and query costs |
+| 5 | **Run your new subagent.** `/agent orphaned-resources` in the agent the deploy created: a live report from the lab's Azure data, 36 findings, including 16 of potentially billable resource types. These are not 16 charges or measured savings |
 | 6 | **Open the report.** Counts that filter the register, where to start (a paid App Service plan with no apps), a record per resource with what to review, and review by owner |
 | 7 | **Already scheduled.** Automation shows `orphaned-resources-weekly`, created by the deploy: Mondays 07:00 UTC (`0 7 * * 1`) |
+
+Chapter starts: **0:06** Describe the idea · **0:18** The builder writes and tests it · **0:24** Download the case · **0:36** Deploy it with one command · **1:06** Run your new subagent · **1:30** Open the report · **1:48** Already scheduled.
 
 ### What's new in kit 3.2.1 (14 December 2026)
 
@@ -489,17 +491,21 @@ The builder also writes the use case as a case folder in the layout of this fiel
 | `run-<name>.py`, `skills/<name>/SKILL.md`, `subagent-instructions.txt` | The tool (the engine writes the identity's client ID into `IDENTITY_CLIENT_ID`), the skill and the subagent instructions |
 | `README.md`, `<name>-SETUP.md`, `<name>-BUILDER-BLOCKS.md`, `<name>-spec.json` | The guides, the blocks to paste by hand and the spec to regenerate it |
 
-Unzip it inside a clone of this repository and run the script, as for any case:
+This deploys the **generated case**, not the builder installed from `case_0_v3`. Start at the root of your existing clone (if needed, clone the repository first and enter it). Copy or upload the downloaded ZIP there; in Cloud Shell, the ZIP must be uploaded to that session, not left on your local computer. Extract it once:
 
 ```powershell
-git clone https://github.com/marioaguileraaa/sre-agent-use-cases
-cd sre-agent-use-cases
-Expand-Archive ~/Downloads/orphaned-resources-case.zip -DestinationPath generated
-cd generated/orphaned-resources
+Expand-Archive ./orphaned-resources-case.zip -DestinationPath ./generated
+Set-Location ./generated/orphaned-resources
 ./iac/deploy.ps1 -Location swedencentral -WhatIf                                  # the plan; changes nothing
-./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID> -WhatIf
-./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID>     # adds it to your agent
 ```
+
+Review the plan, the generated `orphaned-resources-SETUP.md`, exact permission grants and possible agent, model/runtime, monitoring and query costs. You need Owner on the target subscription for this new-agent deployment. After approval, **stay in the same folder and PowerShell session**; do not clone, extract or change directory again:
+
+```powershell
+./iac/deploy.ps1 -Location swedencentral
+```
+
+To add it to an existing agent instead, use `-ExistingAgentId '<agent resource ID>'` on **both** the preview and deployment commands.
 
 Without `-ExistingAgentId` it creates a new agent (`sre-<name>` in `rg-sre-<name>`); with it, the use case joins the
 agent you already have (`-IdentityClientId` picks the identity when the agent has several). The other parameters

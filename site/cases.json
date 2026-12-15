@@ -387,7 +387,7 @@
         "html": "case_0_v3/examples/orphaned-resources/selftest-report-branded.html",
         "pdf": "case_0_v3/examples/orphaned-resources/selftest-report-branded.pdf",
         "thumb": "site/img/sample-report-thumb.webp",
-        "title": "Open a sample report",
+        "title": "Open the sample report",
         "teaser": "What the builder hands back: a report to work from, where every count filters the register and each item opens what to review, in your customer's brand.",
         "note": "fictional company and data"
       },
@@ -397,7 +397,17 @@
         "thumb": "site/img/tutorial-builder-thumb.webp",
         "duration": "2:05",
         "title": "From one sentence to a scheduled use case",
-        "teaser": "A real run, start to finish: describe the idea, let the builder write and test it, deploy it with one command, run it, open the report and find it already scheduled."
+        "teaser": "A captioned lab run: from one idea to 36 findings, including 16 of potentially billable resource types, then a weekly schedule. No measured charges or savings.",
+        "prompt": "I need a weekly report of orphaned Azure resources, like unattached disks, unused public IPs and network cards, empty App Service plans and old snapshots, so each team can clean up what it no longer uses.",
+        "chapters": [
+          { "at": 6, "title": "Describe the idea", "text": "In a new chat on the agent with the builder installed, select /agent sre-usecase-builder, then send the exact prompt below." },
+          { "at": 18, "title": "The builder writes and tests it", "text": "The builder selects the orphaned-resources recipe, checks access, writes and lints the tool, runs a network-blocked self-test (19/19 rules) and performs a live read. Read the verification and any missing inputs before continuing." },
+          { "at": 24, "title": "Download the case", "text": "Download orphaned-resources-case.zip from the answer. It contains the tool, skill, subagent, weekly task and deployment files. Keep the existing field-guide clone: its shared engine is required." },
+          { "at": 36, "title": "Deploy it with one command", "text": "Extract the ZIP under generated in the clone, producing generated/orphaned-resources. Preview first; deploying without -WhatIf creates a new agent, identity and monitoring, grants Reader and uploads the case and weekly task. This is not the case_0_v3 builder installation." },
+          { "at": 66, "title": "Run your new subagent", "text": "On the agent the generated case deployed, wait for environment and permission readiness (about 15 minutes for a new agent). Start a new chat, select /agent orphaned-resources and ask for the report. The anonymized lab run found 36 resources, 16 of potentially billable types; those counts are not charges or savings." },
+          { "at": 90, "title": "Open the report", "text": "Open the HTML returned by your run. Use the counts to filter the register, review the evidence for each finding and assign owner review. Nothing is deleted. Plate 00's Contoso sample report is fictional and separate from this lab run." },
+          { "at": 108, "title": "Already scheduled", "text": "Check Automation for orphaned-resources-weekly, created by this deployment for Mondays at 07:00 UTC (0 7 * * 1). Confirm the approved scope and cadence before relying on future runs." }
+        ]
       }
     }
   }
