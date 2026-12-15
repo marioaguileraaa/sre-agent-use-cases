@@ -1,12 +1,14 @@
 
 
 # ----------------------------------------------------------------------------- documents
-def _setup_md(config, meta, permissions, verification, code_name):
+def _setup_md(config, meta, permissions, verification, code_name, pending=(), warnings=()):
     perms = "\n\n".join(f"**{i}. {p['need']}** - scope `{p['scope']}` - {p['why']}" +
                         (" - already granted ✅" if p["status"] == "ALREADY_GRANTED" else f"\n\n```bash\n{p['command']}\n```")
                         for i, p in enumerate(permissions, 1)) or "No extra permission needed."
     params = "\n".join(f"| `{p['name']}` | {p['type']} | {p['value']} | {p['description']} |" for p in TOOL_PARAMS)
     ver = "\n".join(f"- **{k}**: {v}" for k, v in verification.items())
+    inputs = "\n".join(f"- `{p['path']}`: replace `{p['value']}` in CONFIG before a live run." for p in pending) or "None."
+    notes = "\n".join(f"- {w}" for w in warnings) or "None."
     tool, skill, agent = meta["tool"], meta["skill"], meta["agent"]
     return f"""# {config['title']} - setup guide
 
@@ -28,16 +30,23 @@ Download `{meta['name']}-case.zip` from the builder answer. It is a case folder 
 the agent, gives its identity the read access below and uploads the tool, skill, subagent and scheduled task. PowerShell 7
 with Azure CLI 2.60 or later (or Azure Cloud Shell), signed in with `az login`:
 
-```powershell
 {_deploy_commands(meta)}
-```
 
-`-WhatIf` shows the plan and changes nothing. Pass `-IdentityClientId` when the agent has more than one managed identity.
 Option B below creates the same objects by hand.
 
 ## Verification already done by the builder
 
 {ver}
+
+## Values to fill and evidence limits
+
+Self-test reports are SIMULATED samples, not live evidence. The kit has not deployed this case.
+
+{inputs}
+
+### Warnings
+
+{notes}
 
 ## Option B, step 1 - Permissions for the agent managed identity
 
@@ -387,12 +396,71 @@ def _case_json(config, meta, code_name, access):
 
 
 def _deploy_commands(meta):
-    return (f"git clone {FIELD_GUIDE_REPO}\ncd sre-agent-use-cases\n"
-            f"Expand-Archive <download folder>/{meta['name']}-case.zip -DestinationPath generated\n"
-            f"cd generated/{meta['name']}\n"
-            f"./iac/deploy.ps1 -Location swedencentral -WhatIf                     # the plan; changes nothing\n"
-            f"./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID> -WhatIf\n"
-            f"./iac/deploy.ps1 -Location swedencentral -ExistingAgentId <agent resource ID>   # add it to your agent")
+    guard = ("if ($existingAgentId -notmatch '^/subscriptions/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+             "/resourceGroups/[^/]+/providers/Microsoft[.]App/agents/[^/]+$') "
+             "{ throw 'Set an approved full SRE Agent resource ID before deploying' }")
+    return f"""### 1. Prerequisites and customization
+
+Use PowerShell 7 with Azure CLI 2.60+ (or Azure Cloud Shell PowerShell), signed in to the intended tenant and subscription.
+Creating a new agent requires Owner on its hosting subscription; review the exact source access listed below before granting it.
+An existing agent also requires authoring access and an operator authorized to grant those source roles.
+Deployment changes Azure resources, role assignments and agent objects. Agent, model/runtime, monitoring and queries may incur costs.
+The kit has not deployed anything. After extraction below, review the spec and fill pending inputs in CONFIG of the generated Python file before previewing.
+The deployment fills only the subscription placeholder automatically. Review the generated SETUP guide for manual source grants.
+
+If you do not have the field-guide clone yet, run this once, outside any existing clone:
+
+```powershell
+git clone {FIELD_GUIDE_REPO}
+Set-Location ./sre-agent-use-cases
+```
+
+Otherwise start at the root of your existing clone, not in case_0_v3. Copy or upload `{meta['name']}-case.zip` there.
+Cloud Shell cannot read a ZIP left on your local computer. Extract once; keep the clone's shared/iac engine:
+
+```powershell
+Expand-Archive ./{meta['name']}-case.zip -DestinationPath ./generated
+Set-Location ./generated/{meta['name']}
+```
+
+Choose **one** target below. Stay in this folder and PowerShell session for preview and execution; do not clone or extract again.
+Review the region `swedencentral` and your intended source scope first. Pass `-IdentityClientId` in both commands when the existing agent has multiple identities.
+
+### A. New agent - preview
+
+```powershell
+./iac/deploy.ps1 -Location swedencentral -WhatIf
+```
+
+`-WhatIf` changes nothing in Azure. Inspect the plan and approve costs and access before continuing.
+
+### 3A. New agent - execute only after approval
+
+```powershell
+./iac/deploy.ps1 -Location swedencentral
+```
+
+Creates the agent, its identity and monitoring; grants the case's source access and uploads its tool, skill, subagent and task.
+
+### 2B. Existing agent - select and preview instead
+
+Set the full approved agent resource ID when prompted; no literal angle-bracket markers need editing in this block:
+
+```powershell
+$existingAgentId = Read-Host 'Full resource ID of the existing SRE Agent'
+{guard}
+./iac/deploy.ps1 -Location swedencentral -ExistingAgentId $existingAgentId -WhatIf
+```
+
+### 3B. Existing agent - execute only after approval
+
+```powershell
+{guard}
+./iac/deploy.ps1 -Location swedencentral -ExistingAgentId $existingAgentId
+```
+
+Adds or updates the case on that agent and grants its source access; it does not install the builder or create a separate agent.
+"""
 
 
 def _case_readme(config, meta, access):
@@ -413,9 +481,7 @@ every case of the [field guide]({FIELD_GUIDE_REPO}).
 
 PowerShell 7 with Azure CLI 2.60 or later (or Azure Cloud Shell), signed in with `az login`:
 
-```powershell
 {_deploy_commands(meta)}
-```
 
 Without `-ExistingAgentId` the script creates a new agent (`sre-{meta['name']}` in `rg-sre-{meta['name']}`). With it, the
 use case is added to your agent; pass `-IdentityClientId` when the agent has more than one managed identity. Other
@@ -506,15 +572,26 @@ def _field_check(config, discover):
     by_source = {s["id"]: s for s in (discover or {}).get("sources", [])}
     derived = {(d["dataset"], d["name"]) for d in config.get("derive", [])}
     report = []
-    for dataset, fields in _referenced_fields(config).items():
+    referenced = _referenced_fields(config)
+    for source in config["sources"]:
+        dataset = source["id"]
+        fields = referenced.get(dataset, {})
         live = by_source.get(dataset) or {}
+        if not live or not live.get("status"):
+            report.append({"dataset": dataset, "status": "NO_EVIDENCE", "reason": "no source receipt; rerun discover in the intended environment"})
+            continue
         if live.get("status") != "OK":
             report.append({"dataset": dataset, "status": "NOT_CHECKED", "reason": live.get("error") or "source not read"})
             continue
-        cols = [c["name"] for c in live.get("columns", [])]
-        if not cols:
-            report.append({"dataset": dataset, "status": "NO_ROWS", "reason": "source returned 0 rows in discover; fields cannot be verified"})
+        rows = live.get("rows")
+        if not isinstance(rows, int) or isinstance(rows, bool) or rows < 0:
+            report.append({"dataset": dataset, "status": "NO_EVIDENCE", "reason": "no valid live row count; rerun discover"})
             continue
+        if rows == 0:
+            report.append({"dataset": dataset, "status": "NO_ROWS",
+                           "reason": "read succeeded but returned 0 input rows; fields unverified, not a permission failure. Check scope/window and rerun discover with representative data"})
+            continue
+        cols = [c["name"] for c in live.get("columns", [])]
         missing = []
         for field, used in fields.items():
             if field not in cols and (dataset, field) not in derived:
@@ -761,11 +838,13 @@ def _scaffold(spec):
                                  f"{'PDF' if selftest.get('pdf') == 'OK' else 'no PDF (' + str(selftest.get('pdf')) + ')'} + CSV/JSON written")
     if silent:
         warnings.append("Rules that never fired on synthetic data (check the condition, or add sample_rows to the source): " + ", ".join(silent))
-    field_check = _field_check(config, live) if live else []
+    field_check = _field_check(config, live) if live is not None else []
     for fc in field_check:
         if fc["status"] == "MISSING_FIELDS":
             warnings.append(f"Live columns of '{fc['dataset']}' do not include: " + ", ".join(
                 m["field"] + (f" (did you mean {m['did_you_mean']})" if m["did_you_mean"] else "") for m in fc["missing"]))
+        elif fc["status"] in ("NO_ROWS", "NO_EVIDENCE"):
+            warnings.append(f"Live evidence for '{fc['dataset']}': {fc['reason']}")
     if field_check:
         verification["field_check"] = "; ".join(f"{fc['dataset']}: {fc['status']}" for fc in field_check)
     perms = _permissions(config, env if env_ok else None)
@@ -773,24 +852,27 @@ def _scaffold(spec):
     folder.mkdir(parents=True, exist_ok=True)
     code_name = f"{meta['tool']}.py"
     docs = {code_name: code, f"{meta['name']}-BUILDER-BLOCKS.md": _blocks_md(config, meta, code, lint),
-            f"{meta['name']}-SETUP.md": _setup_md(config, meta, perms, verification, code_name),
+            f"{meta['name']}-SETUP.md": _setup_md(config, meta, perms, verification, code_name, pending, warnings),
             f"{meta['name']}-spec.json": json.dumps(spec, ensure_ascii=False, indent=2)}
     for fname, content in docs.items():
         (folder / fname).write_text(content, encoding="utf-8")
     archive, access = _write_case(folder, config, meta, code_name, code, pending, docs)
     match = re.search(r"/tmp/ThreadFiles/([0-9a-fA-F-]{36})", Path.cwd().as_posix())
     link = (lambda f: f"/api/files/tmp/ThreadFiles/{match.group(1)}/sre-usecase-builder/{meta['name']}/{quote(f)}") if match else (lambda f: str(folder / f))
-    live_ok = bool(live and live.get("status") == "OK" and all(fc["status"] in ("OK", "NO_ROWS") for fc in field_check))
-    status = "READY_WITH_INPUTS" if pending else "READY_LIVE_VERIFIED" if live_ok else "READY_LIVE_ISSUES" if live else "READY"
+    live_ok = bool(live and live.get("status") == "OK" and field_check and all(fc["status"] == "OK" for fc in field_check))
+    live_failed = bool(live and (live.get("status") not in (None, "OK")
+                                or any(fc["status"] in ("NOT_CHECKED", "MISSING_FIELDS") for fc in field_check)))
+    status = "READY_WITH_INPUTS" if pending else "READY_LIVE_VERIFIED" if live_ok else "READY_LIVE_ISSUES" if live_failed else "READY"
     config_text = code[code.index("CONFIG = "): code.index("\n\n", code.index("CONFIG = "))]
     full = {
         "status": status,
         "meaning": {"READY_LIVE_VERIFIED": "lint + self_test passed and live data was read with the expected fields",
                     "READY_LIVE_ISSUES": "code is correct; live read failed or fields differ - see verification/permissions/warnings",
                     "READY_WITH_INPUTS": "code is correct; fill pending_inputs in CONFIG before the live run",
-                    "READY": "lint + self_test passed; run mode=discover in the tool's Test playground for the live check"}[status],
+                    "READY": "lint + simulated self_test passed; live evidence is absent, empty or incomplete. Check source scope/window and rerun discover with representative input rows; empty is not a permission failure or proof of zero findings"}[status],
         "names": {k: meta[k] for k in ("tool", "skill", "agent", "task", "cron")},
         "verification": verification, "pending_inputs": pending, "permissions": perms, "warnings": warnings,
+        "live_evidence": field_check,
         "self_test_report": selftest.get("files"), "self_test_kpis": selftest.get("kpis"),
         "files": dict({archive.name: link(archive.name)}, **{f: link(f) for f in docs}),
         "iac": {"zip": link(archive.name), "folder": str(folder), "roles": access[0], "graph_app_roles": access[1], "hosts": access[2],
@@ -811,22 +893,36 @@ def _scaffold(spec):
     html_report = next((v for k, v in (selftest.get("files") or {}).items() if k.endswith(".html")), None)
     pdf_report = next((v for k, v in (selftest.get("files") or {}).items() if k.endswith(".pdf")), None)
     brand = config.get("brand") or {}
-    compact = {
-        "status": status, "meaning": full["meaning"], "names": full["names"], "verification": verification,
-        "pending_inputs": [p["path"] for p in pending],
-        "permissions": [{"status": p["status"], "need": p["need"], "scope": p["scope"]} for p in perms],
-        "warnings": warnings,
+    essential = {
+        "status": status, "meaning": full["meaning"], "names": full["names"],
+        "case_zip": {"name": archive.name, "url": link(archive.name)},
         "self_test_report": html_report, "self_test_pdf": pdf_report,
+        "self_test_label": "SIMULATED sample; not live evidence",
+        "preview": {"start": f"At the root of your existing field-guide clone, copy/upload {archive.name}, extract into generated, then enter generated/{meta['name']}. This is the generated case, not the builder installation.",
+                    "command": "./iac/deploy.ps1 -Location swedencentral -WhatIf",
+                    "guide": f"get {meta['name']}/iac for prerequisites, customization and separate new/existing-agent preview and execution steps. No deployment has run."},
+        "pending_input_count": len(pending), "warning_count": len(warnings),
+        "next": ("Fill pending inputs in CONFIG; do not deploy yet. " if pending else
+                 "Resolve live issues before relying on the report. " if status == "READY_LIVE_ISSUES" else
+                 "Live verification is incomplete; check scope/window and rerun discover with representative data. " if status == "READY" else
+                 "Review permissions and costs, then preview the generated case. ") +
+                f"Details on demand: get {meta['name']}/setup or permissions; manual blocks: get {meta['name']}/answer, following next until complete. Do not fetch all pages for the first reply.",
+    }
+    compact = dict(essential, **{
+        "verification": {k: v if len(v) <= 350 else v[:347] + "..." for k, v in verification.items()},
+        "pending_inputs": [p["path"] for p in pending[:4]],
+        "permissions": [{"status": p["status"], "need": p["need"][:80], "scope": p["scope"][:100]} for p in perms[:3]],
+        "warnings": [w if len(w) <= 180 else w[:177] + "..." for w in warnings[:3]],
+        "summary_limited": (len(pending) > 4 or len(perms) > 3 or len(warnings) > 3
+                            or any(len(v) > 350 for v in verification.values())
+                            or any(len(w) > 180 for w in warnings)
+                            or any(len(p["need"]) > 80 or len(p["scope"]) > 100 for p in perms)),
         "design": {"brand": brand.get("name") or "default (Azure SRE Agent)", "logo": "embedded" if logo else "wordmark",
                    "primary": brand.get("primary"), "accent": brand.get("accent"), "font": brand.get("font", "plex"),
                    "charts": len(config.get("charts", []))},
-        "files": full["files"],
-        "deploy_iac": f"{archive.name}: unzip in a clone of the field guide, then ./iac/deploy.ps1 -Location <region> [-ExistingAgentId <agent id>] -WhatIf (get {meta['name']}/iac)",
-        "get_parts": [f"{meta['name']}/{p}" for p in GET_PARTS],
-        "next": (f"Now call operation=get with spec_json='{meta['name']}/answer' (pages 1..n via '/answer/2'...) - it returns the complete "
-                 "Builder blocks, permission commands and test steps ready to present. Single parts: " + ", ".join(GET_PARTS) + "."),
-    }
-    return _fit(compact, "scaffold-" + meta["name"])
+    })
+    # Keep the ZIP name and URL intact even when many sources or warnings exhaust the result budget.
+    return compact if _size(compact) <= RESULT_BUDGET else dict(essential, details_omitted=True)
 
 
 # ----------------------------------------------------------------------------- answer budget
@@ -934,13 +1030,17 @@ def _answer_md(full):
     b = full["blocks"]
     agent = b["subagent"]["name"]
     iac = full.get("iac") or {}
-    lines = []
+    lines = [f"## {full['status']}", "", full["meaning"], "", "### Verification", "",
+             *(f"- {k}: {v}" for k, v in full["verification"].items()),
+             "", "Self-test reports are SIMULATED samples, not live evidence.",
+             *(f"- Pending input: {p['path']} = {p['value']}" for p in full["pending_inputs"]),
+             *(f"- Warning: {w}" for w in full["warnings"]), ""]
     if iac:
         grants = iac["roles"] + [f"Microsoft Graph {g}" for g in iac["graph_app_roles"]] + iac["data_plane"] + [f"by an admin: {m}" for m in iac["manual"]]
         lines += ["## Deploy with one command (IaC)", "",
                   f"Deployable case: {iac['zip']} (`iac/case.json` and `iac/deploy.ps1` for the shared engine `shared/iac` of the field guide, "
-                  f"plus the tool, the skill, the subagent instructions and the scheduled task). Unzip it inside a clone of {FIELD_GUIDE_REPO} and run:", "",
-                  "```powershell", iac["commands"], "```", "",
+                  f"plus the tool, the skill, the subagent instructions and the scheduled task). Follow the separate preview/execution sequence below:", "",
+                  iac["commands"], "",
                   "Read access it gives the agent identity: " + ("; ".join(grants) or "none") + ". Or create the same objects by hand with the blocks below.", ""]
     lines += ["## Builder blocks", "", f"Full copy/paste file: {full['files'].get(next(k for k in full['files'] if k.endswith('-BUILDER-BLOCKS.md')))}", "",
              "Create the objects in the Azure SRE Agent portal, in **Build + configure > Agent Canvas**.", "",

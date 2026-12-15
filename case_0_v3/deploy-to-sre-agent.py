@@ -44,8 +44,8 @@ TOOL_PARAMETERS = [
     {"name": "code", "type": "string", "required": False, "value": None,
      "description": "Python tool code to lint (operation=lint only)."},
 ]
-AGENT_HANDOFF = ("Turns an operations idea into a working SRE Agent use case: tested Python tool plus Skill, Subagent "
-                 "and Scheduled task blocks ready for Builder. Asks almost nothing; verifies with live data when it can.")
+AGENT_HANDOFF = ("Create or adapt a reusable SRE Agent use case from an operations idea: tested tool, skill, subagent, "
+                 "schedule and deployable ZIP. Not for running an existing report. To resume in another thread, supply the spec.")
 SKILL_DESCRIPTION = ("Turn any operations idea into a working Azure SRE Agent use case - tested Python tool plus the "
                      "Skill, Subagent and Scheduled task to paste in Builder.")
 

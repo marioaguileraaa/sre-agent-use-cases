@@ -37,6 +37,15 @@ replaced). Montage C uses the blue PowerShell deployment view. Step 4 animates s
 
 Chapter starts: **0:06** Describe the idea · **0:18** The builder writes and tests it · **0:24** Download the case · **0:36** Deploy it with one command · **1:06** Run your new subagent · **1:30** Open the report · **1:48** Already scheduled.
 
+### What's new in kit 3.2.2 (15 December 2026)
+
+- **Honest live readiness.** `READY_LIVE_VERIFIED` now requires real input rows from every expected source and validation of its required fields, including count-only sources. A successful empty read or missing evidence stays `READY`, with the source and next check explained; it is not a permission failure or proof of zero findings. Failed reads and field mismatches remain `READY_LIVE_ISSUES`; unknown configuration remains `READY_WITH_INPUTS`.
+- **A shorter first answer.** Status and next step, one named case ZIP, a clearly **SIMULATED** sample and a `-WhatIf` preview come first. The ZIP name and URL survive the 3,800-character result budget. Full manual blocks, exact permissions, setup and code remain paged through `get <name>/<part>` on demand, not fetched in full for every first reply.
+- **Separate deployment choices.** Generated guides separate prerequisites/customization, extraction, new-agent preview, approved execution, and the alternative existing-agent preview/execution. No copy block mixes both destinations or includes a real deployment alongside its preview. The kit itself deploys nothing.
+- **Resume with the spec.** Use the builder to create/adapt a reusable workflow, not to run an existing report. Direct `/agent` selection stays in the current thread; `Agent`-tool delegation receives only the explicitly supplied task/context ([platform contract](https://sre.azure.com/docs/concepts/subagents)). In another thread provide the `*-spec.json`; the builder asks for it if absent and does not claim to recover an old ZIP. Both install routes retain `handoffDescription` for compatibility.
+
+Validated locally with mocked live receipts and offline self-tests. **No 3.2.2 Azure deployment or live run is claimed.** The seven recipes, report design and historical 3.2.1 video/lab evidence below are unchanged. Existing deployed builders are not updated until their operator deliberately installs this patch.
+
 ### What's new in kit 3.2.1 (14 December 2026)
 
 - **New recipe `orphaned-resources`: Azure waste, not only disks.** One read-only Azure Resource Graph scan (Reader is
@@ -117,14 +126,22 @@ B below.
 | **Reader** for the identity on the subscription, so the builder can check the tools it generates against live data. The builder itself needs no role | [`iac/deploy.ps1`](iac/deploy.ps1) |
 | The tool `sre-usecase-builder-kit`, the skill and the subagent `sre-usecase-builder`. No scheduled task: each generated use case comes with its own | [`iac/case.json`](iac/case.json), through the agent API |
 
-**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
-Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
+**You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner**, or **Contributor
+plus User Access Administrator**, on the hosting subscription; and a region where Azure SRE Agent is available.
+User Access Administrator alone cannot create resources. Installation creates resources, role assignments and agent objects;
+SRE Agent, model/runtime, monitoring and queries may incur costs. Review the intended tenant/subscription and preview first.
+If you already cloned the guide, skip cloning and enter `case_0_v3` in that clone.
 
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/case_0_v3
 ./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
-./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
+```
+
+After reviewing and approving the plan, stay in the same folder and PowerShell session. Only this separate command deploys; do not clone or change directory again:
+
+```powershell
+./iac/deploy.ps1 -Location swedencentral
 ```
 
 `-SubscriptionIds a,b` or `-ManagementGroupId` (where the identity gets Reader), `-SkipGrant` (no role at all),
@@ -203,7 +220,7 @@ flowchart LR
 3. **brand** (only when the idea names a company or a website): the kit reads the public website once and returns the official logo (SVG when the site has one), the primary and accent colours and the closest font preset. The logo is cached and embedded by the kit; it never passes through the chat.
 4. **spec**: the subagent writes a declarative JSON spec with sources, rules, KPIs, tables, charts, labels and schedule.
 5. **scaffold**: the kit validates the spec, generates `run-<name>.py`, lints it, runs it in `self_test` mode with the network blocked, and then runs `discover` against live data when the identity can.
-6. **get answer**: the kit returns the ready-to-paste answer: the one-command deployment, verification, permissions, values to fill, the 4 Builder blocks and file links, including the self-test report in HTML and PDF and the case ZIP.
+6. **First reply**: honest status and next step, a single named case ZIP, a clearly simulated sample and a preview with `-WhatIf`. Full setup, exact permissions or manual blocks come from `get <name>/iac`, `permissions`, `setup` or `answer` on demand; long parts are paged.
 
 **The generated tool** is one Python file driven entirely by a `CONFIG = {...}` block:
 
@@ -253,7 +270,7 @@ The agent URL is the address in your browser when the SRE Agent portal is open, 
 The script:
 
 1. Creates or updates the Python tool `sre-usecase-builder-kit` (timeout 300 s), the skill `sre-usecase-builder`, and the subagent `sre-usecase-builder` with the skill and tool linked.
-2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.2.1` and the 7 recipes.
+2. Runs the kit once in the agent sandbox (`operation=catalog`) and prints `status: OK`, `kit_version: 3.2.2` and the 7 recipes. The output below is a historical 3.2.1 example, not a 3.2.2 live run.
 
 ```text
 OK  tools/sre-usecase-builder-kit  (202)
@@ -315,7 +332,7 @@ On the **Identity** tab, leave **Enable Azure Identity OFF**. The kit uses the a
 **1** Test playground tab · **2** **Test** · **3** `operation` = `catalog` (the boxes start empty) ·
 **4** *Create tool*, still grey.
 
-Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.2.1` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
+Expected result: **Function test succeeded**, with `status: OK`, `kit_version: 3.2.2` and the recipe list (the capture below is from an earlier 3.0.0 run; today's portal labels may differ):
 
 ![Function test succeeded](docs/images/04b-python-tool-test-result.png)
 
@@ -369,12 +386,12 @@ Check the tool chip and the `tools:` line in the editor, then click **Create**:
 | Field | Value |
 |---|---|
 | Custom agent name | `sre-usecase-builder` |
-| Description | Optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent` (option A fills it with `AGENT_HANDOFF` from the deploy script) |
+| Description | Create or adapt a reusable SRE Agent use case from an operations idea: tested tool, skill, subagent, schedule and deployable ZIP. Not for running an existing report. To resume in another thread, supply the spec. |
 | Instructions | The whole [`skills/subagent-instructions.md`](skills/subagent-instructions.md) |
 
 ![Agent name, description and instructions](docs/images/newui-agent.png)
 
-**1** *Custom agent name* · **2** *Description* (optional, left empty) · **3** *Instructions* · **4** *Choose skills*
+**1** *Custom agent name* · **2** *Description* (empty in this older capture; use the value above) · **3** *Instructions* · **4** *Choose skills*
 (*Choose tools* is just below it).
 
 **Choose skills** → `sre-usecase-builder`:
@@ -439,17 +456,17 @@ The builder works on its own: catalog → recipe → environment → spec → sc
 
 ![Builder workflow in the thread](docs/images/18-builder-workflow.png)
 
-The answer always has the same sections:
+In 3.2.2 the first answer is short; installation details remain available when needed:
 
 | Section | What you get |
 |---|---|
-| 1. Use case | What it reports, the defaults it chose (thresholds, schedule, names) and the design applied (brand, charts) |
-| 2. Verification | `lint`, `self_test`, `live_discover`, `field_check` and the final **status** |
-| 3. Permissions | Roles already granted and the exact `az` commands for the missing ones |
-| 4. Values to fill | Only when something could not be discovered (for example a SharePoint folder) |
-| 5. Builder blocks | Python tool, Skill, Subagent and Scheduled task, ready to paste |
-| 6. Deploy with one command | The link to `<name>-case.zip` and the `./iac/deploy.ps1` commands (see [below](#deploy-a-generated-use-case-with-one-command-iac)) |
-| 7. Files | Links to download the tool `.py`, `BUILDER-BLOCKS.md`, `SETUP.md`, the spec and the self-test report (HTML and PDF) |
+| First: status and next step | Use-case value and cadence, honest verification, what is missing or what to review next |
+| First: download and sample | One `<name>-case.zip` link and a **SIMULATED**, not live, HTML/PDF sample |
+| First: preview | Extract under `generated` in the existing clone, then preview with `-WhatIf`; review requirements, permissions and costs first |
+| On demand: deployment | `get <name>/iac`: separate prerequisites, customization, preview and execution for one chosen target |
+| On demand: manual/detail | `get <name>/answer` for all 4 blocks, or `permissions`, `setup`, `code`, `spec`; follow `next` until `complete` for that part |
+
+The following captures show the earlier long-form response, still available in manual mode:
 
 ![Verification and permissions](docs/images/19-builder-verification.png)
 
@@ -463,14 +480,15 @@ The answer always has the same sections:
 
 | Status | Meaning | Next step |
 |---|---|---|
-| `READY_LIVE_VERIFIED` | Lint, self-test and live read of every source OK | Paste the blocks |
-| `READY` | Lint and self-test OK; live read not possible here (no identity in this context) | Paste the blocks, run `discover` in the Test playground |
+| `READY_LIVE_VERIFIED` | Lint + simulated self-test passed; every expected source returned real input rows and its required fields were checked | Review prerequisites and costs, then preview the generated case |
+| `READY` | Lint + simulated self-test passed; live evidence absent, empty or incomplete | Check source scope/window and run `discover` with representative input rows; no permission failure is implied |
 | `READY_WITH_INPUTS` | Code ready; some `<placeholders>` must be filled (listed in *Values to fill*) | Fill the values in `CONFIG`, then test |
-| `READY_LIVE_ISSUES` | Code ready; a live source failed (usually a missing role) | Grant the role in *Permissions*, wait 5–10 min, run `discover` |
+| `READY_LIVE_ISSUES` | Code ready; a live read failed or required fields differ | Follow the actual error or field correction; grant access only if authorized and required by that error |
 | `INVALID` / `FAILED` | Spec or generation error | The builder fixes it automatically (up to 3 retries) |
 
 Follow-up messages work in the same thread, for example *"change the threshold to 60 days"*, *"also publish to my
 SharePoint site"* or *"explain the permissions"*. The builder regenerates and re-tests.
+To resume in another thread, supply the spec file; a previous thread's files or ZIP are not automatically recovered.
 
 ---
 
@@ -786,9 +804,9 @@ Earlier runs used kit 3.1.1; 3.1.2 (9 December 2026) only reworded the generated
 | **Create tool** is greyed out | Builder requires a test first. Open **Test playground** and click **Test** (`operation=catalog` for the kit, `mode=self_test` for a generated tool) |
 | The Test playground shows no parameters | `main()` must be near the top of the file. The kit and every generated tool already do this; do not move code above it |
 | `401` / `403` / `FORBIDDEN` in `discover` | A missing role on the agent managed identity. Run the command from *Permissions*, wait 5–10 minutes (Graph: up to 30) |
-| The builder answer looks cut | It never is: long parts are paged and the subagent reads every page. If you edited the instructions, keep the line about `get` and `next` |
+| The builder answer looks short | The first answer is intentionally compact. Ask for the manual blocks or a specific detail; `get <name>/answer` and the other parts remain paged through `next` |
 | Builder asks for things | Tell it *"use defaults and placeholders"*. By design it asks at most one message, and only about the data location |
-| `READY` instead of `READY_LIVE_VERIFIED` | The live check had no identity or no access. Paste the blocks and run `mode=discover` in the Test playground |
+| `READY` instead of `READY_LIVE_VERIFIED` | Live evidence is absent, empty or incomplete. Check the named source's scope/window and run `mode=discover` with representative data. A successful empty read is not a permission failure; zero findings on real rows is different |
 | The time in the scheduled task is wrong | The Daily/Weekly time list uses your local time zone; the generated cron is UTC. Use **Custom cron** to be exact |
 | Enable Azure Identity | Leave it **OFF** for the kit and generated tools. They use the sandbox agent identity |
 | A generated subagent uses other tools | Selecting tools and skills on a custom agent overrides the global defaults; select only the generated ones |
@@ -809,6 +827,8 @@ The kit is a single file built from modules:
 ```powershell
 python src\build_kit.py            # writes sre-usecase-builder-kit.py and prints size + sha256
 python tests\test_kit.py           # catalog, spec validation, scaffold, lint, self_test, paging, budget, report design, IaC, series, size
+python tests\test_builder_delivery.py # live evidence, empty/mixed sources, compact delivery, ZIP/preview and manual paging (offline)
+pwsh -File tests\test_deploy_preview.ps1 # parse generated PowerShell; isolated existing-agent guard tests with a local stub, no Azure
 python tests\test_report_mocked.py # every source type with mocked HTTP, report, PDF, publish, comparison
 python src\make_example.py         # regenerates examples/orphaned-resources (default and Contoso designs, IaC case folder)
 ```

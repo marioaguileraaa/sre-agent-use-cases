@@ -37,7 +37,7 @@
       "instructions": { "file": "skills/subagent-instructions.md" },
       "tools": [ "sre-usecase-builder-kit" ],
       "skills": [ "sre-usecase-builder" ],
-      "handoffDescription": "Turns an operations idea into a working SRE Agent use case: tested Python tool plus Skill, Subagent and Scheduled task blocks ready for Builder. Asks almost nothing; verifies with live data when it can.",
+      "handoffDescription": "Create or adapt a reusable SRE Agent use case from an operations idea: tested tool, skill, subagent, schedule and deployable ZIP. Not for running an existing report. To resume in another thread, supply the spec.",
       "allowParallelToolCalls": false
     }
   ],

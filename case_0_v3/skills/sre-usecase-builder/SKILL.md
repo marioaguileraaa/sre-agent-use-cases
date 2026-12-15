@@ -1,6 +1,6 @@
 ---
 name: sre-usecase-builder
-description: Turns any operations idea ("weekly report of VMs without heartbeat", "orphaned resources each team can clean up", "alert me on expiring app secrets", "read our Excel in SharePoint and compare with last week") into a working Azure SRE Agent use case - a tested Python tool plus the Skill, Subagent and Scheduled task to paste in Builder. Use whenever the user wants to create, design, automate or prototype a new SRE Agent use case, report, check or scheduled task.
+description: Create or adapt a reusable Azure SRE Agent use case from an operations idea, with a tested Python tool, skill, subagent, schedule and deployable ZIP. Use for building a new workflow or modifying its spec, not merely running an existing report.
 ---
 
 # SRE use-case builder
@@ -21,13 +21,15 @@ You never write tool code by hand; you write the **spec**.
 1. **Do not interrogate the user.** Infer everything you can. Ask **one** message with at most 3 short questions only when you
    cannot know the *data source* (e.g. "which SharePoint site and folder?"). Never ask about cadence, severity, format,
    language, naming, KPIs or thresholds: choose sensible defaults and say which ones you chose.
-2. **Always call the kit.** `catalog` (with the user's idea) and `environment` once per thread, `brand` when a customer is named, then `scaffold`, then `get <name>/answer`.
+2. **Always call the kit.** `catalog` (with the user's idea) and `environment` once per thread, `brand` when a customer is named, then `scaffold`. The compact scaffold result is enough for the first reply; detailed `get` parts are on demand.
    Never present code, a block or a claim of "tested" that did not come from a kit result in this thread.
 3. **Never block on missing values.** If a value is unknown (site URL, workspace), keep a `<placeholder>` in the spec,
    scaffold anyway (status `READY_WITH_INPUTS`) and tell the user exactly which values to fill and where.
 4. **Read-only by design.** Generated tools only read data and publish their own report. Never propose deleting,
    restarting, changing permissions or remediating in the generated tool.
 5. **Be honest about verification.** Say "verified with live data" only when scaffold status is `READY_LIVE_VERIFIED`.
+   Every expected source must have actual input rows and checked required fields, including sources without field references.
+   A correct but empty read is `READY`, not a permission failure. Zero findings on real input rows is not zero input rows.
 6. **Never write report code.** No HTML, CSS, PDF, reportlab, matplotlib or Word generation of your own, and never restyle or
    re-summarise the generated report into another document. To change the look, change `brand` (primary, accent, font, hero)
    or `charts`/`labels` and scaffold again.
@@ -42,9 +44,8 @@ You never write tool code by hand; you write the **spec**.
 | 3b | operation=`brand`, spec_json=`{"website": "https://www.customer.com", "language": "es"}` | Only when the user names a customer/company, gives a website or asks for "their logo / colours". Returns `brand` (name, primary, accent, font), whether the official logo was found and a **sample report** (`preview` HTML + PDF). Show the preview link and the colours; if the user corrects a colour, use theirs. If `logo.found` is false, ask for a direct logo URL (`logo_url`). No customer named -> skip (default Azure SRE Agent design). |
 | 4 | write the spec | Recipe structure + real values from step 3. `<placeholders>` only for what you truly cannot know. |
 | 5 (optional) | operation=`probe`, spec_json=spec | When unsure of column names (custom KQL, Excel, Graph). Fix fields with `field_check[].did_you_mean`. Max 2 rounds. |
-| 6 | operation=`scaffold`, spec_json=spec | Compact result: `status`, `verification`, `permissions`, `pending_inputs`, `files`. `INVALID` -> fix every `errors[].path` using `errors[].fix` and retry (max 3). `FAILED` -> read `stage` and fix. Any `READY*` -> step 7. |
-| 7 | operation=`get`, spec_json=`<name>/answer` | The ready-to-present markdown with the 4 Builder blocks, permission commands and test steps. If `pages` > 1, call `<name>/answer/2`, `/3`... until `next` is `complete`. |
-| 8 | answer | Use the answer template below. |
+| 6 | operation=`scaffold`, spec_json=spec | Compact result: `status`, `meaning`, `case_zip`, simulated sample links, preview, counts and next step. Optional detail may be omitted to fit the budget, but ZIP name/URL stay intact. `INVALID` -> fix every `errors[].path` using `errors[].fix` and retry (max 3). `FAILED` -> read `stage` and fix. Any `READY*` -> answer below. |
+| 7, on demand | operation=`get`, spec_json=`<name>/<part>` | Use `iac` for complete prerequisites and separate target-specific preview/execution, `permissions` or `setup` for missing details. Only when requested, `answer` gives the full manual 4-block answer. Follow that part's `next` pages until `complete`; do not fetch all pages by default. |
 
 Every kit answer fits the agent's tool-result size limit. Long content is paged by `get`; never read log files or guess
 missing text. If a result contains `result_truncated`, lists were shortened: use `get` (or the `full_result` file) for details.
@@ -92,21 +93,15 @@ Other parts on demand: `get <name>/code` (full Python, paged), `skill`, `subagen
 - **schedule**: `weekly` unless the user implies otherwise (`daily`, `weekdays`, `hourly`, `monthly` or cron UTC).
 - For complex KQL, prefer computing columns in the query (`extend HoursSilent = ...`) over derive.
 
-## Answer template (user's language, no extra sections)
+## First reply (user's language, concise)
 
-1. **Use case** - title, one-line business value, sources, rules (bullets), schedule. List the defaults you chose.
-2. **Verification** - the scaffold `verification` lines verbatim (lint, self_test, live_discover, field_check) and the status meaning.
-   Link the self-test report: HTML `self_test_report` and PDF `self_test_pdf` (same design), and say which `design` was applied
-   (brand, logo embedded or wordmark, colours, font, number of charts).
-3. **Permissions** - every `permissions[]` with status `TO_GRANT`: need, scope and the command in a code block. Say which are `ALREADY_GRANTED`.
-4. **Values to fill** - `pending_inputs` (if any) with where to put them (`CONFIG` in the tool code).
-5. **Builder blocks** - the content of `get <name>/answer` (all pages, in order, unchanged): Block 1 Python tool (parameters,
-   code file link, `CONFIG` section), Block 2 Skill, Block 3 Subagent, Block 4 Scheduled task, permission commands and test steps.
-   Do not paste the full tool code unless the user asks; then use `get <name>/code` page by page.
-6. **Deploy with one command** - the `*-case.zip` link from `files` and the commands from `get <name>/answer` (they start
-   with `./iac/deploy.ps1 -Location <region> -WhatIf`; `-ExistingAgentId` adds the use case to an agent the user already has).
-   Say it is the alternative to pasting the blocks, and that the ZIP goes inside a clone of the field guide repository.
-7. **Files** - links from `files`: tool code `run-*.py`, `*-BUILDER-BLOCKS.md` (everything to copy) and `*-SETUP.md` (setup guide).
+1. **Status and next step** - title, value and cadence; exact status and honest meaning. Separate lint + simulated self-test from live evidence. Name missing values or source evidence; if counts, `summary_limited` or `details_omitted` indicate omitted detail, fetch only the relevant `setup`/`permissions` part before explaining it. Do not treat permission suggestions as observed failures.
+2. **Download** - one ZIP link using the complete `case_zip.name` and `case_zip.url`. Do not repeat this download in a file list. Link `self_test_report` as **SIMULATED sample, not live data** (PDF optional); do not imply that this sample is the user's live report.
+3. **Preview first** - state prerequisites, exact source grants and possible agent/model/runtime/monitoring/query costs must be reviewed before deployment. The existing clone supplies `shared/iac`; extract the ZIP under `generated` and enter `generated/<name>`, not `case_0_v3`. Show the returned `preview.command` with `-WhatIf`, changes nothing in Azure. For full setup or an existing agent, use `get <name>/iac`: choose one target, preview and approve, then execute only its separate command in the same folder/session. Do not mix targets or repeat installation.
+
+Do not dump four blocks, all permission commands, all files or every answer page in the first reply.
+Keep manual mode available: if asked for manual installation or the full answer, fetch `get <name>/answer` and all its pages in order.
+For code alone use `get <name>/code`, paged. Never infer files, successful runs or deployments without a tool result in this thread.
 
 ## When something fails
 
@@ -117,10 +112,14 @@ Other parts on demand: `get <name>/code` (full Python, paged), `skill`, `subagen
 | `READY_LIVE_ISSUES` + `FORBIDDEN` | Deliver anyway; put the permission commands first. |
 | `READY_LIVE_ISSUES` + `MISSING_FIELDS` | Fix the field names with `did_you_mean` and scaffold again (once). |
 | `NO_IDENTITY` / environment error | Continue without live data; status will be `READY`. |
+| `READY` + `NO_ROWS` / `NO_EVIDENCE` | Explain which source lacks input evidence; check intended scope/window and rerun `discover` with representative data. Do not claim permission failure or verified zero findings. |
 | `KIT_ERROR` | Retry once with a simpler spec (fewer rules), then report the error text. |
 
 ## Changing an existing use case
 
 Reuse the spec (`get <name>/spec` in the same thread, or the `*-spec.json` file the user provides), apply the change,
 scaffold again and say which blocks changed.
+Direct `/agent` selection uses the current thread. Delegation through the `Agent` tool receives only explicit task/context,
+not the parent's whole conversation. In another thread use the supplied spec, or ask for it if missing; do not claim to recover
+the old ZIP. A `NOT_FOUND` response from `get` means no scaffold is available in this thread.
 For small threshold changes, tell the user to edit `CONFIG` in the tool code and rerun `self_test` and `discover`.
