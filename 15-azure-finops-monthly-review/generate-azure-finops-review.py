@@ -543,6 +543,8 @@ TEXT = {
     "ch_ai_none": "No AI cost in {month} or so far in {current}.",
     # the report in the portal
     "live_name": "Azure FinOps review (finops-reviewer)", "live_name_sim": "Azure FinOps review (finops-reviewer, simulated data)",
+    "live_note": "Monthly Azure FinOps review, made by generate-azure-finops-review. Each run updates it.",
+    "live_note_sim": "Azure FinOps review with SIMULATED data, made by generate-azure-finops-review. Each demo updates it.",
     # unread tags and budgets
     "alloc_unread": "The resource tags could not be read, so this is unknown. See Coverage.",
     "_types": {"microsoft.compute/virtualmachines": "Virtual machine", "microsoft.compute/disks": "Managed disk",
@@ -3436,7 +3438,7 @@ def compact_finding(f, evidence=180):
     if f["owner"]:
         out["owner"] = f["owner"]
     if f["cause"]:
-        out["likely_cause"] = whole_sentences(f["cause"], evidence)
+        out["likely_cause"] = whole_sentences(f["cause"], max(evidence, len(f["cause"].split(". ")[0]) + 2))  # its first sentence ends with the confidence
     return out
 
 
@@ -3473,8 +3475,8 @@ def compact_coverage(snapshot):
               for s in snapshot["coverage"]["sources"] if s["status"] in ("partial", "denied", "error", "skipped") and not s.get("optional")]
     if snapshot["coverage"]["other_currency_subscriptions"]:
         issues.insert(0, clean(t("cov_other_cur", v=name_list(snapshot["coverage"]["other_currency_subscriptions"], 3)), 160))
-    return {"status": snapshot["coverage"]["status"], "subscriptions": len(snapshot["scope"]["subscriptions"]),
-            "throttled": snapshot["coverage"]["throttled"], "issues": issues[:3]}
+    status, throttled = snapshot["coverage"]["status"], snapshot["coverage"]["throttled"]
+    return {"status": status, "subscriptions": len(snapshot["scope"]["subscriptions"]), **({"throttled": throttled} if throttled and status != "ok" else {}), "issues": issues[:3]}
 
 
 def find_project(snapshot, name):
@@ -4831,10 +4833,13 @@ def to_live(page, hide=()):
 
 
 def live_report(s, root, stem):
-    """What the agent needs to save this review as a report of the portal: a name that does not change and its file. Only in the storage of a chat."""
+    """What the agent needs to save this review as a report of the portal. Only in the storage of a chat.
+
+    The name and the description never change: together they say that a report of the portal is the one that this tool made, so it can be updated."""
     if THREAD_ROOT_RX.fullmatch(root.as_posix()) is None:
         return None
-    return {"name": t("live_name" if s["provenance"] == "LIVE" else "live_name_sim"), "file": f"{root.as_posix()}/{OUTPUT_DIRECTORY}/{stem}-live.html"}
+    kind = "" if s["provenance"] == "LIVE" else "_sim"
+    return {"name": t("live_name" + kind), "description": t("live_note" + kind), "file": f"{root.as_posix()}/{OUTPUT_DIRECTORY}/{stem}-live.html"}
 
 
 # ------------------------- files (HTML, JSON, 3 CSV) and native sharing links -------------------------
@@ -4944,11 +4949,13 @@ def report_envelope(s, paths, root, stem):
     live = live_report(s, root, stem)
     if live:
         out["live_report"] = live
-    if response_bytes(out) > TRANSPORT_BYTES:
-        out["kpis"]["projects"].pop("top", None)
-    if response_bytes(out) > TRANSPORT_BYTES:
-        for action in out["top_actions"]:
-            action["evidence"] = whole_sentences(action["evidence"], 70)
+    # What a short answer needs least goes first: the headline already has these figures, and the views have the rest.
+    for spare in (lambda: out["kpis"]["projects"].pop("top", None),
+                  lambda: [out["kpis"].pop(key, None) for key in ("review_month", "previous_cost", "unusual_days", "jumps", "new", "active_cost_alerts", "guardrails_assigned")],
+                  lambda: [action.update(evidence=whole_sentences(action["evidence"], 70)) for action in out["top_actions"]],
+                  lambda: out.pop("budget_control"), lambda: [action.pop("scope", None) for action in out["top_actions"]]):
+        if response_bytes(out) > TRANSPORT_BYTES:
+            spare()
     while out["top_actions"] and response_bytes(out) > TRANSPORT_BYTES:
         out["top_actions"].pop()
     if response_bytes(out) > TRANSPORT_BYTES:

@@ -162,10 +162,31 @@ class ContractTests(unittest.TestCase):
         self.assertGreaterEqual(len(out["top_actions"]), 3)
         self.assertIn("budgets need action", out["budget_control"])
         self.assertTrue(all(x["evidence"][-1] in ".)" or len(x["evidence"]) < 130 for x in out["top_actions"]), out["top_actions"])  # no figure is cut in the middle
-        self.assertEqual(out["live_report"], {"name": "Azure FinOps review (finops-reviewer, simulated data)", "file": f"{thread.as_posix()}/finops-review-reports/{stem}-live.html"})
-        self.assertEqual(self.tool.live_report(dict(snapshot, provenance="LIVE"), thread, stem)["name"], "Azure FinOps review (finops-reviewer)")
+        self.assertEqual(out["live_report"], {"name": "Azure FinOps review (finops-reviewer, simulated data)", "description": self.tool.TEXT["live_note_sim"], "file": f"{thread.as_posix()}/finops-review-reports/{stem}-live.html"})
+        # another run gives the same name and description: that is how the next review finds its report
+        live = [self.tool.live_report(dict(snapshot, provenance="LIVE"), thread, name) for name in (stem, stem.replace("2026-10", "2026-11"))]
+        self.assertEqual([(x["name"], x["description"]) for x in live], [("Azure FinOps review (finops-reviewer)", "Monthly Azure FinOps review, made by generate-azure-finops-review. Each run updates it.")] * 2)
         self.assertIsNone(self.tool.live_report(snapshot, Path("/tmp/elsewhere"), stem))
         self.assertLessEqual(self.tool.response_bytes(out), self.tool.TRANSPORT_BYTES)
+        # with a long cause in each action, the three of them are still there
+        cause = "aks-prod-weu/nodepool1 went from Standard_D4s_v5 to Standard_D8s_v5 on 10 Nov 2026, 09:05 UTC, by platform-operations@example.com (medium confidence)."
+        rises = dict(snapshot, actions=[dict(f, category="anomaly", cause=cause) for f in snapshot["actions"]])
+        out = self.tool.report_envelope(rises, {k: thread / self.tool.OUTPUT_DIRECTORY / (stem + v) for k, v in self.tool.ARTIFACT_SUFFIXES.items()}, thread, stem)
+        self.assertEqual([x["likely_cause"] for x in out["top_actions"]], [cause] * 3)
+        self.assertIn("first_budget", out)
+        self.assertLessEqual(self.tool.response_bytes(out), self.tool.TRANSPORT_BYTES)
+
+    def test_a_repeated_request_is_only_news_when_something_is_missing(self):
+        for status, expected in (("ok", None), ("partial", 3)):
+            snapshot = {"coverage": {"status": status, "throttled": 3, "sources": [], "other_currency_subscriptions": []}, "scope": {"subscriptions": ["a"]}}
+            self.assertEqual(self.tool.compact_coverage(snapshot).get("throttled"), expected, status)
+
+    def test_the_cause_keeps_its_confidence_when_the_answer_is_short(self):
+        first = "aks-prod-weu/a-node-pool-with-a-long-name went from Standard_D4s_v5 to Standard_D8s_v5 on 10 Nov 2026, 09:05 UTC, by platform-operations@example.com (high confidence)."
+        finding = {"severity": "high", "category": "anomaly", "title": "T", "evidence": "E.", "saving": None, "scope": "", "owner": ""}
+        self.assertGreater(len(first), 130)
+        for cause, expected in ((first + " 2 more changes in those days.", first), (first, first), ("No change found: probably usage.", "No change found: probably usage.")):
+            self.assertEqual(self.tool.compact_finding(dict(finding, cause=cause), 130)["likely_cause"], expected)
 
     def test_the_report_of_the_portal_is_an_extra_that_never_loses_the_review(self):
         folder = Path(tempfile.mkdtemp(prefix="finops-live-")).resolve() / "0b6f2a3c-1d4e-4f50-8a9b-0c1d2e3f4a5b"

@@ -15,11 +15,15 @@ strict content security policy, so the function:
 1. Copy the block between `@@LIVE-REPORT-BEGIN@@` and `@@LIVE-REPORT-END@@` into the tool. A tool is one file that you
    can paste into the portal, so it cannot import a module.
 2. Write a second page with `to_live(page, hide)` next to the report, in the folder of the chat
-   (`tmp/ThreadFiles/<thread>/`), and return its path and a name that does not change and that only this case uses, for
-   example with the name of the subagent.
-3. Add `"platformTools": ["ListReports", "GetReport", "SaveReport"]` to the subagent in `iac/case.json`.
-4. Tell the subagent to look for the report with that name, to reuse its `reportId` **only if this case made it**, and to
-   save the file with `SaveReport` and an empty `allowedTools`. If a step fails, it delivers the offline report as usual.
+   (`tmp/ThreadFiles/<thread>/`), and return its path with a name and a description that never change. The name is only
+   for this case, for example with the name of the subagent, and the description says which tool makes it.
+3. Add `"platformTools": ["ListReports", "SaveReport"]` to the subagent in `iac/case.json`.
+4. Tell the subagent to look for that name with `ListReports`. No report has it: create it. Exactly one has that name **and
+   that description**: update it, with its `id` as `reportId`. Anything else belongs to somebody: save nothing and say it.
+   `SaveReport` gets the file, the same name, the same description and an empty `allowedTools`. If a step fails, the
+   subagent delivers the offline report as usual.
+
+`GetReport` is not needed: it returns the same fields as `ListReports` and the path of the page, not its content.
 
 Case [15](../../15-azure-finops-monthly-review) uses it. Its tests check that the copy of the block is the same and that
 the page keeps no inline style.

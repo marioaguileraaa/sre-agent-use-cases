@@ -81,12 +81,12 @@ environment ready about 3 minutes later. In the chat, `finops-reviewer` delivere
 answer with live data and coverage `ok`, for about 3 [AAU](https://learn.microsoft.com/azure/sre-agent/pricing-billing).
 The report took 136 seconds, and the budget and guardrail views together 47 seconds. The month's cost matched Cost
 Management to the cent. In Azure Cloud Shell, `-WhatIf` showed the whole plan. Updating an agent to version
-2.1 took 2 min 53 s. Version 2.2 deploys the same way, with the same role.
+2.1 took 2 min 53 s, and to version 2.2, 2 min 14 s, with the same role.
 
-On the same day, the reads that version 2.2 adds (the Activity Log, changes of size, the agent's own resource and AI cost by
-meter) answered without errors in the lab. **Tested only with simulated data so far:** the cost by resource of an unusual day; saving the
-report in the portal; the names of real AI models, which that subscription does not use; and the exclusions of Azure Advisor's
-configuration, which it does not have.
+On the same day, version 2.2 answered the whole review with live data in 222 seconds and created the report in the portal. For
+an unusual day, it named the resource behind it, and the cost by resource matched the cost of the service to the cent. **Not
+checked with live data yet:** a second run that updates the report in the portal; the names of real AI models, which that
+subscription does not use; and the exclusions of Azure Advisor's configuration, which it does not have.
 
 ---
 
@@ -325,12 +325,12 @@ When a subscription has AI cost, one more query splits it by resource and meter.
 
 ### The report in the portal
 
-A [Live Report](https://learn.microsoft.com/azure/sre-agent/live-reports) (preview) keeps the last review one click away, on the **Live Reports** page of the portal. After each review with live data, the subagent saves the same report there with the name *Azure FinOps review (finops-reviewer)*. The next review updates it instead of adding another one, and it never replaces a report that somebody else made.
+A [Live Report](https://learn.microsoft.com/azure/sre-agent/live-reports) (preview) keeps the last review one click away, on the **Live Reports** page of the portal. After each review with live data, the subagent saves the same report there with the name *Azure FinOps review (finops-reviewer)*. The next review updates it instead of adding another one. It recognises its own report by the name and a fixed description, so it never replaces one that somebody else made.
 
 - **Who can open it:** people with the role **SRE Agent Standard User** or **SRE Agent Administrator** on the agent. *Copy link to report* gives you a link for them.
 - **It looks like the file**, without the **Print / PDF** and **Export CSV** buttons, because the viewer of the portal blocks them. Use the HTML file for both.
 - **Its data is the one of the last review.** *Reload* does not run a new one: ask for it in the chat, or wait for the scheduled task.
-- **It is an extra.** The subagent uses the built-in tools `ListReports`, `GetReport` and `SaveReport`. If one is missing or fails, you get the review as usual and the answer says that the report in the portal was not updated.
+- **It is an extra.** The subagent uses the built-in tools `ListReports` and `SaveReport`. If one is missing or fails, you get the review as usual and the answer says that the report in the portal was not updated.
 - **A demo does not replace it.** After a `self_test` the agent saves the report only if you ask, with another name.
 
 The conversion is in [`shared/live-report`](../shared/live-report/README.md), so other cases can use it too.
@@ -384,7 +384,7 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) ([Deploy everything with one command](#deploy-everything-with-one-command-iac)) |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
-| [`tests/`](tests/) | 123 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
+| [`tests/`](tests/) | 125 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
 | [`sample-report/`](sample-report/) | The complete output of version 2.2 with **simulated data**, written by `python tests/render_sample.py` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run (version 1.1) |
 | [`images/`](images/) | Screenshots used in this guide |
@@ -631,7 +631,7 @@ Read-only Azure cost control and FinOps reviewer: the budgets that need action w
 
 **1** search · **2** expand the *PythonFunctionTool* group · **3** tick only `generate-azure-finops-review` · **4** *Close panel*.
 
-To keep the [report in the portal](#the-report-in-the-portal), also search and tick the built-in tools `ListReports`, `GetReport` and `SaveReport`, if your portal lists them (they are not in the picture). Without them everything else works the same; the other two ways to deploy add them for you.
+To keep the [report in the portal](#the-report-in-the-portal), also search and tick the built-in tools `ListReports` and `SaveReport`, if your portal lists them (they are not in the picture). Without them everything else works the same; the other two ways to deploy add them for you.
 
 **⑮** Check the chips and select **Create**. Choosing a skill and a tool here replaces the global defaults that the subagent would otherwise inherit.
 
@@ -870,7 +870,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 - [ ] The tool test with `operation=query`, `view=summary` returns `status: ok` and complete coverage.
 - [ ] `view=alerts` lists the same budgets you see in Cost Management > Budgets, and `view=guardrails` the cost policies you see in Azure Policy.
 - [ ] The skill has only the `generate-azure-finops-review` tool.
-- [ ] The subagent has only that skill and that tool, plus the built-in `ListReports`, `GetReport` and `SaveReport`.
+- [ ] The subagent has only that skill and that tool, plus the built-in `ListReports` and `SaveReport`.
 - [ ] The chat run returns the five links and the coverage is **ok** (or partial with a clear reason).
 - [ ] *Cost by project* uses the tag your teams use for projects; if not, set `PROJECT_TAG_KEYS` (line 44) or `--project-tag`.
 - [ ] The **Live Reports** page of the portal has *Azure FinOps review (finops-reviewer)*, and a second run updates it instead of adding another one.
@@ -900,8 +900,8 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | The wrong tag was picked for the projects | Another tag covers more cost or has a better name | Set `PROJECT_TAG_KEYS`, or ask the agent to use your tag (`project_tag`) for one run |
 | A project's past months look low | Resources deleted before the review have no tag in Azure Resource Graph | Expected; the cost-record tag step catches them when Cost Management recorded the tag; tag inheritance in Cost Management helps |
 | HTTP 401/403 in the deploy script | Your user lacks the SRE Agent roles | Assign **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent; Azure Owner does not replace them |
-| The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill, that tool and the three built-in ones for the report in the portal |
-| The answer says that the report in the portal was not updated | The subagent lacks `ListReports`, `GetReport` or `SaveReport`, or several reports have the same name | Run the one-command deployment again or add the tools in step ⑭. On **Live Reports**, delete the repeated ones (SRE Agent Administrator) |
+| The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill, that tool and the two built-in ones for the report in the portal |
+| The answer says that the report in the portal was not updated | The subagent lacks `ListReports` or `SaveReport`, or there is already a report with that name and another description, or several | Run the one-command deployment again or add the tools in step ⑭. On **Live Reports**, delete the other report (SRE Agent Administrator); the next review creates its own |
 | *The Activity Log could not be read* | The identity has a cost role but not Reader | Step 3 |
 | *No change found: probably usage*, but something did change | The change was in another resource group, more than two days before, or inside the resource (code, data, queries) | Start with the resource that the report names |
 | *No owner in the tags* | Neither the resource, nor its group, nor its subscription has a tag that names an owner, a team, a cost center or a department | Add `Owner` to the resource group |

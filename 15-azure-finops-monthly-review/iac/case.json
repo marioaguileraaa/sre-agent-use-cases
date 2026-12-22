@@ -40,7 +40,7 @@
       "name": "finops-reviewer",
       "instructions": { "file": "subagent-instructions.txt" },
       "tools": [ "generate-azure-finops-review" ],
-      "platformTools": [ "ListReports", "GetReport", "SaveReport" ],
+      "platformTools": [ "ListReports", "SaveReport" ],
       "skills": [ "azure-finops-review" ],
       "handoffDescription": "Read-only Azure cost control and FinOps reviewer: the budgets that need action with who acts and the next step, cost guardrails in Azure Policy, and the monthly cost review of the whole environment with trend, where the money goes, cost per project, AI spend, unusual days and jumps with their likely cause, forecast, savings (Advisor, idle and orphaned resources, commitments), allocation readiness and prioritised actions with their owner.",
       "allowParallelToolCalls": false

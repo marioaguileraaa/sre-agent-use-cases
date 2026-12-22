@@ -48,10 +48,16 @@ class AssetTests(unittest.TestCase):
         for name in platform:
             self.assertIn(name, instructions)
             self.assertIn(name, self.readme)
-        # it never replaces the report of somebody else: a name that only this case uses, and a check of who made the one that is there
-        self.assertIn(self.spec["agent"]["name"], self.t.TEXT["live_name"])
-        self.assertIn("reuse its reportId only if generate-azure-finops-review made it", instructions)
-        self.assertIn("{tool}", self.t.TEXT["footer"])
+        # it never replaces the report of somebody else: the name and a fixed description, which is all that ListReports tells, say who made it
+        self.assertEqual(platform, ["ListReports", "SaveReport"])
+        for text in (instructions, self.skill, self.readme):
+            self.assertNotIn("GetReport", text)
+        self.assertIn("live_report.description word for word", instructions)
+        self.assertIn("`live_report.description` word for word", self.skill)
+        for kind in ("", "_sim"):
+            self.assertIn(self.spec["agent"]["name"], self.t.TEXT["live_name" + kind])
+            self.assertIn(self.t.TOOL_NAME, self.t.TEXT["live_note" + kind])
+        self.assertEqual(len({self.t.TEXT[key] for key in ("live_name", "live_name_sim", "live_note", "live_note_sim")}), 4)
         shared = ROOT.parent / "shared" / "live-report" / "live_report.py"
         if shared.is_file():  # only the whole repository has it
             block = lambda path: re.search(r"(?s)# @@LIVE-REPORT-BEGIN@@.*?# @@LIVE-REPORT-END@@", path.read_text(encoding="utf-8")).group(0)
