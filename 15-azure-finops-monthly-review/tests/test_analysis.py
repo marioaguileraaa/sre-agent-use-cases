@@ -143,15 +143,36 @@ class AnalysisTests(unittest.TestCase):
                     "typeId": "e10b1381-5f0a-47ff-8c7b-37bd13d7c974", "problem": "Right-size or shutdown underutilized virtual machines",
                     "ext": {"savingsAmount": "10", "savingsCurrency": "USD", "MaxCpuP95": cpu}, **more}
         def setting(group="", exclude="false", cpu=""):
-            return {"id": "/cfg/" + group, "kind": "microsoft.advisor/configurations", "subscriptionId": SUB_A, "resourceGroup": group, "exclude": exclude, "cpu": cpu}
+            return {"id": "/cfg/" + group, "itemType": "microsoft.advisor/configurations", "subscriptionId": SUB_A, "resourceGroup": group, "exclude": exclude, "cpu": cpu}
         rows = [vm("open"), vm("busy", cpu="7"), vm("sandbox", group="rg-test"), vm("tracked", tracked="true"), vm("dismissed", status="Dismissed"),
                 vm("snoozed", suppressions=["rule"]), vm("done", status="Completed"), setting(cpu="5"), setting("RG-Test", "True")]
         a = self.analyze(self.raw(advisor=rows))
         self.assertEqual([s["name"] for s in a["savings"]], ["open"])
         self.assertEqual(a["advisor_left_out"], {"busy": 1, "excluded": 1, "tracked": 1, "postponed": 2, "completed": 1})
         self.assertEqual(self.analyze(self.raw(advisor=[vm("open"), setting(exclude="true")]))["savings"], [])
-        for column in ("kind", "status", "tracked", "suppressions", "suppression", "exclude", "cpu", "savings"):
+        for column in ("itemType", "status", "tracked", "suppressions", "suppression", "exclude", "cpu", "savings"):
             self.assertIn(f" {column}=", self.tool.Q_ADVISOR)
+
+    def test_when_advisor_fails_the_headline_says_it_and_nothing_is_recommended_without_a_figure(self):
+        compute = [dict(row, ServiceName="Virtual Machines") for row in daily_rows(self.start, self.today, 100.0)]
+        disk = rid("rg-a", "microsoft.compute/disks", "d1")
+        idle = [{"id": disk, "name": "d1", "resourceGroup": "rg-a", "subscriptionId": SUB_A, "check": "unattached_disk"}]
+        def review(status, source="advisor", **more):
+            receipts = [dict(self.tool.receipt(key, "src_" + key), status=status if key == source else "complete") for key in ("idle", "advisor")]
+            return self.tool.build_snapshot(self.raw(daily=compute, resources=[resource("2026-10", disk, 20.0)], receipts=receipts, **more), self.config, self.periods, now(), {})
+        commitments = lambda s: [f["title"] for f in s["findings"] if f["category"] == "commitment"]
+        read, failed = review("complete", idle=idle), review("error", idle=idle)
+        self.assertEqual((len(commitments(read)), commitments(failed)), (1, []))
+        self.assertTrue(failed["headline"]["text"].endswith("1 savings opportunity is worth about 20.00 USD a month. This is incomplete: Azure Advisor could not be read."))
+        self.assertTrue(review("denied")["headline"]["text"].endswith("Savings are unknown: Azure Advisor could not be read."))
+        self.assertTrue(review("partial", "idle")["headline"]["text"].endswith("Savings are unknown: Idle resources could not be read in full."))
+        for view in ("summary", "savings"):
+            self.assertNotIn("savings_note", self.tool.query_view(read, {"view": view, "limit": 5})["kpis"])
+            self.assertEqual(self.tool.query_view(failed, {"view": view, "limit": 5})["kpis"]["savings_note"], "Incomplete: Azure Advisor could not be read.")
+        page = self.tool.render_html(failed)
+        self.assertIn("This list is unknown: Azure Advisor could not be read. See Coverage.", page)
+        self.assertNotIn("has no open cost recommendations", page)
+        self.assertEqual(page.count("<b>Not read</b>"), 2)  # commitments and recommendations: not zero
 
     def test_advisor_saving_uses_the_customers_prices_before_list_prices(self):
         def saving(ext, savings=None):

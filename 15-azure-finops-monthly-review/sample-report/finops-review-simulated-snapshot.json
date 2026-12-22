@@ -3490,6 +3490,10 @@
   "advisor_left_out": {
    "completed": 2,
    "postponed": 1
+  },
+  "gap": {
+   "sources": [],
+   "text": ""
   }
  },
  "commitment": {

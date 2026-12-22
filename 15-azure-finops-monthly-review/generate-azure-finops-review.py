@@ -186,7 +186,7 @@ TEXT = {
     "lead_forecast_budget": " {month} is heading for <b>{f}</b>, {pct} of the budget.",
     "lead_forecast_nobudget": " {month} is heading for <b>{f}</b> (no budget visible).", "lead_forecast_partial": " {month} is heading for <b>{f}</b>; {n} of {k} budgets are over or forecast to go over.", "lead_forecast_partial_one": " {month} is heading for <b>{f}</b>; 1 of {k} budgets is over or forecast to go over.",
     "lead_savings": " <b>{n}</b> savings opportunities add up to about <b>{s}</b> a month.", "lead_savings_one": " <b>1</b> savings opportunity is worth about <b>{s}</b> a month.",
-    "lead_savings_none": " No direct savings were found this month.",
+    "lead_savings_none": " No direct savings were found this month.", "lead_savings_gap": " This is incomplete: {v}.", "lead_savings_unknown": " Savings are unknown: {v}.",
     "lead_nodata": "Cost data could not be read for any subscription, so totals are not shown. See Coverage.",
     "verdict": "Verdict", "v_action": "Action required", "v_review": "Review recommended", "v_ok": "On track", "v_nodata": "Incomplete data",
     "vd_budgets": "{n} budgets over or forecast over", "vd_budgets_one": "1 budget over or forecast over", "vd_nobudget": "{n} subscriptions with no visible monthly budget", "vd_nobudget_one": "1 subscription with no visible monthly budget", "vd_savings": "{v}/month to recover", "vd_anom": "{n} anomalies", "vd_anom_one": "1 anomaly", "vd_untagged": "{v} of the cost untagged", "v_nothing": "No findings above low severity.",
@@ -196,7 +196,7 @@ TEXT = {
     "kpi_mtd": "Month to date", "kpi_mtd_sub": "through {d} \u00b7 {delta} vs same days of {prev}", "kpi_mtd_sub_nodelta": "through {d}",
     "mtd_high": "This figure may go down: Azure is still processing {d}, which shows {v} against a typical {typ}.",
     "kpi_forecast": "{month} forecast", "kpi_forecast_budget": "{pct} of the {b} budget", "kpi_forecast_nobudget": "run rate \u00b7 no budget visible", "kpi_forecast_partial": "{n} of {k} budgets over or forecast over", "kpi_forecast_partial_one": "1 of {k} budgets over or forecast over",
-    "kpi_savings": "Savings identified", "kpi_savings_sub": "a month \u00b7 {n} opportunities", "kpi_savings_sub_one": "a month \u00b7 1 opportunity", "kpi_savings_unit": "/month",
+    "kpi_savings": "Savings identified", "kpi_savings_sub": "a month \u00b7 {n} opportunities", "kpi_savings_sub_one": "a month \u00b7 1 opportunity", "kpi_savings_unit": "/month", "kpi_savings_gap": "Incomplete: {v}.",
     "kpi_alloc": "Cost without {tag}", "kpi_alloc_all": "Cost not fully tagged", "kpi_alloc_sub": "{v} of {total} in {month}",
     "kpi_alloc_none": "no allocation tags configured",
     "kpi_anom": "Anomalies", "anom_days": "{n} unusual days", "anom_days_one": "1 unusual day", "anom_jumps": "{n} jumps", "anom_jumps_one": "1 jump", "anom_new": "{n} new", "anom_new_one": "1 new",
@@ -238,6 +238,8 @@ TEXT = {
     "alerts_actual": "actual {v}", "alerts_forecast": "forecast {v}", "alerts_none": "no alerts",
     "sv_total": "Estimated savings", "sv_total_sub": "a month, without double counting: commitments count once, the best option per resource.",
     "sv_commit": "Commitments at 1 year", "sv_rightsize": "Advisor recommendations", "sv_idle": "Idle and orphaned resources",
+    "gap_advisor": "Azure Advisor", "gap_idle": "idle resources", "gap_none": "{v} could not be read", "gap_part": "{v} could not be read in full",
+    "sv_gap": "These savings are incomplete: {v}. See Coverage.", "sv_unread": "Not read", "list_unread": "This list is unknown: {v}. See Coverage.",
     "commit_h": "Commitment coverage", "commit_txt": "{pct} of {month}'s commitment-eligible compute ({elig}) ran on reservations or savings plans.",
     "commit_none": "No commitment-eligible compute cost in {month}.",
     "commit_util": "Reservation and savings plan utilization: not evaluated. It needs Reservations Reader and Savings plan Reader at tenant level; the cost split above only needs Reader.",
@@ -1064,7 +1066,7 @@ Q_CONTAINERS = ("resourcecontainers | where type =~ 'microsoft.resources/subscri
 Q_TAGS = "resources | where isnotempty(tags) | project id=tolower(id), tags"
 Q_ADVISOR = ("advisorresources | where type =~ 'microsoft.advisor/configurations' "
              "or (type =~ 'microsoft.advisor/recommendations' and tostring(properties.category) =~ 'Cost') | where isempty(properties.serviceGroupId) "
-             "| project id=tolower(id), kind=tolower(type), subscriptionId=tolower(subscriptionId), resourceGroup, impact=tostring(properties.impact), "
+             "| project id=tolower(id), itemType=tolower(type), subscriptionId=tolower(subscriptionId), resourceGroup, impact=tostring(properties.impact), "
              "problem=tostring(properties.shortDescription.problem), solution=tostring(properties.shortDescription.solution), "
              "typeId=tolower(tostring(properties.recommendationTypeId)), field=tostring(properties.impactedField), value=tostring(properties.impactedValue), "
              "resourceId=tolower(tostring(properties.resourceMetadata.resourceId)), ext=properties.extendedProperties, savings=properties.savings, "
@@ -1379,7 +1381,7 @@ def open_recommendations(rows):
     recs = []
     for row in rows:
         scope = (str(row.get("subscriptionId") or "").lower(), str(row.get("resourceGroup") or "").lower())
-        if "configurations" not in str(row.get("kind") or ""):
+        if "configurations" not in str(row.get("itemType") or ""):
             recs.append((scope, row))
             continue
         if is_true(row.get("exclude")):
@@ -1397,6 +1399,13 @@ def open_recommendations(rows):
         else:
             keep.append(rec)
     return keep, dict(left_out)
+
+
+def savings_gap(raw):
+    """The sources of savings that were not read in full and how to say it: without them, a small figure is not good news."""
+    states = {r["id"]: r["status"] for r in raw["receipts"] if r["id"] in ("advisor", "idle") and r["status"] in ("partial", "denied", "error", "skipped")}
+    names = join_and([t("gap_" + key) for key in ("advisor", "idle") if key in states])
+    return {"sources": sorted(states), "text": capital(t("gap_part" if "partial" in states.values() else "gap_none", v=names)) if states else ""}
 
 
 def advisor_saving(rec, currency):
@@ -2480,7 +2489,7 @@ def analyze(raw, config, periods, now):
             "resources": res_rows, "budgets": budgets, "no_budget": no_budget, "budget_total": r2(budget_total), "budget_forecast": r2(budget_fc),
             "budget_subs": sorted(budget_subs), "mg_budget": bool(mg_budget), "budget_cov": budget_cov, "control": control, "guardrails": guard, "savings": sorted(savings.values(), key=lambda x: -x["saving"]),
             "advisor": advisor, "commitment": commitment, "savings_total": r2(savings_total), "idle_saving": r2(idle_saving),
-            "advisor_saving": r2(advisor_saved), "advisor_left_out": advisor_left_out, "allocation": allocation, "projects": projects, "rg_project": rg_project,
+            "advisor_saving": r2(advisor_saved), "advisor_left_out": advisor_left_out, "savings_gap": savings_gap(raw), "allocation": allocation, "projects": projects, "rg_project": rg_project,
             "totals": {"review": r2(review_total) if review_total is not None else None, "prev": r2(prev_total) if prev_total is not None else None,
                        "delta": r2(review_total - prev_total) if review_total is not None and prev_total is not None else None,
                        "pct": pct(review_total - prev_total, prev_total) if review_total is not None and prev_total else None,
@@ -2643,7 +2652,7 @@ def build_findings(a, raw, config, periods, coverage):
             proj=(s.get("project_id", ""), s.get("project", "")))
     c = a["commitment"]
     on_demand = c["eligible"].get("OnDemand", 0.0)
-    if on_demand >= mom_min and (c["coverage_pct"] or 0) < 50:
+    if on_demand >= mom_min and (c["coverage_pct"] or 0) < 50 and (c["best_saving"] or c["not_1_year"] or "advisor" not in a["savings_gap"]["sources"]):
         best = " ".join(x for x in (t("commit_best", v=money(c["best_saving"], cur), t=t("term_1y")) if c["best_saving"] else "",
                                     t("commit_not_1y_ev", v=money(sum(x["saving"] for x in c["not_1_year"]), cur)) if c["not_1_year"] else "") if x)
         add("high" if c["best_saving"] >= mom_min else "medium", "commitment", t("f_commit", pct=fpct(c["coverage_pct"] or 0)),
@@ -2738,7 +2747,11 @@ def build_lead(a, periods):
         else:
             text_value += t("lead_forecast_nobudget", month=fmonth_name(current), f=nb(tot["forecast"]))
     n = sum(1 for s in a["savings"] if s["saving"] > 0) + len(a["commitment"]["items"][:1])
-    text_value += tn("lead_savings", n, s=nb(a["savings_total"])) if a["savings_total"] > 0 else t("lead_savings_none")
+    gap = a["savings_gap"]["text"]
+    if a["savings_total"] > 0:
+        text_value += tn("lead_savings", n, s=nb(a["savings_total"])) + (t("lead_savings_gap", v=gap) if gap else "")
+    else:
+        text_value += t("lead_savings_unknown", v=gap) if gap else t("lead_savings_none")
     return text_value
 
 
@@ -2804,7 +2817,7 @@ def build_snapshot(raw, config, periods, now, stats, provenance="LIVE"):
             "budgets": [plain_row(b) for b in a["budgets"]], "no_budget": [{"id": s["id"], "name": s["name"], "forecast": s["forecast"]} for s in a["no_budget"]],
             "budget_total": a["budget_total"], "budget_forecast": a["budget_forecast"], "budget_cov": a["budget_cov"], **control_snapshot(a["control"], a["guardrails"]),
             "savings": {"total": a["savings_total"], "idle": a["idle_saving"], "advisor": a["advisor_saving"], "commitments": a["commitment"]["best_saving"],
-                        "items": a["savings"], "advisor_left_out": a["advisor_left_out"]}, "commitment": a["commitment"], "allocation": a["allocation"], "projects": projects,
+                        "items": a["savings"], "advisor_left_out": a["advisor_left_out"], "gap": a["savings_gap"]}, "commitment": a["commitment"], "allocation": a["allocation"], "projects": projects,
             "findings": findings, "actions": actions, "verdict": verdict, "headline": {"html": lead, "text": plain(lead)},
             "coverage": coverage, "config": {"tags": config["tags"], "inheritance": config["inheritance"], "anomaly_min_daily_delta": ANOMALY_MIN_DAILY_DELTA,
                                              "mom_min_delta": MOM_MIN_DELTA, "trend_months": TREND_MONTHS, "snapshot_max_age_days": SNAPSHOT_MAX_AGE_DAYS,
@@ -2844,10 +2857,10 @@ def mtd_note(totals, currency):
 def kpis(snapshot):
     tot, cur = snapshot["totals"], snapshot["currency"]
     al = snapshot["allocation"]
-    note = plain(mtd_note(tot, cur))
+    note, gap = plain(mtd_note(tot, cur)), snapshot["savings"]["gap"]["text"]
     return {"currency": cur, "review_month": snapshot["periods"]["review_month"], "review_cost": tot["review"], "previous_cost": tot["prev"],
             "change_pct": round(tot["pct"], 1) if tot["pct"] is not None else None, "month_to_date": tot["mtd"], **({"month_to_date_note": note} if note else {}), "forecast": tot["forecast"],
-            "budget": snapshot["budget_total"] or None, "savings_month": snapshot["savings"]["total"],
+            "budget": snapshot["budget_total"] or None, "savings_month": snapshot["savings"]["total"], **({"savings_note": t("kpi_savings_gap", v=gap)} if gap else {}),
             "untagged_pct": round(al["untagged_pct"], 1) if al and al["untagged_pct"] is not None else None,
             "unusual_days": len(snapshot["unusual"]), "jumps": len(snapshot["jumps"]), "new": len(snapshot["new"]), "budgets_to_act_on": snapshot["budget_control"]["act_now"],
             "active_cost_alerts": snapshot["budget_control"]["active_alerts"],
@@ -3017,7 +3030,7 @@ def query_view(snapshot, params):
         out["advisor_not_counted"] = snapshot["savings"]["advisor_left_out"]
     if view not in ("summary", "projects"):
         kp = out["kpis"]
-        out["kpis"] = {k: kp[k] for k in ("currency", "review_month", "review_cost", "change_pct", "forecast", "savings_month")}
+        out["kpis"] = {k: kp[k] for k in ("currency", "review_month", "review_cost", "change_pct", "forecast", "savings_month", "savings_note") if k in kp}
         out["kpis"]["projects"] = {k: kp["projects"][k] for k in ("tag", "allocated_pct")}
     if item:
         out["project"] = {"name": item["name"], "cost": item["cost"], "prev": item["prev"], "mtd": item["mtd"],
@@ -3142,7 +3155,7 @@ a.pl.blk{display:flex;margin:4px 0 0;padding:3px 0}ul.plain a{display:inline-blo
 .pm{display:flex;height:14px;border-radius:999px;overflow:hidden;background:#EAECF0;margin:10px 0 8px}.pm i{display:block;height:100%}
 .pm-OnDemand{background:#98A2B3}.pm-Reservation{background:var(--chart)}.pm-SavingsPlan{background:var(--accent)}.pm-Spot{background:var(--chart-soft)}
 .note{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;padding:11px 14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:13.5px;color:var(--text)}
-.note svg{width:17px;height:17px;flex:none;margin-top:2px;color:var(--accent)}.note.warn{background:#FFFAEB;border-color:#FEDF89;color:#7A2E0E}.note.warn svg{color:#B54708}
+.note svg{width:17px;height:17px;flex:none;margin-top:2px;color:var(--accent)}.note.warn{background:#FFFAEB;border-color:#FEDF89;color:#7A2E0E}.note.warn svg{color:#B54708}.note.svg{margin:0 0 18px}
 .filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.filters input,.filters select{border:1px solid #C3CCD6;border-radius:9px;padding:8px 10px;font-size:14px;background:#fff;color:var(--text)}
 .filters input{min-width:300px}.filters input::placeholder{color:var(--faint);opacity:1}.btn{border:1px solid #C3CCD6;background:#fff;border-radius:999px;padding:7px 14px;font-size:13.5px;font-weight:600;cursor:pointer;color:var(--ink)}
 .btn:hover{background:var(--soft)}.fcount{margin-left:auto;color:var(--muted);font-size:13px}
@@ -3620,12 +3633,15 @@ def term_label(term):
     return {"P1Y": t("term_1y"), "P3Y": t("term_3y")}.get(term, term)
 
 
-def savings_strip(total, commitments, advisor, idle, cur, sub_key="sv_total_sub"):
+def savings_strip(total, commitments, advisor, idle, cur, gap, sub_key="sv_total_sub"):
+    def value(amount, source):
+        return esc(t("sv_unread") if source in gap["sources"] and not amount else money_short(amount, cur))
+
     tiles = [f'<div class="tot"><b>{esc(money_short(total, cur))}</b><span>{esc(t(sub_key))}</span></div>']
     if commitments is not None:
-        tiles.append(f'<div><b>{esc(money_short(commitments, cur))}</b><span>{esc(t("sv_commit"))}</span></div>')
-    tiles.append(f'<div><b>{esc(money_short(advisor, cur))}</b><span>{esc(t("sv_rightsize"))}</span></div>')
-    tiles.append(f'<div><b>{esc(money_short(idle, cur))}</b><span>{esc(t("sv_idle"))}</span></div>')
+        tiles.append(f'<div><b>{value(commitments, "advisor")}</b><span>{esc(t("sv_commit"))}</span></div>')
+    tiles.append(f'<div><b>{value(advisor, "advisor")}</b><span>{esc(t("sv_rightsize"))}</span></div>')
+    tiles.append(f'<div><b>{value(idle, "idle")}</b><span>{esc(t("sv_idle"))}</span></div>')
     return f'<div class="svs{"" if commitments is not None else " s3"}">{"".join(tiles)}</div>'
 
 
@@ -3663,19 +3679,24 @@ def render_savings(s, variants=()):
         return (f'<div class="tw"><table class="stk"><thead><tr><th scope="col">{esc(t("col_check"))}</th><th scope="col">{esc(t("col_resource"))}</th>'
                 f'<th scope="col">{esc(t("col_detail"))}</th><th scope="col" class="n">{esc(t("col_saving"))}</th></tr></thead><tbody>{"".join(trs)}</tbody></table></div>')
 
+    def nothing(source, key):
+        return esc(t("list_unread", v=sv["gap"]["text"]) if source in sv["gap"]["sources"] else t(key))
+
     def tables(rows_all, suffix=""):
         adv_rows = [x for x in rows_all if x["source"] == "advisor"]
         idle_rows = [x for x in rows_all if x["source"] == "idle"]
         left = "" if suffix else ", ".join(t("left_" + k, n=sv["advisor_left_out"][k]) for k in ("completed", "postponed", "tracked", "excluded", "busy") if sv["advisor_left_out"].get(k))
         left = f'<p class="small muted">{esc(t("advisor_left", v=left))}</p>' if left else ""
         adv = (f'<div class="card mt"><h3>{esc(t("advisor_h"))}</h3><p class="sub">{esc(tn("advisor_sub", len(adv_rows)))}</p>{table(adv_rows, "advisor")}{left}</div>' if adv_rows
-               else f'<div class="card mt"><h3>{esc(t("advisor_h"))}</h3><p class="empty">{esc(t("advisor_none" + suffix))}</p>{left}</div>')
+               else f'<div class="card mt"><h3>{esc(t("advisor_h"))}</h3><p class="empty">{nothing("advisor", "advisor_none" + suffix)}</p>{left}</div>')
         idle = (f'<div class="card mt"><h3>{esc(t("idle_h"))}</h3><p class="sub">{esc(t("idle_sub", month=fmonth_name(per["review_month"])))}</p>{table(idle_rows, "idle")}</div>' if idle_rows
-                else f'<div class="card mt"><h3>{esc(t("idle_h"))}</h3><p class="empty">{esc(t("idle_none" + suffix))}</p></div>')
+                else f'<div class="card mt"><h3>{esc(t("idle_h"))}</h3><p class="empty">{nothing("idle", "idle_none" + suffix)}</p></div>')
         return idle + adv
 
-    strip = pv_wrap(savings_strip(sv["total"], sv["commitments"], sv["advisor"], sv["idle"], cur), variants,
-                    lambda it: savings_strip(it["savings"], None, it["savings_advisor"], it["savings_idle"], cur, "sv_total_sub_p"))
+    strip = pv_wrap(savings_strip(sv["total"], sv["commitments"], sv["advisor"], sv["idle"], cur, sv["gap"]), variants,
+                    lambda it: savings_strip(it["savings"], None, it["savings_advisor"], it["savings_idle"], cur, sv["gap"], "sv_total_sub_p"))
+    if sv["gap"]["text"]:
+        strip += f'<div class="note warn svg">{ICON_WARN}<span>{esc(t("sv_gap", v=sv["gap"]["text"]))}</span></div>'
     lists = pv_wrap(tables(sv["items"]), variants, lambda it: tables([x for x in sv["items"] if x.get("project_id") == it["id"]], "_p"))
     return strip + commit + lists
 
@@ -3982,7 +4003,9 @@ def render_html(s, stem="finops-review", logo=""):
             sub_f = esc(t("kpi_forecast_nobudget"))
         kp.append((money_short(tot["forecast"], cur), t("kpi_forecast", month=fmonth_name(current)), sub_f))
     n_actions = sum(1 for f in s["findings"] if (f["saving"] or 0) > 0)
-    kp.append((money_short(s["savings"]["total"], cur), t("kpi_savings"), esc(tn("kpi_savings_sub", n_actions))))
+    gap = s["savings"]["gap"]["text"]
+    kp.append((money_short(s["savings"]["total"], cur), t("kpi_savings"),
+               esc(tn("kpi_savings_sub", n_actions)) + (f' <span class="warn">{esc(t("kpi_savings_gap", v=gap))}</span>' if gap else "")))
     if al:
         label = t("kpi_alloc", tag=al["tags"][0]) if len(al["tags"]) == 1 else t("kpi_alloc_all", n=len(al["tags"]))
         kp.append((fpct(al["untagged_pct"]) if al["untagged_pct"] is not None else "\u2014", label,
@@ -4592,7 +4615,7 @@ class SelfTestOpener:
             ud = {"id": f"/subscriptions/{s1}/providers/microsoft.advisor/recommendations/ud-1", "subscriptionId": s1, "resourceGroup": "rg-dev-sandbox", "impact": "Medium",
                   "problem": "Review unattached disks and decide whether you still need them", "typeId": "48eda464-1485-4dcf-a674-d0905df5054a",
                   "field": "Microsoft.Compute/disks", "value": "disk-sandbox-old", "resourceId": disk, "ext": {}}
-            settings = {"id": f"/subscriptions/{s1}/providers/microsoft.advisor/configurations/default", "kind": "microsoft.advisor/configurations", "subscriptionId": s1,
+            settings = {"id": f"/subscriptions/{s1}/providers/microsoft.advisor/configurations/default", "itemType": "microsoft.advisor/configurations", "subscriptionId": s1,
                         "resourceGroup": "", "exclude": "false", "cpu": "10"}
             return [ri("P1Y", "30", 210), ri("P3Y", "30", 352), ri("P1Y", "7", 205), ri("P3Y", "30", 64, "Standard_E8s_v5"), ri("P1Y", "30", 95, "Standard_D2s_v5", "Completed"),
                     ri("P3Y", "30", 142, "Standard_D2s_v5", "Completed"), sp, rs, ud, dict(ud, id=ud["id"] + "-postponed", status="Postponed"), settings]

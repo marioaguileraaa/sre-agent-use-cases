@@ -1,7 +1,7 @@
 import time
 import unittest
 
-from support import SUB_A, PathOpener, Response, ScriptedOpener, budget, configure, http_error, load_tool, now, resource_id, tag_filter
+from support import KQL_WORDS, SUB_A, PathOpener, Response, ScriptedOpener, budget, configure, http_error, kql_aliases, load_tool, now, resource_id, tag_filter
 
 QUERY_URL = f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.CostManagement/query?api-version=2025-03-01"
 ARG_URL = "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2024-04-01"
@@ -116,6 +116,24 @@ class ThrottlingAndPagingTests(unittest.TestCase):
         snapshot = self.tool.build_snapshot(raw, config, periods, now(), {})
         self.assertEqual(snapshot["status"], "partial")
         self.assertTrue(any(f["category"] == "data" for f in snapshot["findings"]))
+
+
+class ResourceGraphQueryTests(unittest.TestCase):
+    def test_no_query_names_a_column_with_a_word_of_the_language(self):
+        """Azure answers HTTP 400 to "project kind=...", and the simulated data does not read the queries, so it cannot notice."""
+        tool = load_tool()
+        config, today, sent = dict(configure(tool), subscriptions=[sub for sub, _ in tool.SELF_TEST_SUBS]), tool.self_test_today(now()), set()
+        for view in ("", *tool.LIGHT_VIEWS):
+            opener = tool.SelfTestOpener(tool.review_periods(today))
+            answer = opener.arg
+            opener.arg = lambda query, answer=answer: sent.add(query) or answer(query)
+            tool.run_review(config, now(), opener, "SIMULATED", view, today)
+        constants = {value for name, value in vars(tool).items() if name.startswith("Q_")}
+        self.assertEqual(constants - sent, set())  # every query of the tool is checked
+        self.assertTrue(any(query.startswith("resources | where id in~") for query in sent) and tool.q_idle(tool.SNAPSHOT_MAX_AGE_DAYS) in sent)
+        self.assertEqual({word: query[:80] for query in sent for word in kql_aliases(query) if word in KQL_WORDS}, {})
+        wrong = "t | where a == 'x | project on=1' | project id=tolower(id), kind=tolower(type), type=b | extend a=iff(b == 1, 'by=', c) | summarize count=count(), n=sum(x) by limit=bin(x, 1)"
+        self.assertEqual([name for name in kql_aliases(wrong) if name in KQL_WORDS], ["kind", "count", "limit"])
 
 
 class QuickViewTests(unittest.TestCase):

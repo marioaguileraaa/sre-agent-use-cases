@@ -78,7 +78,7 @@ The tool applies this table. Repeat its fields `who_acts`, `expected` and `autom
 Answer in the user's language (English by default), in short sentences.
 
 For `report`, answer on one screen. The detail is in the files:
-1. The `verdict` and the `headline`. Add `kpis.month_to_date_note` when it is there.
+1. The `verdict` and the `headline`. Add `kpis.month_to_date_note` and `kpis.savings_note` when they are there.
 2. The budget to attend to first (`first_budget`): the threshold it crossed, used and forecast, who acts and what is expected. When `kpis.budgets_to_act_on` is more than 1, say how many more need action.
 3. The three `top_actions`, one line each: what, where and the estimated saving a month.
 4. The coverage only when `coverage.status` is not `ok`: state exactly what could not be read and the required action (usually: assign Reader, or wait for Cost Management throttling to clear).

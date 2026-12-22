@@ -3,6 +3,7 @@ import email.message
 import importlib.util
 import io
 import json
+import re
 import sys
 import types
 from datetime import datetime, timezone
@@ -135,6 +136,51 @@ def cost_alert(name, kind, threshold, start, created, status="Active", sub=SUB_A
 
 def resource_id(rg, name, rtype="microsoft.compute/disks", sub=SUB_A):
     return f"/subscriptions/{sub}/resourcegroups/{rg}/providers/{rtype}/{name}"
+
+
+# The words of the query language (public grammar: github.com/microsoft/Kusto-Query-Language, grammar/KqlTokens.g4) without "id", which Resource Graph
+# accepts as the name of a column. "type" is not one of them. The grammar allows some of these names, but Azure's parser is stricter: none is worth the risk.
+KQL_WORDS = frozenset("""
+access accumulate aggregations alias all and anomalychart anomalycolumns areachart as asc axes bagexpansion barchart base between bin bin_legacy bool boolean by card cluster
+columnchart consume contains contains_cs containscs count database datascope datatable date datetime decimal declare decodeblocks default delta desc distinct double dynamic
+edges endswith endswith_cs entity_group evaluate execute expandoutput extend external_data externaldata facet filter find first flags float fork from getschema guid has has_all
+has_any has_cs hasprefix hasprefix_cs hassuffix hassuffix_cs hidden hot hotcache hotdata hotindex in int int16 int32 int64 int8 into invoke isfuzzy join kind ladderchart last
+legend let like likecs limit linear linechart list log long lookup map materialize mvapply mvexpand nodes none nooptimization notcontains notcontainscs notlike notlikecs null
+nulls of on optional or order others output pack panels parse partition pattern piechart pivotchart plugin print project query_parameters range real reduce regex relaxed render
+replace restrict sample scan scatterchart search serialize series set simple sort stacked stacked100 stackedareachart startswith startswith_cs step string summarize table take
+threshold time timechart timeline timepivot timespan title to top toscalar totable treemap typeof uint uint16 uint32 uint64 uint8 ulong union uniqueid unstacked uuid view
+visible where with with_itemindex with_match_id with_node_id with_source with_step_name withsource xaxis xcolumn xmax xmin xtitle yaxis ycolumns ymax ymin ysplit ytitle
+""".split())
+
+
+def split_kql(text, separator):
+    """Splits outside quotes and brackets."""
+    parts, depth, quote = [""], 0, ""
+    for char in text:
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == separator and not depth:
+            parts.append("")
+            continue
+        parts[-1] += char
+    return parts
+
+
+def kql_aliases(query):
+    """The names that project, extend and summarize give to columns."""
+    names = []
+    for step in split_kql(query, "|")[1:]:
+        match = re.match(r"\s*(project|extend|summarize)\s+(.*)", step, re.S)
+        if match:
+            columns = split_kql(re.sub(r"\bby\b", ",", match.group(2)) if match.group(1) == "summarize" else match.group(2), ",")
+            names += [m.group(1) for m in (re.match(r"\s*([A-Za-z_]\w*)\s*=(?![=~])", column) for column in columns) if m]
+    return names
 
 
 def stub_identity_module():
