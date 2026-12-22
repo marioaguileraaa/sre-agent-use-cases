@@ -1,0 +1,10 @@
+﻿project,cost_review_month,cost_previous_month,change,change_pct,share_pct,cost_month_to_date,savings_month,findings,resources,resource_groups,top_services,top_resource_groups,currency,project_tag
+Shared platform,1767.55,1780.73,-13.18,-0.70,27.30,1077.39,56.74,5,10,5,Azure Firewall; Log Analytics; Microsoft Defender for Cloud,rg-network-hub; rg-monitoring; rg-security,USD,Project
+Customer API,1666.08,1218.52,447.56,36.70,25.70,1003.13,10.78,2,4,2,Virtual Machines; Azure Kubernetes Service; Load Balancer,MC_rg-aks-prod_aks-prod-weu_westeurope; rg-aks-prod,USD,Project
+E-commerce web,1398.27,1408.71,-10.43,-0.70,21.60,841.51,71.91,1,5,2,SQL Database; Azure App Service; Storage,rg-web-prod; rg-sql-prod,USD,Project
+Developer tools,411.23,419.23,-8.00,-1.90,6.40,252.76,268.00,4,4,1,Virtual Machines; Storage,rg-dev-apps,USD,Project
+Data platform,401.95,405.24,-3.29,-0.80,6.20,241.26,0.00,0,2,1,Storage; Azure Data Factory v2,rg-data-prod,USD,Project
+AI assistant,293.66,0.00,293.66,,4.50,253.34,0.00,1,1,1,Foundry Tools,rg-ai-prod,USD,Project
+Marketing site,191.69,193.82,-2.13,-1.10,3.00,115.51,0.00,0,1,1,Azure Front Door Service,rg-web-prod,USD,Project
+Load testing,189.20,7.25,181.95,2510.80,2.90,4.33,3.60,2,2,1,Bandwidth; Virtual Network,rg-test-perf,USD,Project
+Unallocated,155.11,156.25,-1.14,-0.70,2.40,96.54,19.73,1,2,1,Virtual Machines; Storage,rg-dev-sandbox,USD,Project

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import SUB_A, SUB_B, configure, load_tool, now
+from support import SUB_A, SUB_B, configure, empty_raw, load_tool, now
 
 AKS = f"/subscriptions/{SUB_A}/resourcegroups/rg-k/providers/microsoft.containerservice/managedclusters/aks1"
 
@@ -26,7 +26,7 @@ class ProjectTests(unittest.TestCase):
     def setUp(self):
         self.tool = load_tool("finops_projects")
         self.config = configure(self.tool, subs=(SUB_A, SUB_B))
-        self.periods = self.tool.review_periods(now())
+        self.periods = self.tool.review_periods(now().date())
         self.review, self.prev = self.periods["review_month"], self.periods["prev_month"]
 
     def raw(self, resources, tags=None, rgs=None, sub_tags=None, cost_keys=(), project_rows=None):
@@ -37,9 +37,8 @@ class ProjectTests(unittest.TestCase):
                  SUB_B: {"daily": [], "monthly": [], "resources": [r for r in resources if f"/subscriptions/{SUB_B}/" in r["ResourceId"]]}}
         if project_rows is not None:
             cost_[SUB_A]["project_tags"] = project_rows
-        return {"subs": [SUB_A, SUB_B], "sub_names": {SUB_A: "Prod", SUB_B: "Shared"}, "sub_tags": sub_tags or {}, "rgs": rg_map,
-                "budgets": [], "tags": tags or {}, "idle": [], "advisor": [], "receipts": [], "skipped_subs": [], "invisible_subs": [],
-                "cost": cost_, "cost_tag_keys": list(cost_keys)}
+        return empty_raw(subs=[SUB_A, SUB_B], sub_names={SUB_A: "Prod", SUB_B: "Shared"}, sub_tags=sub_tags or {}, rgs=rg_map, tags=tags or {},
+                         cost=cost_, cost_tag_keys=list(cost_keys))
 
     def detect(self, raw, config=None):
         return self.tool.detect_project_key(raw, config or self.config, self.periods)
@@ -158,14 +157,14 @@ class ProjectFilterOutputTests(unittest.TestCase):
 
     def test_self_test_detects_the_project_tag_and_uses_every_level(self):
         pj = self.snapshot["projects"]
-        self.assertEqual((pj["key"], pj["source"]), ("project", "detected"))
+        self.assertEqual((pj["key"], pj["source"]), ("Project", "detected"))
         names = {it["name"]: it for it in pj["items"]}
         self.assertEqual(names["Customer API"]["sources"].keys() >= {"managed"}, True)
         self.assertIn("resource", names["Marketing site"]["sources"])
         self.assertIn("cost", names["Load testing"]["sources"])
         self.assertIn("rule", names["Developer tools"]["sources"])
         self.assertTrue(names[self.tool.TEXT["proj_unallocated"]]["unallocated"])
-        self.assertEqual(self.result["kpis"]["projects"]["tag"], "project")
+        self.assertEqual(self.result["kpis"]["projects"]["tag"], "Project")
 
     def test_html_has_the_filter_and_one_variant_per_project(self):
         page = Path(self.result["report_path"]).read_text(encoding="utf-8")
@@ -201,9 +200,11 @@ class ProjectFilterOutputTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, "unknown_project")
 
     def test_project_tag_parameter_overrides_detection(self):
-        result = self.tool.main(operation="self_test", project_tag="costcenter")
-        self.assertEqual(result["kpis"]["projects"]["tag"], "costcenter")
-        self.assertEqual(result["kpis"]["projects"]["source"], "parameter")
+        for name, expected in (("costcenter", "CC-1001"), ("Department", "Technology"), ("application", "web-shop")):
+            with self.subTest(tag=name):
+                out = self.tool.main(operation="self_test", view="projects", project_tag=name)
+                self.assertEqual((out["kpis"]["projects"]["tag"].casefold(), out["kpis"]["projects"]["source"]), (name.casefold(), "parameter"))
+                self.assertIn(expected, [r["project"] for r in out["rows"]])
 
 
 if __name__ == "__main__":

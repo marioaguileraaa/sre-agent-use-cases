@@ -76,8 +76,65 @@ class ScriptedOpener:
         return item
 
 
+class PathOpener:
+    """Answers with a function of (method, path, body) and records every request."""
+
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+
+    def open(self, request, timeout=None):
+        path = request.full_url.split("?")[0].replace("https://management.azure.com", "").lower()
+        body = json.loads(request.data) if request.data else None
+        self.calls.append((request.get_method(), path, body))
+        item = self.answer(request.get_method(), path, body)
+        if isinstance(item, Exception):
+            raise item
+        return Response(item)
+
+
 def now():
     return datetime(2026, 11, 3, 7, 0, 0, tzinfo=timezone.utc)
+
+
+def empty_raw(**extra):
+    """What the collection returns when there is nothing to read; tests fill in what they need."""
+    raw = {"subs": [SUB_A], "sub_names": {SUB_A: "Prod"}, "sub_tags": {}, "sub_mgs": {}, "rgs": {}, "cost": {}, "budgets": [], "alerts": [], "policies": None,
+           "budget_costs": {}, "tags": {}, "idle": [], "advisor": [], "receipts": [], "skipped_subs": [], "invisible_subs": [], "cost_tag_keys": [],
+           "project_detection": None}
+    raw.update(extra)
+    return raw
+
+
+FIVE_ALERTS = (("Actual", 50), ("Actual", 80), ("Actual", 100), ("Forecasted", 90), ("Forecasted", 110))
+
+
+def budget(name, amount, spent, forecast=None, alerts=FIVE_ALERTS, rg="", only=None, sub=SUB_A, grain="Monthly", operator="GreaterThanOrEqualTo", window=None, mg="",
+           emails=(), roles=(), groups=()):
+    """A budget as the Consumption API returns it, plus the _scope that the collection adds."""
+    base = f"/providers/Microsoft.Management/managementGroups/{mg}" if mg else f"/subscriptions/{sub}"
+    scope = base + (f"/resourceGroups/{rg}" if rg else "")
+    notifications = {f"{kind}_{value}_{i}": {"enabled": True, "operator": operator, "threshold": float(value), "thresholdType": kind, "contactEmails": list(emails),
+                                             "contactRoles": list(roles), "contactGroups": list(groups)} for i, (kind, value) in enumerate(alerts)}
+    return {"id": f"{scope}/providers/Microsoft.Consumption/budgets/{name}", "name": name, "_scope": base,
+            "properties": {"category": "Cost", "amount": amount, "timeGrain": grain, "timePeriod": window or {"startDate": "2026-01-01T00:00:00Z"}, "filter": only or {},
+                           "currentSpend": {"amount": spent, "unit": "USD"}, "forecastSpend": {"amount": forecast, "unit": "USD"} if forecast is not None else None,
+                           "notifications": notifications}}
+
+
+def tag_filter(name, *values):
+    return {"tags": {"name": name, "operator": "In", "values": list(values)}}
+
+
+def cost_alert(name, kind, threshold, start, created, status="Active", sub=SUB_A, rg=""):
+    scope = f"/subscriptions/{sub}" + (f"/resourceGroups/{rg}" if rg else "")
+    return {"id": f"{scope}/providers/Microsoft.CostManagement/alerts/{name}-{threshold}-{start}", "_scope": f"/subscriptions/{sub}",
+            "properties": {"definition": {"type": kind, "category": "Cost", "criteria": "CostThresholdExceeded"}, "status": status, "costEntityId": name,
+                           "creationTime": created + "T08:00:00Z", "details": {"timeGrainType": "Monthly", "periodStartDate": start + "T00:00:00Z", "threshold": threshold,
+                                                                              "amount": 1000, "currentSpend": 900, "unit": "USD"}}}
+
+
+def resource_id(rg, name, rtype="microsoft.compute/disks", sub=SUB_A):
+    return f"/subscriptions/{sub}/resourcegroups/{rg}/providers/{rtype}/{name}"
 
 
 def stub_identity_module():

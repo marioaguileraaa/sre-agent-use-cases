@@ -1,14 +1,14 @@
 # generate-azure-finops-review
-# Python tool for Azure SRE Agent: classic monthly FinOps review of the whole Azure environment.
-# Sources (all read-only): Cost Management Query API (3 queries per subscription, plus 1 for the project tag),
-# Consumption budgets and tag keys, Azure Resource Graph (resource groups and tags, idle and orphaned resources,
-# Azure Advisor cost recommendations). Cost is also shown per project, from a project tag it detects or you set.
+# Python tool for Azure SRE Agent: cost control and the classic monthly FinOps review of the whole Azure environment.
+# Sources (all read-only): Cost Management Query API (3 queries per subscription, 1 for the project tag and up to 2 per
+# budget that needs action), Consumption budgets and tag keys, cost alerts, Azure Resource Graph (resource groups and tags,
+# idle and orphaned resources, Azure Advisor cost recommendations, Azure Policy assignments and compliance).
 # READ ONLY. The SRE Agent managed identity needs Reader on the configured subscriptions (or management group);
-# Reader includes cost and budget reads at subscription scope (Cost Management Reader is the cost-only alternative).
+# Reader includes the cost, budget, cost alert and policy reads (Cost Management Reader alone reads only the cost part).
 # It never creates, modifies or deletes anything, and adds no Azure cost (no exports, storage or Log Analytics).
 # BEFORE PASTING IT into the Builder, replace <YOUR_MANAGED_IDENTITY_CLIENT_ID> and <YOUR_SUBSCRIPTION_ID> in the
 # CONFIGURE block. A Client ID or a Subscription ID is not a secret. operation=self_test needs no configuration.
-# Version 1.1 - November 2026
+# Version 2.0 - December 2026
 
 import base64
 import calendar
@@ -39,7 +39,7 @@ MANAGEMENT_GROUP_ID = ""                              # every subscription under
 CLIENT_NAME = ""                                      # optional organization name shown in the report header
 COST_METRIC = "AmortizedCost"                         # AmortizedCost (reservations spread over usage) or ActualCost (invoice view)
 TREND_MONTHS = 6                                      # full months in the monthly trend, plus the month to date
-ALLOCATION_TAGS = ["costcenter", "owner", "environment"]  # tags every cost should carry (case-insensitive), up to 5
+ALLOCATION_TAGS = ["CostCenter", "Owner", "Environment"]  # tags every cost should carry (case-insensitive), up to 5
 TAG_INHERITANCE = True                                # a resource group or subscription tag also counts for its resources
 PROJECT_TAG_KEYS = []                                 # tag key(s) that name the project, in priority order; empty = detect it
 PROJECT_RG_RULES = []                                 # optional ("regex on the resource group name", "Project") pairs for untagged groups
@@ -55,11 +55,12 @@ FILE_PREFIX = "finops-review"                         # report file names: <pref
 # =======================================================================
 
 TOOL_NAME = "generate-azure-finops-review"
-TOOL_VERSION = "1.1"
+TOOL_VERSION = "2.0"
 ARM = "https://management.azure.com"
 ARG_API_VERSION = "2024-04-01"
 COST_API_VERSION = "2025-03-01"
 BUDGET_API_VERSION = "2023-05-01"
+ALERT_API_VERSION = "2025-03-01"
 SIDECAR_TOKEN_ISSUER = "adc-msi-sidecar"
 TRANSPORT_BYTES = 3500
 ARTIFACT_BYTES = 4_800_000
@@ -75,7 +76,8 @@ BASELINE_DAYS = 14
 ANOMALY_DAY_PCT = 25
 MOM_MIN_PCT = 20
 OPERATIONS = ("report", "query", "self_test")
-VIEWS = ("summary", "actions", "anomalies", "budgets", "savings", "resources", "projects", "allocation", "coverage")
+VIEWS = ("summary", "actions", "alerts", "guardrails", "anomalies", "budgets", "savings", "resources", "projects", "allocation", "coverage")
+LIGHT_VIEWS = ("alerts", "guardrails")  # these read only what they need
 PROJECT_VARIANTS = 25
 SEV_RANK = {"critical": 5, "high": 4, "medium": 3, "low": 2, "info": 1}
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -91,6 +93,39 @@ PROJECT_WORDS = ((3, ("project", "proyecto", "projecte")),
                  (1, ("costcenter", "centrocoste", "centrocostes", "centrodecoste", "centrodecostes", "centredecost", "ceco", "cc", "businessunit",
                       "unidaddenegocio", "bu", "department", "departamento", "departament", "team", "equipo", "equip")))
 PROJECT_SOURCES = ("resource", "rg", "managed", "sub", "cost", "rule", "none")
+# The five alerts this review recommends for every budget. Order = who hears it first. Azure accepts five actual and five forecast alerts per budget.
+# Forecast alerts inform and actual-cost alerts decide; automation is only for actual cost and never for production.
+RECOMMENDED_ALERTS = (("actual", 50), ("forecast", 90), ("actual", 80), ("forecast", 110), ("actual", 100))
+MAX_ALERTS_PER_TYPE = 5
+MAX_DRIVER_BUDGETS = 8
+COST_TAGS = ("CostCenter", "Department", "Environment", "Application", "Project", "Owner")
+ENVIRONMENT_TAGS = ("environment", "env")
+PROD_WORDS = frozenset({"prod", "production", "prd", "pro", "live"})
+NONPROD_WORDS = frozenset({"dev", "develop", "development", "test", "testing", "tst", "qa", "uat", "staging", "stage", "stg", "pre", "preprod",
+                           "preproduction", "acc", "acceptance", "sandbox", "sbx", "lab", "demo", "poc", "nonprod", "nonproduction", "int", "integration"})
+STOPPABLE_TYPES = frozenset({"microsoft.compute/virtualmachines", "microsoft.compute/virtualmachinescalesets", "microsoft.containerservice/managedclusters",
+                             "microsoft.web/serverfarms", "microsoft.sql/servers/databases", "microsoft.synapse/workspaces/sqlpools",
+                             "microsoft.fabric/capacities", "microsoft.dbforpostgresql/flexibleservers", "microsoft.dbformysql/flexibleservers",
+                             "microsoft.containerinstance/containergroups", "microsoft.app/containerapps", "microsoft.network/applicationgateways"})
+# Built-in cost policies, recognised by definition ID. "fixed": the built-in has no effect parameter and can only deny.
+# "type": only useful when that service is in use.
+GUARDRAILS = (
+    {"key": "vm_sku", "ids": ("cccc23c7-8427-4f53-ad12-b6a63eb452b3",), "default": "deny", "fixed": True},
+    {"key": "storage_sku", "ids": ("7433c107-6db4-4ad1-b57a-a76dce0154a1",), "default": "deny"},
+    {"key": "locations", "ids": ("e56962a6-4747-49cd-b67b-bf8b01975c4c", "e765b5de-1225-4ba3-bd56-1ac6695af988"), "default": "deny"},
+    {"key": "not_allowed_types", "ids": ("6c112d4e-5bc7-47ae-a041-ea2d9dccd749",), "default": "deny"},
+    {"key": "allowed_types", "ids": ("a08ec900-254a-4555-9bf5-e42af04b5c5c",), "default": "deny"},
+    {"key": "adf_cores", "ids": ("85bb39b5-2f66-49f8-9306-77da3ac5130f",), "default": "audit", "type": "microsoft.datafactory/factories"},
+    {"key": "ml_idle", "ids": ("679ddf89-ab8f-48a5-9029-e76054077449",), "default": "audit", "type": "microsoft.machinelearningservices/workspaces"},
+    {"key": "aks_limits", "ids": ("e345eecc-fa47-480f-9e88-67dcc122b164",), "default": "deny", "type": "microsoft.containerservice/managedclusters"},
+)
+# Built-in tag policies: what they do to the tag named in their tagName parameter.
+TAG_POLICIES = {
+    "96670d01-0a4d-4649-9c89-2d3abc0a5025": ("required_rg", "deny"), "871b6d14-10aa-478d-b590-94f262ecfa99": ("required_res", "deny"),
+    "cd3aa116-8754-49c9-a813-ad46512ece54": ("inherited", "modify"), "ea3f2387-9b95-492a-a190-fcdc54f7b070": ("inherited", "modify"),
+    "b27a0cbd-a167-4dfa-ae64-4337be671140": ("inherited", "modify"), "40df99da-1232-49b1-a39a-6da8d878f469": ("inherited", "modify"),
+}
+POLICY_IDS = tuple(i for g in GUARDRAILS for i in g["ids"]) + tuple(TAG_POLICIES)
 LOGO_RX = re.compile(r"^data:image/(svg\+xml|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 COMMITMENT_SERVICES = frozenset({"virtual machines", "azure app service", "sql database", "sql managed instance",
                                  "azure kubernetes service", "azure cosmos db", "azure database for postgresql",
@@ -101,6 +136,10 @@ LEARN_TITLES = {
     "https://learn.microsoft.com/rest/api/cost-management/query/usage": "Cost Management Query API",
     "https://learn.microsoft.com/azure/cost-management-billing/costs/manage-automation": "Cost Management automation and rate limits",
     "https://learn.microsoft.com/rest/api/consumption/budgets/list": "Consumption Budgets API",
+    "https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets": "Create and manage budgets",
+    "https://learn.microsoft.com/azure/cost-management-billing/costs/cost-mgt-alerts-monitor-usage-spending": "Cost alerts",
+    "https://learn.microsoft.com/azure/governance/policy/concepts/assignment-structure": "Azure Policy assignments and enforcement mode",
+    "https://learn.microsoft.com/azure/governance/policy/samples/built-in-policies": "Azure Policy built-in definitions",
     "https://learn.microsoft.com/azure/advisor/advisor-cost-recommendations": "Azure Advisor cost recommendations",
     "https://learn.microsoft.com/azure/governance/resource-graph/overview": "Azure Resource Graph",
     "https://learn.microsoft.com/azure/cost-management-billing/costs/enable-tag-inheritance": "Tag inheritance in Cost Management",
@@ -111,6 +150,10 @@ LEARN_SOURCES = [
     "https://learn.microsoft.com/rest/api/cost-management/query/usage",
     "https://learn.microsoft.com/azure/cost-management-billing/costs/manage-automation",
     "https://learn.microsoft.com/rest/api/consumption/budgets/list",
+    "https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets",
+    "https://learn.microsoft.com/azure/cost-management-billing/costs/cost-mgt-alerts-monitor-usage-spending",
+    "https://learn.microsoft.com/azure/governance/policy/concepts/assignment-structure",
+    "https://learn.microsoft.com/azure/governance/policy/samples/built-in-policies",
     "https://learn.microsoft.com/azure/advisor/advisor-cost-recommendations",
     "https://learn.microsoft.com/azure/governance/resource-graph/overview",
     "https://learn.microsoft.com/azure/cost-management-billing/costs/enable-tag-inheritance",
@@ -133,35 +176,35 @@ TEXT = {
     "metric_AmortizedCost": "Amortized cost", "metric_ActualCost": "Actual cost",
     "metric_note_AmortizedCost": "Reservations and savings plans are spread over the days they cover.",
     "metric_note_ActualCost": "Costs as invoiced: reservation purchases appear on the day they are bought.",
-    "live": "Live data \u00b7 complete coverage", "live_partial": "Live data \u00b7 partial coverage", "simulated": "SIMULATED data (self-test)", "generated": "Generated {v} UTC",
+    "live": "Live data \u00b7 complete coverage", "live_partial": "Live data \u00b7 partial coverage", "simulated": "SIMULATED data (self-test)", "simulated_on": "SIMULATED data as of {d}", "simulated_tag": "Simulated data", "generated": "Generated {v} UTC",
     "chip_scope": "{n} subscriptions", "chip_scope_one": "1 subscription", "chip_mg": "Management group {v}",
     "chip_window": "{a} \u2192 {b}", "chip_partial": "Partial coverage", "chip_complete": "Complete coverage",
     "lead_month": "{month} cost <b>{cost}</b>, {change} {prev}.",
     "lead_change_up": "up <b>{pct}</b> on", "lead_change_down": "down <b>{pct}</b> on", "lead_change_flat": "flat on",
     "lead_change_none": "with no cost recorded in",
     "lead_forecast_budget": " {month} is heading for <b>{f}</b>, {pct} of the budget.",
-    "lead_forecast_nobudget": " {month} is heading for <b>{f}</b> (no budget set).", "lead_forecast_partial": " {month} is heading for <b>{f}</b>; {n} of {k} budgets are forecast to overrun.", "lead_forecast_partial_one": " {month} is heading for <b>{f}</b>; 1 of {k} budgets is forecast to overrun.",
+    "lead_forecast_nobudget": " {month} is heading for <b>{f}</b> (no budget visible).", "lead_forecast_partial": " {month} is heading for <b>{f}</b>; {n} of {k} budgets are over or forecast to go over.", "lead_forecast_partial_one": " {month} is heading for <b>{f}</b>; 1 of {k} budgets is over or forecast to go over.",
     "lead_savings": " <b>{n}</b> savings opportunities add up to about <b>{s}</b> a month.", "lead_savings_one": " <b>1</b> savings opportunity is worth about <b>{s}</b> a month.",
     "lead_savings_none": " No direct savings were found this month.",
     "lead_nodata": "Cost data could not be read for any subscription, so totals are not shown. See Coverage.",
     "verdict": "Verdict", "v_action": "Action required", "v_review": "Review recommended", "v_ok": "On track", "v_nodata": "Incomplete data",
-    "vd_budgets": "{n} budgets forecast over", "vd_budgets_one": "1 budget forecast over", "vd_nobudget": "{n} subscriptions without a budget", "vd_nobudget_one": "1 subscription without a budget", "vd_savings": "{v}/month to recover", "vd_anom": "{n} anomalies", "vd_anom_one": "1 anomaly", "vd_untagged": "{v} of the cost untagged", "v_nothing": "No findings above low severity.",
+    "vd_budgets": "{n} budgets over or forecast over", "vd_budgets_one": "1 budget over or forecast over", "vd_nobudget": "{n} subscriptions with no visible monthly budget", "vd_nobudget_one": "1 subscription with no visible monthly budget", "vd_savings": "{v}/month to recover", "vd_anom": "{n} anomalies", "vd_anom_one": "1 anomaly", "vd_untagged": "{v} of the cost untagged", "v_nothing": "No findings above low severity.",
     "v_partial": "Partial coverage: {v}", "v_nodata_detail": "No cost data could be read. Check the identity's Reader role.",
     "dist": "Findings by severity", "sev_critical": "Critical", "sev_high": "High", "sev_medium": "Medium", "sev_low": "Low", "sev_info": "Info",
     "kpi_month": "{month} cost", "kpi_month_sub": "{delta} vs {prev}", "kpi_month_sub_none": "no cost recorded in {prev}",
     "kpi_mtd": "Month to date", "kpi_mtd_sub": "through {d} \u00b7 {delta} vs same days of {prev}", "kpi_mtd_sub_nodelta": "through {d}",
-    "kpi_forecast": "{month} forecast", "kpi_forecast_budget": "{pct} of the {b} budget", "kpi_forecast_nobudget": "run-rate \u00b7 no budget set", "kpi_forecast_partial": "{n} of {k} budgets forecast over", "kpi_forecast_partial_one": "1 of {k} budgets forecast over",
+    "kpi_forecast": "{month} forecast", "kpi_forecast_budget": "{pct} of the {b} budget", "kpi_forecast_nobudget": "run rate \u00b7 no budget visible", "kpi_forecast_partial": "{n} of {k} budgets over or forecast over", "kpi_forecast_partial_one": "1 of {k} budgets over or forecast over",
     "kpi_savings": "Savings identified", "kpi_savings_sub": "a month \u00b7 {n} opportunities", "kpi_savings_sub_one": "a month \u00b7 1 opportunity", "kpi_savings_unit": "/month",
     "kpi_alloc": "Cost without {tag}", "kpi_alloc_all": "Cost not fully tagged", "kpi_alloc_sub": "{v} of {total} in {month}",
     "kpi_alloc_none": "no allocation tags configured",
     "kpi_anom": "Anomalies", "anom_days": "{n} unusual days", "anom_days_one": "1 unusual day", "anom_jumps": "{n} jumps", "anom_jumps_one": "1 jump", "anom_new": "{n} new", "anom_new_one": "1 new",
     "nav_actions": "Actions", "nav_trend": "Trend", "nav_breakdown": "Where it goes", "nav_changes": "What changed",
-    "nav_budgets": "Budgets", "nav_savings": "Savings", "nav_allocation": "Allocation", "nav_register": "Register", "nav_coverage": "Coverage",
+    "nav_budgets": "Budget control", "nav_savings": "Savings", "nav_allocation": "Allocation", "nav_register": "Register", "nav_coverage": "Coverage",
     "s_actions": "What to do this month", "s_actions_sub": "The prioritised list for the cost owner: biggest savings and risks first. The agent never applies them; a person decides and acts.",
     "s_trend": "Trend", "s_trend_sub": "Monthly cost over the last {n} full months plus this month, and the daily cost of the last {d} days with unusual days marked.",
     "s_breakdown": "Where the money goes", "s_breakdown_sub": "{month} cost by subscription, resource group, service, region and resource, with the change on {prev}.",
     "s_changes": "What changed", "s_changes_sub": "Unusual days, month-over-month jumps and new services, found with simple statistics you can explain to finance.",
-    "s_budgets": "Budgets and forecast", "s_budgets_sub": "Every budget on the reviewed scopes with what is spent and what Azure forecasts, and the subscriptions with no budget.",
+    "s_budgets": "Budget control", "s_budgets_sub": "Where each budget is today, who must act and what comes next. The agent informs and proposes: it never stops or changes a resource.",
     "s_savings": "Savings", "s_savings_sub": "Azure Advisor cost recommendations, idle and orphaned resources, and how much compute runs on commitments. Estimates are per month.",
     "s_allocation": "Allocation readiness", "s_allocation_sub": "How much of {month}'s cost carries the tags used to charge it back: {tags}.",
     "s_register": "Findings register", "s_register_sub": "Every finding of this review in one list. Search, filter, sort and export the rows you need.",
@@ -186,10 +229,10 @@ TEXT = {
     "new_none": "Nothing new compared with the three months before.", "kind_service": "Service", "kind_rg": "Resource group", "kind_sub": "Subscription",
     "pace_h": "Month-to-date pace", "pace_txt": "The first {k} days of {month} cost {a}, {delta} compared with the first {k} days of {prev} ({b}).",
     "budget_name": "Budget", "budget_scope": "Scope", "budget_amount": "Amount", "budget_spent": "Spent", "budget_forecast": "Azure forecast",
-    "budget_status": "Status", "budget_alerts": "Alerts", "budget_grain": "{v}", "budget_none": "No budgets are defined on the reviewed scopes.",
+    "budget_status": "Status", "budget_alerts": "Alerts", "budget_grain": "{v}", "budget_none": "No budgets were found. Check the Budgets source in Coverage.",
     "bs_over": "Over budget", "bs_forecast_over": "Forecast over", "bs_risk": "At risk", "bs_ok": "On track",
-    "nobudget_h": "Subscriptions with no budget", "nobudget_sub": "A forecast overrun would go unnoticed. A suggested amount is 110% of this month's forecast, rounded up.",
-    "nobudget_none": "Every reviewed subscription has a subscription-level budget.", "nobudget_suggest": "Suggested monthly budget",
+    "nobudget_h": "Subscriptions with no visible monthly budget", "nobudget_sub": "Budgets of a resource group or with a filter do not count here. Incomplete coverage cannot confirm that a budget is missing. The suggested amount is 110% of this month's forecast, rounded up.",
+    "nobudget_none": "Every subscription with cost has a monthly budget for the whole subscription.", "nobudget_suggest": "Suggested monthly budget",
     "alerts_actual": "actual {v}", "alerts_forecast": "forecast {v}", "alerts_none": "no alerts",
     "sv_total": "Estimated savings", "sv_total_sub": "a month, without double counting: commitments count once, the best option per resource.",
     "sv_commit": "Commitments", "sv_rightsize": "Advisor recommendations", "sv_idle": "Idle and orphaned resources",
@@ -228,6 +271,9 @@ TEXT = {
         "{metric}: {metric_note} Currency: {currency}. Months are calendar months in UTC.",
         "Cost Management needs up to {lat} days to settle: the forecast and the unusual-day checks use days up to {through}.",
         "Forecast = cost of the month so far + the average of the last 7 settled days \u00d7 the days left. Budget status uses Azure's own budget forecast.",
+        "Budgets: Azure measures actual cost with each budget's own scope and filter. Without an Azure forecast, the forecast is unknown, not zero. Only a monthly budget of the whole subscription counts as that subscription's budget.",
+        "Next step of a budget: actual 50% (check the pace), forecast 90% (plan the correction), actual 80% (action plan), forecast 110% (decide), actual 100% (escalate). The highest one crossed sets who must act.",
+        "Guardrails: built-in Azure Policy definitions found by their ID, with the compliance Azure Policy last recorded. A resource that fails several policies counts once in the total.",
         "Unusual day: more than {pct} above the median of the previous {b} days, at least {min} higher, and at least 20% above the same weekday a week before.",
         "Month-over-month jump: at least {mpct} and {mmin} more than the previous month. New: cost this month and none in the three months before.",
         "Savings are monthly estimates and are not added twice: reservations and savings plans are alternatives, so only the best option counts, and each resource counts once.",
@@ -247,8 +293,8 @@ TEXT = {
     "f_budget_risk": "Budget at {pct} already: {name}", "f_budget_risk_fc": "Close to the budget at month end: {name}",
     "f_budget_ev": "{spent} spent and {fc} forecast against {amount} ({grain}).",
     "a_budget": "Review the drivers in What changed and agree a correction or a new amount with the budget owner.",
-    "f_nobudget": "No budget on subscription {name}", "f_nobudget_ev": "This month's forecast is {fc}.",
-    "a_nobudget": "Create a monthly budget of about {amount} with alerts at 80% and 100% actual and 100% forecast.",
+    "f_nobudget": "No monthly budget visible: {name}", "f_nobudget_ev": "This month's forecast is {fc}.",
+    "a_nobudget": "Check budget access first. If no monthly budget exists, consider {amount} with the five recommended alerts: actual 50%, 80% and 100%; forecast 90% and 110%.",
     "f_day": "Unusual cost on {d}", "f_day_ev": "{cost} against a typical {typ} ({pct}), {drivers}.",
     "a_day": "Check what started on that day for {driver} (deployments, scale-out, data transfer) and confirm it is expected.",
     "f_jump": "{kind} {name} grew {pct} month over month", "f_jump_ev": "{prev} in {pm} \u2192 {cost} in {m} ({delta}).",
@@ -325,6 +371,102 @@ TEXT = {
     "cov_invisible": "Not visible to the identity (no Reader): {v}", "cov_stats": "{n} read-only requests \u00b7 {s} s", "cov_identity": "identity: {v}",
     "id_verified": "verified token", "id_unmatched": "token not matched to the configured identity (continuing)", "id_unreadable": "unreadable token (continuing)",
     "id_self_test": "self-test (no identity)", "f_skipped": "{n} subscriptions not read (MAX_SUBSCRIPTIONS = {max})",
+    # budget control
+    "unknown": "unknown", "and_more": "and {n} more", "past_half": "past 50%",
+    "place_sub": "subscription {v}", "place_rg": "resource group {v}", "place_mg": "management group {v}", "place_tag": "tag {k} = {v}", "place_filter": "{k} = {v}", "and": "and",
+    "lvl_subscription": "Subscription", "lvl_resource_group": "Resource group", "lvl_tag": "Tag", "lvl_filter": "Filter", "lvl_management_group": "Management group",
+    "bs_ended": "Ended", "bs_not_started": "Not started",
+    "bc_act": "budgets need action now", "bc_act_one": "budget needs action now", "bc_half": "past 50% and on pace",
+    "bc_incomplete": "without all the recommended alerts", "bc_active": "active cost alerts this period", "bc_active_one": "active cost alert this period",
+    "bc_older": "{n} from earlier periods still open",
+    "bc_now_h": "Who must act now", "bc_now_sub": "The highest threshold each budget has crossed and the next step. A forecast alert informs; an actual-cost alert decides.",
+    "bc_now_none": "No budget needs action today.", "bc_who": "Who acts", "bc_do": "What is expected", "bc_auto": "Automation that could be approved",
+    "bc_drivers": "Main cost drivers this period", "bc_no_drivers": "Not available: see Coverage.", "bc_no_drivers_scope": "Not read for this kind of budget (management group, or a filter this review does not know).",
+    "bc_no_drivers_cap": "Read only for the {n} most urgent budgets.",
+    "bc_raised": "Last alert on {d}", "bc_unset": "No alert is set at {v}", "bc_told": "Notified: {v}", "bc_silent": "No alert is set at {v}, so nobody was told.",
+    "bc_actual": "Actual", "bc_forecast": "Forecast", "bc_of": "{v} of {amount}", "bc_unknown": "No Azure forecast yet", "bc_elapsed": "{v} of the period has passed",
+    "bc_growth": "{v} on the same days last month", "bc_newcost": "nothing on the same days last month", "bc_env": "Environment: {v}", "bc_env_prod": "{v} production", "bc_env_nonprod": "{v} non-production",
+    "bc_env_unknown": "{v} without an Environment tag",
+    "bc_all_h": "All budgets and their alerts",
+    "bc_all_sub": "Recommended for every budget: actual 50%, 80% and 100%; forecast 90% and 110%. Azure accepts five alerts of each type.",
+    "budget_rec": "Recommended alerts", "budget_told": "Who is notified", "al_set": "set", "al_missing": "missing", "al_extra": "Also set: {v}.",
+    "al_room": "Replace {n} {kind} alerts to make room: Azure accepts five of each type.",
+    "al_room_one": "Replace one {kind} alert to make room: Azure accepts five of each type.", "al_off": "{n} turned off.",
+    "told_emails": "{n} email addresses", "told_emails_one": "1 email address", "told_role": "role {v}", "told_group": "action group {v}", "told_nobody": "nobody",
+    "told_at": "{who}, at {at}", "told_unset": "no alert is set at {v}", "told_no_alert": "nobody: no alert is set at {v} and no other was crossed", "all_missing": "all five",
+    "bc_alerts_h": "Active cost alerts", "bc_alerts_sub": "Azure keeps an alert active until someone dismisses it, and updates its spend every day. The ones of the current period come first.",
+    "bc_alerts_none": "Azure has no active cost alerts for these subscriptions.", "al_alert": "Alert", "al_then": "Latest reported spend", "al_raised": "Raised", "al_older": "earlier period",
+    "al_other": "Other cost alert",
+    # what each threshold asks for: who, what is expected and the automation that could be approved
+    "pb_actual_50_who": "Budget owner", "pb_actual_50_do": "Compare the pace with the plan: {used} is spent and {elapsed} of the period has passed.",
+    "pb_actual_50_auto": "None. Read only.",
+    "pb_forecast_90_who": "Budget owner", "pb_forecast_90_do": "Check the trend and plan the correction now, while there is time.",
+    "pb_forecast_90_auto": "A short summary to the owner. No changes.",
+    "pb_actual_80_who": "Budget owner and FinOps lead", "pb_actual_80_do": "Review the main cost drivers and agree an action plan.",
+    "pb_actual_80_auto": "A ticket with the plan, after a person reviews it.",
+    "pb_forecast_110_who": "Department head and FinOps", "pb_forecast_110_do": "Decide now: approve more budget or reduce the spend.",
+    "pb_forecast_110_auto": "A Teams message or an ITSM ticket, after a person reviews it.",
+    "pb_actual_100_who": "Department head and Finance", "pb_actual_100_do": "Escalate formally and agree how the period closes.",
+    "pb_actual_100_auto_np": "Only outside production and with an approved runbook: stop or scale down {n} non-production resources ({v} this period). Production is never stopped.",
+    "pb_actual_100_auto_np_one": "Only outside production and with an approved runbook: stop or scale down 1 non-production resource ({v} this period). Production is never stopped.",
+    "pb_actual_100_auto_prod": "None. Most of this cost is production, and production is never stopped.",
+    "pb_actual_100_auto_none": "Only outside production and with an approved runbook. No resource to stop was identified: check the Environment tag.",
+    # guardrails
+    "nav_guardrails": "Guardrails", "s_guardrails": "Cost guardrails",
+    "s_guardrails_sub": "Azure Policy rules that prevent expensive or unplanned resources and keep the cost tags in place. They prevent new cost; they are not a spending limit.",
+    "gr_unread": "Azure Policy could not be read. See Coverage.", "gr_assigned": "cost guardrails assigned", "gr_enforced": "in force (Deny)", "gr_noncompliant": "resources that do not comply",
+    "gr_tags_required": "cost tags with a policy that requires them", "gr_policy": "Policy", "gr_state": "State", "gr_scope": "Applies to", "gr_failing": "Do not comply", "gr_next": "Next step",
+    "gr_subs": "{n} of {k} subscriptions", "gr_rg_only": "Resource groups only", "gr_initiative": "inside an initiative", "gr_examples": "For example {v}",
+    "gr_pending": "Not evaluated yet",
+    "gr_rollout": "Start in Audit for about four weeks, review the exceptions and then move to Deny. A policy that can only deny starts with enforcement disabled.",
+    "gr_custom": "Built-in policies are recognised by their ID, also inside initiatives. A custom copy is not recognised and shows as not assigned.",
+    "gs_deny": "Deny", "gs_audit": "Audit", "gs_modify": "Modify", "gs_not_enforced": "Not enforced", "gs_disabled": "Disabled", "gs_none": "Not assigned", "gs_unneeded": "Not needed now",
+    "gr_vm_sku": "Allowed virtual machine size SKUs", "gr_vm_sku_why": "Only approved VM sizes, so nobody creates an oversized or GPU machine by mistake.",
+    "gr_storage_sku": "Storage accounts should be limited by allowed SKUs", "gr_storage_sku_why": "Only approved storage redundancy and performance tiers.",
+    "gr_locations": "Allowed locations (resources and resource groups)", "gr_locations_why": "Only approved regions, where prices and discounts are known.",
+    "gr_not_allowed_types": "Not allowed resource types", "gr_not_allowed_types_why": "Blocks the expensive services you name.",
+    "gr_allowed_types": "Allowed resource types", "gr_allowed_types_why": "The strict option: only the listed services can be created.",
+    "gr_adf_cores": "Azure Data Factory integration runtime should have a limit for number of cores", "gr_adf_cores_why": "Limits the cores that data flows can use.",
+    "gr_ml_idle": "Azure Machine Learning Compute Instance should have idle shutdown", "gr_ml_idle_why": "Compute instances stop when nobody uses them.",
+    "gr_aks_limits": "Kubernetes cluster containers CPU and memory resource limits should not exceed the specified limits",
+    "gr_aks_limits_why": "Containers cannot ask for more CPU or memory than agreed.",
+    "gr_next_none": "Assign it in Audit, review the exceptions for about four weeks and then move to Deny.",
+    "gr_next_none_fixed": "It can only deny: assign it with enforcement disabled, review the exceptions for about four weeks and then enable it.",
+    "gr_next_unused": "Nothing to do now: the service is not in use.", "gr_next_other_list": "Nothing to do: the other resource type list is assigned, and one is enough.",
+    "gr_next_strict": "Optional. Start with the list of types that are not allowed; use this one only if you prefer the strict option.",
+    "gr_next_disabled": "It is assigned with the effect Disabled. Change it to Audit to see what does not comply.",
+    "gr_next_deny": "In force. Review its exemptions from time to time.", "gr_next_deny_left": "New resources are blocked. Review the {n} that already existed.",
+    "gr_next_deny_left_one": "New resources are blocked. Review the one that already existed.",
+    "gr_next_wait": "No results yet: wait for the next Azure Policy evaluation.", "gr_next_review": "Review with their owners the {n} resources that do not comply.",
+    "gr_next_review_one": "Review with its owner the resource that does not comply.",
+    "gr_next_then_deny": "Then move to Deny.", "gr_next_then_enforce": "Then enable enforcement.",
+    "gr_next_ready_deny": "Everything complies: ready to move to Deny.", "gr_next_ready_enforce": "Everything complies: ready to enable enforcement.",
+    "gr_next_locations": "Assign both: one for resources and one for resource groups.", "gr_next_extend": "Extend it to the other {n} subscriptions.",
+    "gr_next_extend_one": "Extend it to the other subscription.", "gr_next_only_rg": "It covers only resource groups: assign it to the subscription or its management group.",
+    "gr_tags_h": "Cost tags", "gr_tags_sub": "They say who pays for each resource. Require them on resource groups and inherit them to the resources.",
+    "gr_tag_unknown": "(tag not shown)", "gr_tag_required": "Required on", "gr_tag_inherited": "Inherited", "gr_tag_cost": "Cost that carries it", "gr_on_groups": "resource groups", "gr_on_resources": "resources",
+    # chat headlines
+    "ch_act": "{n} of {k} budgets need action: {names}.", "ch_act_one": "1 of {k} budgets needs action: {names}.", "ch_none": "No budget needs action today ({k} budgets checked).",
+    "ch_half": "{n} budgets are past 50% and on pace.", "ch_half_one": "1 budget is past 50% and on pace.",
+    "ch_alerts": "{n} cost alerts are active this period.", "ch_alerts_one": "1 cost alert is active this period.",
+    "ch_guard": "{n} of {k} cost guardrails are assigned, {e} in force with Deny.", "ch_guard_one": "1 of {k} cost guardrails is assigned, {e} in force with Deny.",
+    "ch_guard_nc": "{n} resources do not comply.", "ch_guard_nc_one": "1 resource does not comply.", "ch_guard_tags": "{n} of {k} cost tags have a policy that requires them.",
+    # findings of budget control and guardrails
+    "f_budget_ahead": "Budget ahead of its plan: {name}", "f_budget_driver": "Main driver: {name} ({pct}).",
+    "f_alerts_missing": "{n} budgets without all the recommended alerts", "f_alerts_missing_one": "1 budget without all the recommended alerts",
+    "f_alerts_missing_ev": "Most often missing: {v}. Budgets: {names}.", "a_alerts_missing": "Add them in Cost Management > Budgets, so the right person hears it in time.",
+    "f_alerts_old": "{n} cost alerts from earlier periods are still open", "f_alerts_old_one": "1 cost alert from an earlier period is still open",
+    "f_alerts_old_ev": "Azure keeps them active until someone dismisses them. The oldest is from {d}.",
+    "a_alerts_old": "Dismiss them in Cost Management > Cost alerts, so the current ones stand out.",
+    "f_guard": "{n} of {k} cost guardrails are not assigned", "f_guard_one": "1 of {k} cost guardrails is not assigned", "f_guard_ev": "{names}.",
+    "a_guard": "Assign them in Audit to the management group or the subscriptions, review the exceptions for about four weeks and then move to Deny.",
+    "f_guard_nc": "{n} resources do not comply with the cost guardrails", "f_guard_nc_one": "1 resource does not comply with the cost guardrails",
+    "a_guard_nc": "Review them with their owners before you move those policies to Deny.",
+    "f_tagpol": "{n} of {k} cost tags have no policy that requires them", "f_tagpol_one": "1 of {k} cost tags has no policy that requires it", "f_tagpol_ev": "{names}.",
+    "a_tagpol": "Require them on resource groups and inherit them to the resources. Start with enforcement disabled to see what would be blocked.",
+    "src_cost_alerts": "Cost alerts (Cost Management)", "src_budget_costs": "Cost behind the budgets that crossed a threshold",
+    "src_policy_assignments": "Policy assignments (Resource Graph)", "src_policy_states": "Policy compliance (Resource Graph)",
+    "src_policy_resources": "Resources that do not comply (Resource Graph)", "src_guardrail_types": "Services the guardrails protect (Resource Graph)",
     "_types": {"microsoft.compute/virtualmachines": "Virtual machine", "microsoft.compute/disks": "Managed disk",
         "microsoft.compute/snapshots": "Disk snapshot", "microsoft.network/publicipaddresses": "Public IP address",
         "microsoft.network/azurefirewalls": "Azure Firewall", "microsoft.network/bastionhosts": "Bastion",
@@ -341,7 +483,8 @@ TEXT = {
         "microsoft.hybridcompute/machines": "Arc-enabled server", "microsoft.security/pricings": "Defender plan",
         "microsoft.monitor/accounts": "Azure Monitor workspace", "microsoft.insights/components": "Application Insights",
         "microsoft.cdn/profiles": "Front Door / CDN profile", "microsoft.datafactory/factories": "Data factory",
-        "microsoft.network/virtualnetworks": "Virtual network", "microsoft.network/privateendpoints": "Private endpoint"},
+        "microsoft.network/virtualnetworks": "Virtual network", "microsoft.network/privateendpoints": "Private endpoint",
+        "microsoft.visualstudio/account": "Azure DevOps organization"},
 }
 # @@TEXT-END@@
 
@@ -501,7 +644,7 @@ def validate_config(self_test=False):
     if self_test:
         return {"client_id": "00000000-0000-0000-0000-000000000000", "subscriptions": [], "management_group": "",
                 "client_name": CLIENT_NAME.strip() if isinstance(CLIENT_NAME, str) else "", "metric": COST_METRIC if COST_METRIC in ("AmortizedCost", "ActualCost") else "AmortizedCost",
-                "tags": [t_.lower() for t_ in ALLOCATION_TAGS if isinstance(t_, str) and TAG_RX.match(t_)][:5] if isinstance(ALLOCATION_TAGS, (list, tuple)) else [],
+                "tags": [t_.strip() for t_ in ALLOCATION_TAGS if isinstance(t_, str) and TAG_RX.match(t_)][:5] if isinstance(ALLOCATION_TAGS, (list, tuple)) else [],
                 "inheritance": bool(TAG_INHERITANCE), "rg_patterns": [], "logo": LOGO_DATA_URI if isinstance(LOGO_DATA_URI, str) and LOGO_RX.match(LOGO_DATA_URI or "") else "",
                 "project_keys": [], "project_source": "", "project_rules": [(re.compile("(?i)" + p_), n_) for p_, n_ in SELF_TEST_RULES]}
     client = MANAGED_IDENTITY_CLIENT_ID
@@ -556,7 +699,7 @@ def validate_config(self_test=False):
         raise FinOpsError("configuration_required", "OUTPUT_DIRECTORY must be a single lowercase folder name.", "configuration")
     project_keys, project_rules = project_settings()
     return {"client_id": client.strip().lower(), "subscriptions": subscriptions, "management_group": mg, "client_name": CLIENT_NAME.strip(),
-            "metric": COST_METRIC, "tags": list(dict.fromkeys(x.strip().lower() for x in ALLOCATION_TAGS)), "inheritance": bool(TAG_INHERITANCE),
+            "metric": COST_METRIC, "tags": list({x.strip().casefold(): x.strip() for x in reversed(ALLOCATION_TAGS)}.values())[::-1], "inheritance": bool(TAG_INHERITANCE),
             "rg_patterns": rg_patterns, "logo": LOGO_DATA_URI, "project_keys": project_keys, "project_source": "configured" if project_keys else "",
             "project_rules": project_rules}
 
@@ -591,14 +734,13 @@ def validate_parameters(operation="report", view="summary", limit=15, project=""
             keys.append(key)
     if len(keys) > 5:
         raise FinOpsError("invalid_parameter", "project_tag accepts up to 5 tag names.", "parameters")
-    if operation != "query" and (view != "summary" or limit != 15 or project.strip()):
-        raise FinOpsError("invalid_combination", "view, limit and project apply only to operation=query; operation=report always writes the complete review "
-                          "(its HTML has a project filter).", "parameters")
+    if (operation == "report" or (operation == "self_test" and view == "summary")) and (view != "summary" or limit != 15 or project.strip()):
+        raise FinOpsError("invalid_combination", "view, limit and project apply to operation=query (or to a view of self_test); operation=report always writes the "
+                          "complete review (its HTML has a project filter).", "parameters")
     return {"operation": operation, "view": view, "limit": limit, "project": project.strip(), "project_tag": keys}
 
 
-def review_periods(now):
-    today = now.date()
+def review_periods(today):
     month_start = today.replace(day=1)
     review_start = add_months(month_start, -1)
     prev_start = add_months(month_start, -2)
@@ -672,8 +814,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 ARM_POST_PATHS = (re.compile(r"^/providers/microsoft\.resourcegraph/resources$"),
-                  re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.costmanagement/query$"))
+                  re.compile(r"^/subscriptions/[0-9a-f-]{36}(?:/resourcegroups/[^/]{1,90})?/providers/microsoft\.costmanagement/query$"))
 ARM_GET_PATHS = (re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.consumption/budgets$"),
+                 re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.costmanagement/alerts$"),
                  re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.consumption/tags$"),
                  re.compile(r"^/providers/microsoft\.management/managementgroups/[a-z0-9_().\-]{1,90}/providers/microsoft\.consumption/budgets$"))
 RETRYABLE = (429, 500, 502, 503, 504)
@@ -784,7 +927,7 @@ def arg_scope(config, subs=None):
     return {"subscriptions": config["subscriptions"]}
 
 
-def arg_query(reader, scope, query, rec, key="id"):
+def arg_query(reader, scope, query, rec, key="id", inherited=False):
     """POST Azure Resource Graph with $skipToken paging, page cap and duplicate-id guard."""
     url = ARM + "/providers/Microsoft.ResourceGraph/resources?api-version=" + ARG_API_VERSION
     rows, seen, skip = [], set(), None
@@ -792,6 +935,8 @@ def arg_query(reader, scope, query, rec, key="id"):
     try:
         for _ in range(MAX_ARG_PAGES):
             options = {"$top": 1000, "resultFormat": "objectArray"}
+            if inherited:
+                options["authorizationScopeFilter"] = "AtScopeAboveAndBelow"  # also what is assigned at management groups
             if skip:
                 options["$skipToken"] = skip
             payload = reader.request("POST", url, rec["id"], body=dict(scope, query=query, options=options))
@@ -818,9 +963,10 @@ def arg_query(reader, scope, query, rec, key="id"):
     return rows
 
 
-def cost_query(reader, sub, body, rec):
-    """POST the Cost Management Query API for one subscription, following properties.nextLink."""
-    url = f"{ARM}/subscriptions/{sub}/providers/Microsoft.CostManagement/query?api-version={COST_API_VERSION}"
+def cost_query(reader, sub, body, rec, rg=""):
+    """POST the Cost Management Query API for one subscription or resource group, following properties.nextLink."""
+    scope = f"/subscriptions/{sub}" + (f"/resourceGroups/{quote(rg, safe='')}" if rg else "")
+    url = f"{ARM}{scope}/providers/Microsoft.CostManagement/query?api-version={COST_API_VERSION}"
     rows, columns = [], None
     started = time.monotonic()
     try:
@@ -849,7 +995,7 @@ def cost_query(reader, sub, body, rec):
     return rows if rec["status"] in ("complete", "partial") else None
 
 
-def cost_body(metric, start, end, granularity, grouping):
+def cost_body(metric, start, end, granularity, grouping, only=None):
     """grouping: dimension names, or (type, name) pairs such as ("TagKey", "Project")."""
     body = {"type": metric, "timeframe": "Custom",
             "timePeriod": {"from": start.isoformat() + "T00:00:00Z", "to": end.isoformat() + "T23:59:59Z"},
@@ -857,6 +1003,8 @@ def cost_body(metric, start, end, granularity, grouping):
                         "grouping": [{"type": g[0], "name": g[1]} if isinstance(g, tuple) else {"type": "Dimension", "name": g} for g in grouping]}}
     if granularity:
         body["dataset"]["granularity"] = granularity
+    if only:
+        body["dataset"]["filter"] = only
     return body
 
 
@@ -883,8 +1031,9 @@ def get_tag_keys(reader, sub, rec):
     return keys
 
 
-def get_budgets(reader, path, rec):
-    url, rows = ARM + path + "?api-version=" + BUDGET_API_VERSION, []
+def get_list(reader, path, rec, api_version=BUDGET_API_VERSION):
+    """Every page of a read-only ARM list."""
+    url, rows = ARM + path + "?api-version=" + api_version, []
     started = time.monotonic()
     try:
         for _ in range(10):
@@ -904,13 +1053,36 @@ def get_budgets(reader, path, rec):
 # ------------------------- Resource Graph queries (read-only) -------------------------
 Q_CONTAINERS = ("resourcecontainers | where type =~ 'microsoft.resources/subscriptions' or type =~ 'microsoft.resources/subscriptions/resourcegroups' "
                 "| project id=tolower(id), type=tolower(type), name, subscriptionId=tolower(subscriptionId), resourceGroup, tags, managedBy, "
-                "state=tostring(properties.state)")
+                "state=tostring(properties.state), mgs=properties.managementGroupAncestorsChain")
 Q_TAGS = "resources | where isnotempty(tags) | project id=tolower(id), tags"
 Q_ADVISOR = ("advisorresources | where type =~ 'microsoft.advisor/recommendations' and tostring(properties.category) =~ 'Cost' "
              "| project id=tolower(id), subscriptionId=tolower(subscriptionId), resourceGroup, impact=tostring(properties.impact), "
              "problem=tostring(properties.shortDescription.problem), solution=tostring(properties.shortDescription.solution), "
              "typeId=tostring(properties.recommendationTypeId), field=tostring(properties.impactedField), value=tostring(properties.impactedValue), "
              "resourceId=tolower(tostring(properties.resourceMetadata.resourceId)), ext=properties.extendedProperties")
+
+POLICY_LIST = ",".join(f"'{i}'" for i in POLICY_IDS)
+Q_POLICY_ASSIGNMENTS = ("policyresources | where type =~ 'microsoft.authorization/policyassignments' "
+                        "| extend target=tolower(tostring(properties.policyDefinitionId)) | extend defid=tostring(split(target, '/')[-1]) "
+                        "| where defid in (" + POLICY_LIST + ") or target contains '/policysetdefinitions/' "
+                        "| project id=tolower(id), defid, target, name=tostring(properties.displayName), scope=tostring(properties.scope), "
+                        "enforcement=tostring(properties.enforcementMode), effect=tostring(properties.parameters.effect.value), "
+                        "tag=tostring(properties.parameters.tagName.value), notScopes=properties.notScopes")
+Q_POLICY_STATES = ("policyresources | where type =~ 'microsoft.policyinsights/policystates' "
+                   "| extend defid=tolower(tostring(split(tostring(properties.policyDefinitionId), '/')[-1])) | where defid in (" + POLICY_LIST + ") "
+                   "| extend assignment=tolower(tostring(properties.policyAssignmentId)), scope=tostring(properties.policyAssignmentScope), "
+                   "effect=tolower(tostring(properties.policyDefinitionAction)), initiative=tolower(tostring(properties.policySetDefinitionId)), "
+                   "state=tolower(tostring(properties.complianceState)), sub=tolower(subscriptionId) "
+                   "| summarize evaluated=count(), noncompliant=countif(state == 'noncompliant') by defid, assignment, scope, effect, initiative, sub")
+Q_POLICY_RESOURCES = ("policyresources | where type =~ 'microsoft.policyinsights/policystates' and tostring(properties.complianceState) =~ 'NonCompliant' "
+                      "| extend defid=tolower(tostring(split(tostring(properties.policyDefinitionId), '/')[-1])) | where defid in (" + POLICY_LIST + ") "
+                      "| project defid, resource=tolower(tostring(properties.resourceId)) | limit 1000")
+Q_GUARDRAIL_TYPES = ("resources | where type in~ (" + ",".join("'" + g["type"] + "'" for g in GUARDRAILS if g.get("type")) + ") "
+                     "| summarize found=count() by id=tolower(type)")
+
+
+def q_tags_of(ids):
+    return "resources | where id in~ (" + ",".join(kql_text(i) for i in ids) + ") | project id=tolower(id), tags"
 
 
 def q_idle(snapshot_days):
@@ -935,10 +1107,24 @@ def q_idle(snapshot_days):
 
 
 # ------------------------- collection -------------------------
-def collect(reader, config, periods):
-    """All reads, cheapest and most robust first: Resource Graph and budgets, then Cost Management (throttling-prone)."""
-    raw = {"subs": [], "sub_names": {}, "sub_tags": {}, "rgs": {}, "cost": {}, "budgets": [], "tags": {}, "idle": [], "advisor": [],
-           "receipts": [], "skipped_subs": [], "invisible_subs": [], "cost_tag_keys": [], "project_detection": None}
+def sum_by(pairs):
+    out = defaultdict(float)
+    for key, value in pairs:
+        out[key] += value
+    return out
+
+
+def combined_status(statuses):
+    if all(x == "complete" for x in statuses):
+        return "complete"
+    return "partial" if any(x in ("complete", "partial") for x in statuses) else statuses[0]
+
+
+def read_containers(reader, config):
+    """Names, tags and management groups of the subscriptions and resource groups, and the subscriptions this run covers."""
+    raw = {"subs": [], "sub_names": {}, "sub_tags": {}, "sub_mgs": {}, "rgs": {}, "cost": {}, "budgets": [], "tags": {}, "idle": [], "advisor": [],
+           "alerts": [], "policies": None, "budget_costs": {}, "receipts": [], "skipped_subs": [], "invisible_subs": [], "cost_tag_keys": [],
+           "project_detection": None}
     rec = receipt("containers", "src_containers")
     rows = arg_query(reader, arg_scope(config), Q_CONTAINERS, rec)
     raw["receipts"].append(rec)
@@ -947,6 +1133,8 @@ def collect(reader, config, periods):
         if row.get("type") == "microsoft.resources/subscriptions":
             raw["sub_names"][sub] = clean(row.get("name"), 120) or sub
             raw["sub_tags"][sub] = row.get("tags") if isinstance(row.get("tags"), dict) else {}
+            raw["sub_mgs"][sub] = {str(m.get("name") or "").lower(): clean(m.get("displayName") or m.get("name"), 90)
+                                   for m in row.get("mgs") or [] if isinstance(m, dict)}
             if str(row.get("state") or "Enabled").lower() not in ("enabled", "pastdue", "warned", ""):
                 raw["sub_names"][sub] += " (" + clean(row.get("state"), 20) + ")"
         else:
@@ -962,6 +1150,99 @@ def collect(reader, config, periods):
         raw["skipped_subs"] = subs[MAX_SUBSCRIPTIONS:]
         subs = subs[:MAX_SUBSCRIPTIONS]
     raw["subs"] = subs
+    return raw
+
+
+def read_budgets(reader, config, raw):
+    """Budgets of every subscription (the list includes the ones of its resource groups) and the cost alerts Azure raised for them."""
+    paths = [f"/subscriptions/{s}/providers/Microsoft.Consumption/budgets" for s in raw["subs"]]
+    if config["management_group"]:
+        paths.insert(0, f"/providers/Microsoft.Management/managementGroups/{config['management_group']}/providers/Microsoft.Consumption/budgets")
+    alerts = [f"/subscriptions/{s}/providers/Microsoft.CostManagement/alerts" for s in raw["subs"]]
+    for key, source_id, version, targets in (("budgets", "budgets", BUDGET_API_VERSION, paths), ("alerts", "cost_alerts", ALERT_API_VERSION, alerts)):
+        r, statuses = receipt(source_id, "src_" + source_id), []
+        for path in targets:
+            part = receipt(source_id, "src_" + source_id)
+            for item in get_list(reader, path, part, version):
+                raw[key].append(dict(item, _scope=path.rsplit("/providers/Microsoft.", 1)[0]))
+            statuses.append(part["status"])
+            r["pages"] += part["pages"]
+            r["seconds"] = round(r["seconds"] + part["seconds"], 1)
+            r["errors"] += part["errors"][:1]
+        r["records"] = len(raw[key])
+        r["status"] = combined_status(statuses)
+        raw["receipts"].append(r)
+
+
+def read_policies(reader, config, raw):
+    """Built-in cost and tag policies: direct assignments, what Azure evaluated (also inside initiatives) and the services they protect."""
+    scope, policies = arg_scope(config, raw["subs"]), {}
+    for key, source_id, query, inherited in (("assignments", "policy_assignments", Q_POLICY_ASSIGNMENTS, True), ("states", "policy_states", Q_POLICY_STATES, True),
+                                             ("resources", "policy_resources", Q_POLICY_RESOURCES, True), ("types", "guardrail_types", Q_GUARDRAIL_TYPES, False)):
+        r = receipt(source_id, "src_" + source_id)
+        if key in ("resources", "types"):
+            r["optional"] = True
+        rows = arg_query(reader, scope, query, r, inherited=inherited)
+        policies[key] = rows if r["status"] in ("complete", "partial") else None
+        raw["receipts"].append(r)
+    raw["policies"] = policies
+
+
+def read_budget_costs(reader, config, raw, periods, min_seconds=20):
+    """Costs behind the budgets that crossed a threshold: actual cost with the budget's own scope and filter, as Azure evaluates it."""
+    pending = [b for b in budget_rows(raw, config, periods) if b["act_now"] and b["query"] is not None and b["sub"]][:MAX_DRIVER_BUDGETS]
+    if not pending:
+        return
+    r, statuses = dict(receipt("budget_costs", "src_budget_costs"), optional=True), []
+    for b in pending:
+        part = receipt("budget_costs", "src_budget_costs", b["id"])
+        rows = before = None
+        if reader.remaining() < min_seconds:
+            part["status"] = "skipped"
+            part["errors"].append(FinOpsError("collection_deadline", "Skipped: collection budget nearly used.", part["id"]).public())
+        else:
+            monthly = b["grain"].lower() == "monthly"
+            begin = periods["month_start"] if monthly else b["period_start"] or periods["month_start"]
+            body = lambda start, end: cost_body("ActualCost", start, end, None, ("ResourceId", "ServiceName"), b["query"] or None)
+            rows = cost_query(reader, b["sub"], body(begin, periods["today"]), part, b["rg"])
+            if rows is not None and monthly:  # the same days of last month
+                same_day = min(periods["review_end"], periods["review_start"] + timedelta(days=periods["today"].day - 1))
+                before = cost_query(reader, b["sub"], body(periods["review_start"], same_day), dict(part, errors=[]), b["rg"])
+        if rows is not None:
+            total = lambda items: sum_by(((str(x.get("ResourceId") or "").lower(), clean(x.get("ServiceName"), 80) or "Other"), num(x.get("Cost"))) for x in items)
+            raw["budget_costs"][b["id"]] = {"now": total(rows), "before": total(before) if before is not None else None}
+        statuses.append(part["status"])
+        r["pages"] += part["pages"]
+        r["records"] += part["records"]
+        r["seconds"] = round(r["seconds"] + part["seconds"], 1)
+        r["errors"] += part["errors"][:1]
+    r["status"] = combined_status(statuses)
+    raw["receipts"].append(r)
+    missing = sorted({rid for c in raw["budget_costs"].values() for (rid, _), v in sorted(c["now"].items(), key=lambda kv: -kv[1])[:20]
+                      if split_id(rid)[2] and rid not in raw["tags"] and not re.search(r"['\"\\\r\n]", rid)})[:120]
+    if missing and "tags" not in {x["id"] for x in raw["receipts"]}:
+        tags = dict(receipt("tags", "src_tags"), optional=True)
+        for row in arg_query(reader, arg_scope(config, raw["subs"]), q_tags_of(missing), tags):
+            if isinstance(row.get("tags"), dict):
+                raw["tags"][str(row.get("id") or "").lower()] = row["tags"]
+        raw["receipts"].append(tags)
+
+
+def collect_light(reader, config, periods, view):
+    """Only what the alerts or guardrails view needs."""
+    raw = read_containers(reader, config)
+    if raw["subs"] and view == "alerts":
+        read_budgets(reader, config, raw)
+        read_budget_costs(reader, config, raw, periods)
+    elif raw["subs"]:
+        read_policies(reader, config, raw)
+    return raw
+
+
+def collect(reader, config, periods):
+    """All reads, cheapest and most robust first: Resource Graph, budgets and policies, then Cost Management (throttling-prone)."""
+    raw = read_containers(reader, config)
+    subs = raw["subs"]
     if not subs:
         return raw
     scope = arg_scope(config, subs)
@@ -973,21 +1254,8 @@ def collect(reader, config, periods):
             raw["tags"] = {str(x.get("id") or "").lower(): x.get("tags") for x in rows if isinstance(x.get("tags"), dict)}
         else:
             raw[key] = rows
-    r = receipt("budgets", "src_budgets")
-    paths = [f"/subscriptions/{s}/providers/Microsoft.Consumption/budgets" for s in subs]
-    if config["management_group"]:
-        paths.insert(0, f"/providers/Microsoft.Management/managementGroups/{config['management_group']}/providers/Microsoft.Consumption/budgets")
-    statuses = []
-    for path in paths:
-        part = receipt("budgets", "src_budgets")
-        for b in get_budgets(reader, path, part):
-            raw["budgets"].append(dict(b, _scope=path.rsplit("/providers/Microsoft.Consumption", 1)[0]))
-        statuses.append(part["status"])
-        r["pages"] += part["pages"]
-        r["errors"] += part["errors"][:1]
-    r["records"] = len(raw["budgets"])
-    r["status"] = "complete" if all(s == "complete" for s in statuses) else ("partial" if any(s == "complete" for s in statuses) else statuses[0])
-    raw["receipts"].append(r)
+    read_budgets(reader, config, raw)
+    read_policies(reader, config, raw)
     if not config.get("project_keys"):
         r = receipt("cost_tag_keys", "src_cost_tag_keys")
         r["optional"] = True
@@ -1002,13 +1270,14 @@ def collect(reader, config, periods):
             r["errors"] += part["errors"][:1]
         raw["cost_tag_keys"] = sorted(found.values(), key=str.casefold)
         r["records"] = len(found)
-        r["status"] = "complete" if all(s == "complete" for s in statuses) else ("partial" if any(s == "complete" for s in statuses) else statuses[0])
+        r["status"] = combined_status(statuses)
         raw["receipts"].append(r)
     plan = (("monthly", "src_cost_monthly", periods["trend_start"], periods["today"], "Monthly", ("ResourceGroupName", "ServiceName")),
             ("daily", "src_cost_daily", periods["daily_start"], periods["today"], "Daily", ("ServiceName", "PricingModel")),
             ("resources", "src_cost_resources", periods["prev_start"], periods["today"], "Monthly", ("ResourceId", "ServiceName", "ResourceLocation")))
     for key, label, start, end, gran, grouping in plan:
         collect_cost(reader, config, raw, subs, key, label, start, end, gran, grouping)
+    read_budget_costs(reader, config, raw, periods, min_seconds=60)
     raw["project_detection"] = detect_project_key(raw, config, periods)
     if raw["project_detection"]["keys"]:
         tag_key = raw["project_detection"]["keys"][0]
@@ -1038,8 +1307,7 @@ def collect_cost(reader, config, raw, subs, key, label, start, end, gran, groupi
         agg["seconds"] = round(agg["seconds"] + part["seconds"], 1)
         if part["errors"]:
             agg["errors"].append(dict(part["errors"][0], scope=sub))
-    agg["status"] = ("complete" if all(s == "complete" for s in statuses)
-                     else "partial" if any(s in ("complete", "partial") for s in statuses) else (statuses[0] if statuses else "skipped"))
+    agg["status"] = combined_status(statuses) if statuses else "skipped"
     raw["receipts"].append(agg)
 
 
@@ -1101,6 +1369,371 @@ def ranked_rows(items):
     rows = [{"name": n, "scope": s, "cost": r2(c), "prev": r2(pv), "delta": r2(c - pv), "pct": pct(c - pv, pv), "new": pv <= 0.005 and c > 0}
             for n, s, c, pv in items if c > 0.004 or pv > 0.004]
     return sorted(rows, key=lambda r: -r["cost"])
+
+
+# ------------------------- cost control: budgets, alerts, who acts next and guardrails -------------------------
+GRAIN_MONTHS = {"monthly": 1, "quarterly": 3, "annually": 12, "billingmonth": 1, "billingquarter": 3, "billingannual": 12}
+
+
+def shift_months(day, months):
+    first = add_months(day, months)
+    return first.replace(day=min(day.day, month_end(first).day))
+
+
+def budget_period(grain, start, today):
+    """(first day, last day) of the period in course. Budgets restart every month, quarter or year counted from their start date."""
+    step = GRAIN_MONTHS.get(str(grain).lower())
+    if not step or str(grain).lower().startswith("billing"):
+        return None, None
+    anchor = (start or date(today.year, 1, 1)).replace(day=1)
+    gone = (today.year - anchor.year) * 12 + today.month - anchor.month
+    first = add_months(anchor, max(0, gone // step * step))
+    return first, add_months(first, step) - timedelta(days=1)
+
+
+def budget_filter(value):
+    """(filter for a cost query, parts). The filter is {} without filter and None when it has something this review does not know."""
+    value = {k: v for k, v in value.items() if v} if isinstance(value, dict) else {}
+    items = value["and"] if isinstance(value.get("and"), list) else [{k: v} for k, v in value.items()]
+    parts, known = [], True
+    for item in items:
+        item = {k: v for k, v in item.items() if v} if isinstance(item, dict) else {}
+        kind = next(iter(item), "")
+        body = item.get(kind)
+        if len(item) != 1 or kind not in ("tags", "dimensions") or not isinstance(body, dict) or not body.get("name"):
+            known = False
+            continue
+        parts.append((kind, clean(body["name"], 128), [clean(v, 128) for v in body.get("values") or []]))
+    clauses = [{kind: {"name": name, "operator": "In", "values": values}} for kind, name, values in parts]
+    query = {} if not clauses else clauses[0] if len(clauses) == 1 else {"and": clauses}
+    return (query if known else None), parts
+
+
+def place(sub_name="", rg="", rule=""):
+    """A scope that cannot be misread, for example 'resource group rg-x (subscription Y)'."""
+    first = ", ".join(x for x in (rule, t("place_rg", v=rg) if rg else "") if x)
+    last = t("place_sub", v=sub_name) if sub_name else ""
+    return f"{first} ({last})" if first and last else first or last
+
+
+def join_and(items):
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + f" {t('and')} " + items[-1] if items else ""
+
+
+def alert_key(kind, threshold):
+    return f"{kind}_{threshold:g}"
+
+
+def budget_rows(raw, config, periods, currency=""):
+    """One row per budget: level, where it is now, its alerts and who must act. Azure's forecast is unknown, not zero, when it is missing."""
+    rows, today = [], periods["today"]
+    for b in raw["budgets"]:
+        props = b.get("properties") if isinstance(b.get("properties"), dict) else {}
+        if str(props.get("category") or "Cost").lower() != "cost":  # reservation utilization alerts are not budgets
+            continue
+        base = str(b.get("_scope") or "")
+        rid = str(b.get("id") or "") or base + "/providers/Microsoft.Consumption/budgets/" + str(b.get("name") or "")
+        match = re.match(r"(?i)^/?subscriptions/([0-9a-f-]{36})(?:/resourcegroups/([^/]+))?/", rid)
+        sub, rg = (match.group(1).lower(), unquote(match.group(2) or "")) if match else ("", "")
+        rg = (raw["rgs"].get(sub, {}).get(rg.lower()) or {}).get("name") or rg
+        spend, projection = props.get("currentSpend") or {}, props.get("forecastSpend") or {}
+        amount, spent = num(props.get("amount")), num(spend.get("amount"))
+        fc = num(projection["amount"]) if projection.get("amount") is not None else None
+        grain = clean(props.get("timeGrain"), 20) or "Monthly"
+        window = props.get("timePeriod") or {}
+        begin, finish = parse_day(window.get("startDate")), parse_day(window.get("endDate"))
+        p_start, p_end = budget_period(grain, begin, today)
+        elapsed = min(100.0, max(0.0, ((today - p_start).days + 1) / ((p_end - p_start).days + 1) * 100)) if p_start else None
+        query, parts = budget_filter(props.get("filter"))
+        tag = next((x for x in parts if x[0] == "tags"), None)
+        level = ("management_group" if "/managementgroups/" in base.lower() and not sub else "resource_group" if rg else "tag" if tag
+                 else "filter" if parts or query is None else "subscription")
+        rule = join_and([t("place_tag" if kind == "tags" else "place_filter", k=name, v=", ".join(values[:3]) + (", ..." if len(values) > 3 else "")) for kind, name, values in parts])
+        notes = []
+        for n in (props.get("notifications") or {}).values():
+            if isinstance(n, dict):
+                notes.append({"type": "forecast" if str(n.get("thresholdType") or "").lower().startswith("forecast") else "actual",
+                              "threshold": num(n.get("threshold")), "operator": clean(n.get("operator"), 30), "enabled": n.get("enabled") is not False,
+                              "emails": [clean(x, 120) for x in n.get("contactEmails") or []], "roles": [clean(x, 60) for x in n.get("contactRoles") or []],
+                              "groups": [clean(str(x).rstrip("/").split("/")[-1], 90) for x in n.get("contactGroups") or []]})
+        notes.sort(key=lambda n: (n["type"] != "actual", n["threshold"]))
+        on = [n for n in notes if n["enabled"]]
+        used, fused = pct(spent, amount), pct(fc, amount) if fc is not None else None
+
+        def same(kind, threshold):
+            return [n for n in on if n["type"] == kind and abs(n["threshold"] - threshold) < 0.01]
+
+        def crossed(kind, threshold):
+            value = used if kind == "actual" else fused
+            if value is None:
+                return None
+            strict = any(n["operator"].lower() == "greaterthan" for n in same(kind, threshold))
+            return value > threshold if strict else value >= threshold
+
+        life = "ended" if finish and finish < today else "not_started" if begin and begin > today else ""
+        values = {"actual": used, "forecast": fused}
+        fired = [n for n in on if values[n["type"]] is not None and (values[n["type"]] > n["threshold"] if n["operator"].lower() == "greaterthan" else values[n["type"]] >= n["threshold"])]
+        recommended = [{"type": k, "threshold": v, "set": bool(same(k, v)), "crossed": crossed(k, v)} for k, v in RECOMMENDED_ALERTS]
+        rank = max((i + 1 for i, x in enumerate(recommended) if x["crossed"]), default=0) if not life and amount > 0 else 0
+        ahead = rank == 1 and elapsed is not None and used > elapsed + 10
+        status = life or ("over" if used is not None and used >= 100 else "forecast_over" if fused is not None and fused >= 100
+                          else "risk" if (used is not None and used >= 80) or (fused is not None and fused >= 90) else "ok")
+        step = recommended[rank - 1] if rank else None
+        whole_mg = t("place_mg", v=config["management_group"])
+        scope = place(raw["sub_names"].get(sub, sub), rg, rule) if sub else f"{rule} ({whole_mg})" if rule else whole_mg
+        rows.append({
+            "id": rid, "name": clean(b.get("name"), 120), "level": level, "level_label": t("lvl_" + level),
+            "scope": scope, "scope_id": rid.split("/providers/Microsoft.Consumption", 1)[0], "sub": sub, "rg": rg,
+            "tag": tag[1] if tag else "", "query": query, "filtered": bool(parts) or query is None,
+            "amount": r2(amount), "spent": r2(spent), "forecast": r2(fc) if fc is not None else None, "used_pct": used, "forecast_pct": fused,
+            "grain": grain, "period_start": p_start, "elapsed_pct": elapsed, "status": status,
+            "currency": clean(spend.get("unit") or projection.get("unit"), 8) or currency,
+            "notifications": notes, "alerts": [(n["type"], n["threshold"]) for n in on], "recommended": recommended,
+            "missing": [alert_key(x["type"], x["threshold"]) for x in recommended if not x["set"]] if life != "ended" else [],
+            "extra": [alert_key(n["type"], n["threshold"]) for n in on if (n["type"], n["threshold"]) not in RECOMMENDED_ALERTS],
+            "emails": list(dict.fromkeys(x for n in on for x in n["emails"])), "roles": list(dict.fromkeys(x for n in on for x in n["roles"])),
+            "groups": list(dict.fromkeys(x for n in on for x in n["groups"])),
+            "fired": fired if not life and amount > 0 else [], "rank": rank, "step": alert_key(step["type"], step["threshold"]) if step else "", "step_alert_set": bool(step and step["set"]),
+            "crossed_actual": max((x["threshold"] for x in recommended if x["type"] == "actual" and x["crossed"]), default=None) if rank else None,
+            "crossed_forecast": max((x["threshold"] for x in recommended if x["type"] == "forecast" and x["crossed"]), default=None) if rank else None,
+            "act_now": rank >= 2 or ahead, "drivers": [], "candidates": [], "candidates_cost": 0.0, "environment": {}, "raised": None, "new_alert": False})
+    order = {"over": 0, "forecast_over": 1, "risk": 2, "ok": 3, "not_started": 4, "ended": 5}
+    return sorted(rows, key=lambda r: (-r["rank"], not r["act_now"], order[r["status"]], -(r["forecast_pct"] or r["used_pct"] or 0), r["name"].casefold()))
+
+
+def covers_whole_scope(b):
+    """Only a live monthly budget without filter counts as the budget of its whole subscription or management group."""
+    return (b["level"] in ("subscription", "management_group") and not b["filtered"] and b["grain"].lower() in ("monthly", "billingmonth")
+            and b["status"] not in ("ended", "not_started"))
+
+
+def alert_rows(raw, periods):
+    """Active cost alerts. Azure keeps them active until someone dismisses them, so earlier periods are told apart by their start date."""
+    rows, today = [], periods["today"]
+    for a in raw["alerts"]:
+        props = a.get("properties") if isinstance(a.get("properties"), dict) else {}
+        if str(props.get("status") or "").lower() != "active":
+            continue
+        details, definition = props.get("details") or {}, props.get("definition") or {}
+        kind = " ".join(str(definition.get(k) or "") for k in ("type", "criteria")).lower()
+        threshold = num(details.get("threshold"))
+        start, created = parse_day(details.get("periodStartDate")), parse_day(props.get("creationTime"))
+        months = GRAIN_MONTHS.get(str(details.get("timeGrainType") or "monthly").lower(), 1)
+        match = re.match(r"(?i)^/?subscriptions/[0-9a-f-]{36}/resourcegroups/([^/]+)/", str(a.get("id") or ""))
+        sub = str(a.get("_scope") or "").split("/")[2].lower() if str(a.get("_scope") or "").lower().startswith("/subscriptions/") else ""
+        rows.append({"budget": clean(props.get("costEntityId"), 120), "type": "forecast" if "forecast" in kind else "actual" if "budget" in kind else "other",
+                     "kind": clean(definition.get("type"), 60), "threshold": round(threshold * 100 if threshold <= 10 else threshold, 1),
+                     "period_start": start, "current": start <= today < shift_months(start, months) if start else created is not None and created >= periods["month_start"],
+                     "created": created, "updated": parse_day(props.get("modificationTime")), "spend": r2(details.get("currentSpend")),
+                     "amount": r2(details.get("amount")), "currency": clean(details.get("unit"), 8), "sub": sub, "rg": match.group(1) if match else "",
+                     "scope": raw["sub_names"].get(sub, sub), "budget_id": ""})
+    return sorted(rows, key=lambda a: (not a["current"], -(a["created"] or today).toordinal(), a["budget"].casefold(), -a["threshold"]))
+
+
+def environment_kind(value):
+    """'prod', 'nonprod' or '' from an Environment tag value."""
+    words = re.findall(r"[a-z]+", str(value or "").lower())
+    if "".join(words) in NONPROD_WORDS or any(w in NONPROD_WORDS for w in words):
+        return "nonprod"
+    return "prod" if any(w in PROD_WORDS for w in words) else ""
+
+
+def cost_control(raw, config, periods, currency=""):
+    """Budgets with the active alerts, the next step and the costs behind it."""
+    budgets, alerts = budget_rows(raw, config, periods, currency), alert_rows(raw, periods)
+    today, ctx = periods["today"], project_context(raw)
+    since, acting = today - timedelta(days=3 if today.weekday() == 0 else 1), 0  # a Monday check also covers the weekend
+    for a in alerts:
+        found = [b for b in budgets if b["sub"] == a["sub"] and b["name"].casefold() == a["budget"].casefold()]
+        if len(found) > 1:
+            found = [b for b in found if a["rg"] and b["rg"].casefold() == a["rg"].casefold()] or [b for b in found if a["amount"] and abs(b["amount"] - a["amount"]) < 0.01]
+        if len(found) == 1:
+            a["budget_id"] = found[0]["id"]
+    for b in budgets:
+        mine = [a for a in alerts if a["budget_id"] == b["id"] and a["current"] and a["created"]]
+        kind = b["step"].partition("_")[0]
+        last = [a for a in mine if alert_key(a["type"], a["threshold"]) == b["step"]] or [a for a in mine if a["type"] == kind]
+        if last:
+            b["raised"] = max(a["created"] for a in last)
+            b["new_alert"] = b["raised"] >= since
+        b["active_alerts"] = len(mine)
+        costs = raw["budget_costs"].get(b["id"])
+        if costs:
+            total, by_res = sum(costs["now"].values()), defaultdict(lambda: [0.0, 0.0, "", 0.0])
+            for (rid, svc), v in costs["now"].items():
+                row = by_res[rid or "service:" + svc]
+                row[0] += v
+                if v >= row[3]:
+                    row[2], row[3] = svc, v
+            for (rid, svc), v in (costs["before"] or {}).items():
+                if (rid or "service:" + svc) in by_res:
+                    by_res[rid or "service:" + svc][1] += v
+            split = defaultdict(float)
+            for rid, (now_, before, svc, _) in sorted(by_res.items(), key=lambda kv: -kv[1][0]):
+                env = environment_kind(arg_project(rid, ENVIRONMENT_TAGS, ctx)[0]) if rid.startswith("/subscriptions/") else ""
+                split[env or "unknown"] += now_
+                rsub, rg, rtype, name = split_id(rid) if rid.startswith("/subscriptions/") else ("", "", "", "")
+                rg, name = (raw["rgs"].get(rsub, {}).get(rg.lower()) or {}).get("name") or rg, name or svc
+                if len(b["drivers"]) < 3 and now_ > 0.004:
+                    growth = pct(now_ - before, before) if costs["before"] is not None and today.day >= 5 and before > 0.5 else None
+                    b["drivers"].append({"name": name, "service": svc, "rg": rg, "cost": r2(now_), "share": pct(now_, total), "growth": growth if growth is not None and growth >= 25 else None,
+                                         "new": costs["before"] is not None and before <= 0.004, "id": rid if rid.startswith("/subscriptions/") else ""})
+                if env == "nonprod" and rtype in STOPPABLE_TYPES and now_ > 0.004:
+                    b["candidates"].append(name)
+                    b["candidates_cost"] = r2(b["candidates_cost"] + now_)
+            b["environment"] = {k: r2(v) for k, v in split.items()}
+        if b["act_now"]:
+            readable = bool(b["sub"]) and b["query"] is not None
+            acting += readable
+            b["drivers_note"] = ("" if b["drivers"] else t("bc_no_drivers_scope") if not readable
+                                 else t("bc_no_drivers_cap", n=MAX_DRIVER_BUDGETS) if acting > MAX_DRIVER_BUDGETS else t("bc_no_drivers"))
+            b["who"] = t(f"pb_{b['step']}_who")
+            b["do"] = t(f"pb_{b['step']}_do", used=fpct(b["used_pct"]), elapsed=fpct(b["elapsed_pct"] or 0))
+            suffix = ""
+            if b["step"] == "actual_100":
+                env = b["environment"]
+                suffix = "_np" if b["candidates"] else "_prod" if env.get("prod", 0) > 0.5 * sum(env.values()) > 0 else "_none"
+            b["auto"] = tn(f"pb_{b['step']}_auto{suffix}", len(b["candidates"]), v=money_short(b["candidates_cost"], b["currency"]))
+    current = [a for a in alerts if a["current"]]
+    levels = defaultdict(int)
+    for b in budgets:
+        levels[b["level"]] += 1
+    live = [b for b in budgets if b["status"] not in ("ended", "not_started")]
+    return {"budgets": budgets, "alerts": alerts,
+            "summary": {"budgets": len(budgets), "levels": dict(levels), "act_now": sum(1 for b in budgets if b["act_now"]),
+                        "half_spent": sum(1 for b in budgets if b["rank"] == 1 and not b["act_now"]), "incomplete": sum(1 for b in live if b["missing"]),
+                        "silent": sum(1 for b in budgets if b["act_now"] and not b["fired"]), "active_alerts": len(current),
+                        "older_alerts": len(alerts) - len(current), "ended": sum(1 for b in budgets if b["status"] == "ended")}}
+
+
+POLICY_STATES = ("deny", "modify", "audit", "not_enforced", "disabled")  # strongest first
+
+
+def guardrails(raw):
+    """Built-in cost and tag policies: state, where they apply and what does not comply. None when Azure Policy could not be read."""
+    policies = raw.get("policies") or {}
+    if policies.get("assignments") is None:
+        return None
+    subs, names = raw["subs"], raw["sub_names"]
+
+    def reach(path, excluded):
+        """(kind, label, subscriptions covered) of an assignment scope."""
+        low = str(path or "").lower().rstrip("/")
+        out = {str(x).lower().rstrip("/") for x in excluded or []}
+        kept = {x for x in subs if "/subscriptions/" + x not in out}
+        match = re.search(r"/managementgroups/([^/]+)$", low)
+        if match:
+            chain = {x: raw["sub_mgs"].get(x) or {} for x in subs}
+            under = {x for x in subs if match.group(1) in chain[x]} if any(chain.values()) else set(subs)
+            return "mg", t("place_mg", v=next((chain[x][match.group(1)] for x in subs if match.group(1) in chain[x]), match.group(1))), under & kept
+        match = re.match(r"^/subscriptions/([0-9a-f-]{36})(?:/resourcegroups/([^/]+))?", low)
+        if match and match.group(2):
+            rg = (raw["rgs"].get(match.group(1), {}).get(match.group(2)) or {}).get("name") or match.group(2)
+            return "rg", place(names.get(match.group(1), match.group(1)), rg), set()
+        return ("sub", place(names.get(match.group(1), match.group(1))), {match.group(1)} & kept) if match else ("other", clean(path, 90), set())
+
+    direct = {(a.get("defid"), a.get("id")): a for a in policies["assignments"] if a.get("defid") in POLICY_IDS}
+    sets = {a.get("id"): a for a in policies["assignments"] if a.get("defid") not in POLICY_IDS}
+    tally = defaultdict(lambda: {"evaluated": 0, "noncompliant": 0, "effect": "", "scope": "", "initiative": False})
+    for x in policies.get("states") or []:
+        row = tally[(x.get("defid"), x.get("assignment"))]
+        row["evaluated"] += int(num(x.get("evaluated")))
+        row["noncompliant"] += int(num(x.get("noncompliant")))
+        row["effect"] = row["effect"] or str(x.get("effect") or "").lower()
+        row["scope"] = row["scope"] or x.get("scope") or ""
+        row["initiative"] = row["initiative"] or bool(x.get("initiative"))
+    defaults = {i: g["default"] for g in GUARDRAILS for i in g["ids"]}
+    defaults.update({i: v[1] for i, v in TAG_POLICIES.items()})
+    items = defaultdict(list)
+    for key in list(direct) + [k for k in tally if k not in direct]:
+        definition, assignment = key
+        a, seen = direct.get(key) or sets.get(assignment) or {}, tally.get(key)
+        effect = ((seen or {}).get("effect") or str(a.get("effect") or "") or defaults.get(definition, "")).lower()
+        state = ("not_enforced" if str(a.get("enforcement") or "").lower() == "donotenforce" and effect != "disabled"
+                 else effect if effect in POLICY_STATES else "audit" if effect.startswith("audit") else "deny" if effect.startswith("deny") else effect or "audit")
+        kind, label, covered = reach(a.get("scope") or (seen or {}).get("scope"), a.get("notScopes"))
+        items[definition].append({"assignment": clean(a.get("name"), 120) or str(assignment or "").split("/")[-1], "state": state, "scope_kind": kind, "scope": label,
+                                  "covered": sorted(covered), "tag": clean(a.get("tag"), 128) if key in direct else "", "initiative": key not in direct,
+                                  "evaluated": seen["evaluated"] if seen else None, "noncompliant": seen["noncompliant"] if seen else None})
+    listed = policies.get("resources")
+    failing = defaultdict(set)
+    for x in listed or []:
+        failing[x.get("defid")].add(str(x.get("resource") or ""))
+    exact = listed is not None and len(listed) < 1000
+
+    def roll(ids, rows):
+        """State, coverage and non-compliant resources of a group of assignments."""
+        state = next((x for x in POLICY_STATES if any(r["state"] == x for r in rows)), rows[0]["state"]) if rows else "none"
+        covered = {x for r in rows if r["state"] != "disabled" for x in r["covered"]}
+        resources = set().union(*(failing[i] for i in ids)) if ids else set()
+        known = [r["noncompliant"] for r in rows if r["noncompliant"] is not None]
+        return {"state": state, "covered": len(covered), "subscriptions": len(subs), "scopes": list(dict.fromkeys(r["scope"] for r in rows)),
+                "noncompliant": len(resources) if exact and (known or resources) else max(known) if known else None, "assignments": rows,
+                "examples": sorted({split_id(x)[3] or x for x in resources})[:3] if rows else []}
+
+    counts = policies.get("types")
+    used = {str(x.get("id") or "").lower(): int(num(x.get("found"))) for x in counts or []}
+    out = []
+    for g in GUARDRAILS:
+        rows = [dict(r, definition=i) for i in g["ids"] for r in items.get(i, [])]
+        row = dict(roll(g["ids"] if rows else (), rows), key=g["key"], name=t("gr_" + g["key"]), why=t("gr_" + g["key"] + "_why"), fixed=bool(g.get("fixed")),
+                   in_use=used.get(g["type"], 0) if g.get("type") and counts is not None else None)
+        if rows and row["noncompliant"] is None and g["key"] == "not_allowed_types" and policies.get("states") is not None:
+            row["noncompliant"] = 0  # Azure only lists this policy's non-compliant resources
+        row["parts_missing"] = bool(rows) and len({r["definition"] for r in rows}) < len(g["ids"])
+        out.append(row)
+    lists = {r["key"]: r["state"] not in ("none", "disabled") for r in out}
+    for row in out:
+        other = {"allowed_types": "not_allowed_types", "not_allowed_types": "allowed_types"}.get(row["key"])
+        row["other_list"] = bool(other and lists[other])  # one of the two lists of resource types is enough
+        row["needed"] = not (row["in_use"] == 0 or row["other_list"] or row["key"] == "allowed_types")
+        row["next"] = guardrail_next(row)
+    tags = {x.casefold(): {"tag": x, "recommended": True, "rows": []} for x in COST_TAGS}
+    for definition, (role, _) in TAG_POLICIES.items():
+        for r in items.get(definition, []):
+            key = r["tag"].casefold()
+            tags.setdefault(key, {"tag": r["tag"] or t("gr_tag_unknown"), "recommended": False, "rows": []})["rows"].append(dict(r, role=role))
+    tag_rows = []
+    for x in tags.values():
+        roles = {role: next((st for st in POLICY_STATES if any(r["role"] == role and r["state"] == st for r in x["rows"])), "none") for role in ("required_rg", "required_res", "inherited")}
+        known = [r["noncompliant"] for r in x["rows"] if r["noncompliant"] is not None]
+        tag_rows.append(dict(roles, tag=x["tag"], recommended=x["recommended"], noncompliant=sum(known) if known else None,
+                             scopes=list(dict.fromkeys(r["scope"] for r in x["rows"])), cost_pct=None))
+    active = [r for r in out if r["state"] not in ("none", "disabled")]
+    active_ids = [i for g, r in zip(GUARDRAILS, out) if r in active for i in g["ids"]]
+    return {"policies": out, "tags": tag_rows, "states_read": policies.get("states") is not None,
+            "summary": {"assigned": len(active), "total": len(out), "enforced": sum(1 for r in out if r["state"] == "deny"),
+                        "missing": [r["key"] for r in out if r["state"] in ("none", "disabled") and r["needed"]],
+                        "noncompliant": len(set().union(*(failing[i] for i in active_ids))) if exact else sum(r["noncompliant"] or 0 for r in active),
+                        "tags_covered": sum(1 for r in tag_rows if r["recommended"] and tag_required(r)),
+                        "tags_total": len(COST_TAGS)}}
+
+
+def tag_required(row):
+    return any(row[key] not in ("none", "disabled") for key in ("required_rg", "required_res"))
+
+
+def guardrail_next(row):
+    state, found = row["state"], row["noncompliant"]
+    if state in ("none", "disabled"):
+        if row["in_use"] == 0:
+            return t("gr_next_unused")
+        if not row["needed"]:
+            return t("gr_next_other_list" if row["other_list"] else "gr_next_strict")
+        return t("gr_next_disabled") if state == "disabled" else t("gr_next_none_fixed" if row["fixed"] else "gr_next_none")
+    if state == "deny":
+        text_value = tn("gr_next_deny_left", found) if found else t("gr_next_deny")
+    elif found is None:
+        text_value = t("gr_next_wait")
+    elif found:
+        text_value = tn("gr_next_review", found) + " " + t("gr_next_then_enforce" if state == "not_enforced" else "gr_next_then_deny")
+    else:
+        text_value = t("gr_next_ready_enforce" if state == "not_enforced" else "gr_next_ready_deny")
+    if row["parts_missing"]:
+        text_value += " " + t("gr_next_locations")
+    if row["covered"] < row["subscriptions"]:
+        text_value += " " + (tn("gr_next_extend", row["subscriptions"] - row["covered"]) if row["covered"] else t("gr_next_only_rg"))
+    return text_value
 
 
 # ------------------------- projects: which tag names the project, and the project of every resource -------------------------
@@ -1592,45 +2225,19 @@ def analyze(raw, config, periods, now):
                          "sub": names.get(sub, sub), "type": type_label(rtype), "region": region_name(res_loc.get(rid)),
                          "cost": r2(c), "prev": r2(pv), "delta": r2(c - pv), "pct": pct(c - pv, pv), "new": pv <= 0.004 and c > 0, "gone": c <= 0.004})
     res_rows.sort(key=lambda r: -r["cost"])
-    # ---- budgets
-    budgets, budget_subs, mg_budget = [], set(), None
-    for b in raw["budgets"]:
-        props = b.get("properties") or {}
-        amount = num(props.get("amount"))
-        spent = num((props.get("currentSpend") or {}).get("amount"))
-        fc_raw = (props.get("forecastSpend") or {}).get("amount")
-        scope_path = str(b.get("_scope") or "")
-        sub = scope_path.split("/")[2].lower() if scope_path.lower().startswith("/subscriptions/") else ""
-        if fc_raw is None and sub:
-            fc_raw = next((r["forecast"] for r in sub_rows if r["id"] == sub), None)
-        fc = num(fc_raw) if fc_raw is not None else None
-        filtered = bool(props.get("filter"))
-        notes = []
-        for n in (props.get("notifications") or {}).values():
-            if isinstance(n, dict) and n.get("enabled", True):
-                notes.append(((str(n.get("thresholdType") or "Actual")).lower(), num(n.get("threshold"))))
-        used, fused = pct(spent, amount), pct(fc, amount) if fc is not None else None
-        status = ("over" if used is not None and used >= 100 else "forecast_over" if fused is not None and fused >= 100
-                  else "risk" if (used is not None and used >= 80) or (fused is not None and fused >= 90) else "ok")
-        scope_label = names.get(sub) if sub else (t("chip_mg", v=config["management_group"]) if "managementgroups" in scope_path.lower() else scope_path)
-        row = {"name": clean(b.get("name"), 120), "scope": scope_label, "scope_id": scope_path, "sub": sub, "amount": r2(amount), "spent": r2(spent),
-               "forecast": r2(fc) if fc is not None else None, "used_pct": used, "forecast_pct": fused, "grain": clean(props.get("timeGrain"), 20) or "Monthly",
-               "status": status, "filtered": filtered, "alerts": sorted(notes, key=lambda x: (x[0] != "actual", x[1])),
-               "currency": clean((props.get("currentSpend") or {}).get("unit"), 8) or currency}
-        budgets.append(row)
-        if not filtered and row["grain"].lower() in ("monthly", "billingmonth"):
-            if sub:
-                budget_subs.add(sub)
-            elif "managementgroups" in scope_path.lower():
-                mg_budget = row
-    budgets.sort(key=lambda r: ({"over": 0, "forecast_over": 1, "risk": 2, "ok": 3}[r["status"]], -(r["forecast_pct"] or 0)))
+    # ---- budgets, cost alerts and guardrails. Only an unfiltered monthly budget of the whole subscription covers that subscription
+    control = cost_control(raw, config, p, currency)
+    guard = guardrails(raw)
+    budgets = control["budgets"]
+    whole = [b for b in budgets if covers_whole_scope(b) and b["currency"] == currency]
+    mg_budget = max((b for b in whole if b["level"] == "management_group"), key=lambda b: b["amount"], default=None)
+    budget_subs = {b["sub"] for b in whole if b["sub"]}
     budget_total, budget_fc = 0.0, 0.0
     if mg_budget:
         budget_total, budget_fc = mg_budget["amount"], forecast or 0.0
     else:
         for sub in budget_subs:
-            amounts = [b["amount"] for b in budgets if b["sub"] == sub and not b["filtered"] and b["grain"].lower() in ("monthly", "billingmonth")]
-            budget_total += max(amounts)
+            budget_total += max(b["amount"] for b in whole if b["sub"] == sub)
             budget_fc += next((r["forecast"] or 0.0 for r in sub_rows if r["id"] == sub), 0.0)
     no_budget = [] if mg_budget else [r for r in sub_rows if r["id"] not in budget_subs and r["cost"] is not None]
     with_cost = [r for r in sub_rows if r["cost"] is not None]
@@ -1765,9 +2372,9 @@ def analyze(raw, config, periods, now):
             have.update(tag_lookup(raw["tags"].get(rid)))
             if "(not-a-resource)" in rid or not rtype:
                 not_res += c
-            missing = [tg for tg in req if tg not in have]
+            missing = [tg for tg in req if tg.casefold() not in have]
             for tg in req:
-                if tg in have:
+                if tg.casefold() in have:
                     per_tag[tg] += c
             if not missing:
                 all_cost += c
@@ -1779,6 +2386,17 @@ def analyze(raw, config, periods, now):
                       "per_tag": [{"tag": tg, "tagged": r2(per_tag[tg]), "pct": pct(per_tag[tg], total_alloc), "untagged": r2(total_alloc - per_tag[tg])} for tg in req],
                       "rgs": [{"rg": (raw["rgs"].get(s, {}).get(g) or {}).get("name") or g or t("sub_level"), "sub": names.get(s, s), "untagged": r2(v),
                                "share": pct(v, total_alloc)} for v, s, g in rgs_top]}
+    if guard and review_total:
+        carried, base = defaultdict(float), 0.0
+        for rid, v in res_cost.items():
+            c = v.get(review, 0.0)
+            if c > 0:
+                sub, rg, _, _ = split_id(rid)
+                base += c
+                for key in {**tag_lookup(raw["sub_tags"].get(sub)), **tag_lookup((raw["rgs"].get(sub, {}).get(rg.lower()) or {}).get("tags")), **tag_lookup(raw["tags"].get(rid))}:
+                    carried[key] += c
+        for row in guard["tags"]:
+            row["cost_pct"] = pct(carried[row["tag"].casefold()], base)
     # ---- projects
     det = raw.get("project_detection") or detect_project_key(raw, config, p)
     projects, project_of, rg_project = analyze_projects(raw, config, p, det, res_cost, res_svc, res_loc, names)
@@ -1798,7 +2416,7 @@ def analyze(raw, config, periods, now):
     return {"currency": currency, "other_currency": other_currency, "names": names, "months": months, "monthly": monthly, "daily": daily,
             "unusual": unusual, "jumps": jumps, "new": new_items, "subs": sub_rows, "by_rg": by_rg, "by_service": by_service, "by_region": by_region,
             "resources": res_rows, "budgets": budgets, "no_budget": no_budget, "budget_total": r2(budget_total), "budget_forecast": r2(budget_fc),
-            "budget_subs": sorted(budget_subs), "mg_budget": bool(mg_budget), "budget_cov": budget_cov, "savings": sorted(savings.values(), key=lambda x: -x["saving"]),
+            "budget_subs": sorted(budget_subs), "mg_budget": bool(mg_budget), "budget_cov": budget_cov, "control": control, "guardrails": guard, "savings": sorted(savings.values(), key=lambda x: -x["saving"]),
             "advisor": advisor, "commitment": commitment, "savings_total": r2(savings_total), "idle_saving": r2(idle_saving),
             "advisor_saving": r2(advisor_saving), "allocation": allocation, "projects": projects, "rg_project": rg_project,
             "totals": {"review": r2(review_total) if review_total is not None else None, "prev": r2(prev_total) if prev_total is not None else None,
@@ -1851,6 +2469,20 @@ def fmonth(key, short=False):
     return TEXT["_month_fmt"].format(month=TEXT["_months"][m - 1], y=y)
 
 
+def alert_label(key):
+    kind, _, value = str(key).partition("_")
+    return t("alerts_" + kind, v=fpct(num(value), decimals=0))
+
+
+def capital(value):
+    return value[:1].upper() + value[1:]
+
+
+def name_list(names, limit=4):
+    rest = len(names) - limit
+    return ", ".join(names[:limit]) + (" " + t("and_more", n=rest) if rest > 0 else "")
+
+
 def grain_label(value):
     return TEXT.get("grain_" + str(value), str(value))
 
@@ -1882,14 +2514,39 @@ def build_findings(a, raw, config, periods, coverage):
         return a["rg_project"].get((item.get("sub_id"), item.get("rg_key")), ("", ""))[:2] if item["kind"] == "rg" else ("", "")
 
     for b in a["budgets"]:
-        if b["status"] == "ok":
+        if b["status"] in ("ended", "not_started") or (b["status"] == "ok" and not b["act_now"]):
             continue
-        key, sev = {"over": ("f_budget_over", "critical"), "forecast_over": ("f_budget_forecast", "high"), "risk": ("f_budget_risk", "medium")}[b["status"]]
+        key, sev = {"over": ("f_budget_over", "critical"), "forecast_over": ("f_budget_forecast", "high"), "risk": ("f_budget_risk", "medium"),
+                    "ok": ("f_budget_ahead", "low")}[b["status"]]
         if b["status"] == "risk" and (b["used_pct"] or 0) < 80:
             key = "f_budget_risk_fc"
-        ev = t("f_budget_ev", spent=money(b["spent"], b["currency"]), fc=money(b["forecast"], b["currency"]) if b["forecast"] is not None else "\u2014",
+        ev = t("f_budget_ev", spent=money(b["spent"], b["currency"]), fc=money(b["forecast"], b["currency"]) if b["forecast"] is not None else t("unknown"),
                amount=money(b["amount"], b["currency"]), grain=grain_label(b["grain"]))
-        add(sev, "budget", t(key, name=b["name"], pct=fpct(b["used_pct"])), ev, t("a_budget"), b["scope"], link=portal_link(b["scope_id"]) if b["scope_id"] else "")
+        if b["drivers"]:
+            ev += " " + t("f_budget_driver", name=b["drivers"][0]["name"], pct=fpct(b["drivers"][0]["share"]))
+        add(sev, "budget", t(key, name=b["name"], pct=fpct(b["used_pct"])), ev, f"{b['who']}: {b['do']}" if b["act_now"] else t("a_budget"), b["scope"], rid=b["id"],
+            link=portal_link(b["scope_id"]) if b["scope_id"] else "", proj=a["rg_project"].get((b["sub"], b["rg"].lower()), ("", ""))[:2] if b["rg"] else ("", ""))
+    control = a["control"]
+    summary = control["summary"]
+    if summary["incomplete"]:
+        gaps = [b for b in a["budgets"] if b["missing"]]
+        often = sorted((-sum(1 for b in gaps if key in b["missing"]), i, key) for i, key in enumerate(alert_key(k, v) for k, v in RECOMMENDED_ALERTS))
+        add("medium" if summary["silent"] or 2 * len(gaps) >= len(a["budgets"]) else "low", "governance", tn("f_alerts_missing", summary["incomplete"]),
+            t("f_alerts_missing_ev", v=", ".join(f"{alert_label(key)} ({-n})" for n, _, key in often[:3] if n), names=name_list([b["name"] for b in gaps])), t("a_alerts_missing"), t("cat_budget"))
+    if summary["older_alerts"]:
+        oldest = min((x["created"] for x in control["alerts"] if not x["current"] and x["created"]), default=None)
+        add("low", "governance", tn("f_alerts_old", summary["older_alerts"]), t("f_alerts_old_ev", d=fdate(oldest) or t("unknown")), t("a_alerts_old"), t("cat_budget"))
+    guard = a["guardrails"]
+    if guard:
+        absent = [x["name"] for x in guard["policies"] if x["key"] in guard["summary"]["missing"]]
+        if absent:
+            add("medium", "governance", tn("f_guard", len(absent), k=guard["summary"]["total"]), t("f_guard_ev", names=name_list(absent)), t("a_guard"), t("nav_guardrails"))
+        failing = [x for x in guard["policies"] if x["noncompliant"] and x["state"] not in ("none", "disabled")]
+        if failing:
+            add("low", "governance", tn("f_guard_nc", guard["summary"]["noncompliant"]), "; ".join(f"{x['name']}: {x['noncompliant']}" for x in failing[:4]) + ".", t("a_guard_nc"), t("nav_guardrails"))
+        loose = [x["tag"] for x in guard["tags"] if x["recommended"] and not tag_required(x)]
+        if loose:
+            add("low", "governance", tn("f_tagpol", len(loose), k=guard["summary"]["tags_total"]), t("f_tagpol_ev", names=name_list(loose, 6)), t("a_tagpol"), t("nav_guardrails"))
     for s in a["no_budget"]:
         fc = s["forecast"] if s["forecast"] is not None else s["cost"] or 0
         add("medium" if fc >= mom_min else "low", "governance", t("f_nobudget", name=s["name"]), t("f_nobudget_ev", fc=money(fc, cur)),
@@ -1909,7 +2566,7 @@ def build_findings(a, raw, config, periods, coverage):
             (n["scope"] if multi else "") or (t("scope_all") if n["kind"] == "service" else kind_name[n["kind"]]), proj=rg_proj(n))
     for s in a["savings"]:
         sev = "high" if s["saving"] >= mom_min else "medium" if s["saving"] >= mom_min / 5 else "low" if s["saving"] > 0 else "info"
-        where = " \u00b7 ".join(x for x in (s["rg"], s["sub"] if multi else "") if x)
+        where = place(s["sub"] if multi else "", s["rg"])
         if s["source"] == "idle":
             title = t("f_idle", check=t("chk_" + s["check"]), name=s["name"])
             ev = " \u00b7 ".join(x for x in (s["type"], s["detail"], t("ev_monthly", v=money(s["cost"], cur)) if s["cost"] else t("no_cost")) if x)
@@ -1957,9 +2614,18 @@ def build_findings(a, raw, config, periods, coverage):
     return findings
 
 
+ACTION_CAPS = {"budget": 2, "governance": 2, "allocation": 1}
+
+
 def build_actions(findings, limit=8):
+    """The most important findings. Budget and governance notices are capped first, so they never push the savings out of the list."""
     picked = [f for f in findings if SEV_RANK[f["severity"]] >= SEV_RANK["medium"] or (f["saving"] or 0) > 0]
-    return picked[:limit]
+    first, spare, taken = [], [], defaultdict(int)
+    for f in picked:
+        taken[f["category"]] += 1
+        (first if taken[f["category"]] <= ACTION_CAPS.get(f["category"], limit) else spare).append(f)
+    chosen = {f["id"] for f in (first + spare)[:limit]}
+    return [f for f in picked if f["id"] in chosen][:limit]
 
 
 def build_verdict(a, findings, status):
@@ -2016,16 +2682,44 @@ def plain(html_text):
     return html.unescape(re.sub(r"<[^>]+>", "", html_text)).replace("\u00a0", " ")
 
 
+def plain_row(row):
+    return {k: v.isoformat() if isinstance(v, date) else v for k, v in row.items() if k != "query"}
+
+
+def control_snapshot(control, guard):
+    return {"budget_control": control["summary"], "cost_alerts": [plain_row(x) for x in control["alerts"]], "guardrails": guard}
+
+
+def coverage_of(raw, stats, status, names, other_currency=()):
+    return {"status": status, "sources": list(raw["receipts"]), "requests": stats.get("requests", 0), "throttled": stats.get("throttled", 0),
+            "waited": round(stats.get("waited", 0.0), 1), "seconds": stats.get("seconds", 0.0), "identity": stats.get("identity", ""),
+            "skipped_subscriptions": raw["skipped_subs"], "invisible_subscriptions": raw["invisible_subs"],
+            "other_currency_subscriptions": [names.get(s, s) for s in other_currency]}
+
+
+def light_snapshot(raw, config, periods, now, stats, view, provenance="LIVE"):
+    """The part of the snapshot behind the alerts and guardrails views, without the monthly review."""
+    control, guard = cost_control(raw, config, periods), guardrails(raw)
+    main_source = {"alerts": "budgets", "guardrails": "policy_assignments"}[view]
+    states = {r["id"]: r["status"] for r in raw["receipts"]}
+    status = ("error" if states.get(main_source) not in ("complete", "partial") else "ok" if all(r["status"] == "complete" or r.get("optional") for r in raw["receipts"])
+              and not raw["skipped_subs"] and not raw["invisible_subs"] else "partial")
+    whole = [b for b in control["budgets"] if covers_whole_scope(b)]
+    covered = set(raw["subs"]) if any(b["level"] == "management_group" for b in whole) else {b["sub"] for b in whole}
+    per = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in periods.items()}
+    return {"tool": TOOL_NAME, "version": TOOL_VERSION, "generated_utc": iso(now), "provenance": provenance, "status": status, "periods": per,
+            "scope": {"management_group": config["management_group"], "subscriptions": [{"id": s, "name": raw["sub_names"].get(s, s)} for s in raw["subs"]]},
+            "budgets": [plain_row(b) for b in control["budgets"]], "no_budget": [{"id": s, "name": raw["sub_names"].get(s, s)} for s in raw["subs"] if s not in covered],
+            "coverage": coverage_of(raw, stats, status, raw["sub_names"]), **control_snapshot(control, guard)}
+
+
 def build_snapshot(raw, config, periods, now, stats, provenance="LIVE"):
     a = analyze(raw, config, periods, now)
     sources = [s for s in raw["receipts"]]
     core_failed = not a["have_cost"]
     status = ("error" if core_failed else "ok" if all(s["status"] in ("complete", "not_configured") or s.get("optional") for s in sources) and not raw["skipped_subs"]
               and not a["other_currency"] and not raw["invisible_subs"] else "partial")
-    coverage = {"status": status, "sources": sources, "requests": stats.get("requests", 0), "throttled": stats.get("throttled", 0),
-                "waited": round(stats.get("waited", 0.0), 1), "seconds": stats.get("seconds", 0.0), "identity": stats.get("identity", ""),
-                "skipped_subscriptions": raw["skipped_subs"], "invisible_subscriptions": raw["invisible_subs"],
-                "other_currency_subscriptions": [a["names"].get(s, s) for s in a["other_currency"]]}
+    coverage = coverage_of(raw, stats, status, a["names"], a["other_currency"])
     findings = build_findings(a, raw, config, periods, coverage)
     actions = build_actions(findings)
     verdict = build_verdict(a, findings, status)
@@ -2043,8 +2737,8 @@ def build_snapshot(raw, config, periods, now, stats, provenance="LIVE"):
             "periods": per, "totals": a["totals"], "monthly": a["monthly"], "daily": a["daily"], "unusual": a["unusual"], "jumps": a["jumps"],
             "new": a["new"], "subscriptions": a["subs"], "resource_groups": a["by_rg"][:200], "services": a["by_service"][:200],
             "regions": a["by_region"], "resources": a["resources"], "resources_total": len(a["resources"]),
-            "budgets": a["budgets"], "no_budget": [{"id": s["id"], "name": s["name"], "forecast": s["forecast"]} for s in a["no_budget"]],
-            "budget_total": a["budget_total"], "budget_forecast": a["budget_forecast"], "budget_cov": a["budget_cov"],
+            "budgets": [plain_row(b) for b in a["budgets"]], "no_budget": [{"id": s["id"], "name": s["name"], "forecast": s["forecast"]} for s in a["no_budget"]],
+            "budget_total": a["budget_total"], "budget_forecast": a["budget_forecast"], "budget_cov": a["budget_cov"], **control_snapshot(a["control"], a["guardrails"]),
             "savings": {"total": a["savings_total"], "idle": a["idle_saving"], "advisor": a["advisor_saving"], "commitments": a["commitment"]["best_saving"],
                         "items": a["savings"]}, "commitment": a["commitment"], "allocation": a["allocation"], "projects": projects,
             "findings": findings, "actions": actions, "verdict": verdict, "headline": {"html": lead, "text": plain(lead)},
@@ -2084,7 +2778,10 @@ def kpis(snapshot):
             "change_pct": round(tot["pct"], 1) if tot["pct"] is not None else None, "month_to_date": tot["mtd"], "forecast": tot["forecast"],
             "budget": snapshot["budget_total"] or None, "savings_month": snapshot["savings"]["total"],
             "untagged_pct": round(al["untagged_pct"], 1) if al and al["untagged_pct"] is not None else None,
-            "unusual_days": len(snapshot["unusual"]), "jumps": len(snapshot["jumps"]), "new": len(snapshot["new"]), "projects": project_kpis(snapshot)}
+            "unusual_days": len(snapshot["unusual"]), "jumps": len(snapshot["jumps"]), "new": len(snapshot["new"]), "budgets_to_act_on": snapshot["budget_control"]["act_now"],
+            "active_cost_alerts": snapshot["budget_control"]["active_alerts"],
+            "guardrails_assigned": f"{snapshot['guardrails']['summary']['assigned']}/{snapshot['guardrails']['summary']['total']}" if snapshot["guardrails"] else None,
+            "projects": project_kpis(snapshot)}
 
 
 def compact_coverage(snapshot):
@@ -2105,8 +2802,94 @@ def find_project(snapshot, name):
     raise FinOpsError("unknown_project", f"No project is named '{clean(name, 64)}'. Projects in this review: {known}.", "parameters")
 
 
+def recipients(alerts):
+    """Who some alerts notify, without listing addresses."""
+    emails, roles, groups = (list(dict.fromkeys(x for n in alerts for x in n[key])) for key in ("emails", "roles", "groups"))
+    parts = [tn("told_emails", len(emails))] if emails else []
+    return ", ".join(parts + [t("told_role", v=x) for x in roles] + [t("told_group", v=x) for x in groups]) or t("told_nobody")
+
+
+def told_text(b):
+    """Who was told and at which threshold: the crossed alerts of the same kind as the next step or, without them, the others. Empty if none was crossed."""
+    kind = b["step"].partition("_")[0]
+    fired = [n for n in b["fired"] if n["type"] == kind] or b["fired"]
+    return t("told_at", who=recipients(fired), at=join_and([alert_label(alert_key(n["type"], n["threshold"])) for n in fired])) if fired else ""
+
+
+def control_headline(snapshot, view):
+    if view == "guardrails":
+        guard = snapshot["guardrails"]
+        if guard is None:
+            return t("gr_unread")
+        g = guard["summary"]
+        return (tn("ch_guard", g["assigned"], k=g["total"], e=g["enforced"]) + " " + tn("ch_guard_nc", g["noncompliant"]) + " "
+                + t("ch_guard_tags", n=g["tags_covered"], k=g["tags_total"]))
+    c = snapshot["budget_control"]
+    if not c["budgets"]:
+        return t("budget_none")
+    acting = [b for b in snapshot["budgets"] if b["act_now"]]
+    first = tn("ch_act", len(acting), k=c["budgets"], names=name_list([f"{b['name']} ({alert_label(b['step'])})" for b in acting], 3)) if acting else t("ch_none", k=c["budgets"])
+    return " ".join(x for x in (first, tn("ch_half", c["half_spent"]) if c["half_spent"] else "", tn("ch_alerts", c["active_alerts"]) if c["active_alerts"] else "") if x)
+
+
+def control_view(snapshot, params):
+    """alerts and guardrails views: bounded, and the same for a live check and for the simulated data."""
+    view, limit = params["view"], params["limit"]
+    if view == "alerts":
+        rows, acting = [], snapshot["budget_control"]["act_now"]
+        for b in snapshot["budgets"]:
+            row = {"budget": b["name"], "scope": b["scope"][:120], "used": f"{fpct(b['used_pct'])} ({fnum(b['spent'])} of {money(b['amount'], b['currency'])})".replace("\u00a0", " "),
+                   "forecast": fpct(b["forecast_pct"]) if b["forecast_pct"] is not None else t("unknown")}
+            if b["act_now"]:
+                row.update({"crossed": ", ".join(alert_label(alert_key(k, v)) for k, v in (("actual", b["crossed_actual"]), ("forecast", b["crossed_forecast"])) if v),
+                            "who_acts": b["who"], "expected": b["do"], "automation": b["auto"].replace("\u00a0", " "),
+                            "drivers": "; ".join(f"{d['name']} ({d['service']}) {fpct(d['share'])}" + (f", {t('bc_growth', v=fpct(d['growth'], True))}" if d["growth"] else "")
+                                                 for d in b["drivers"][:3 if acting <= 3 else 2]) or b["drivers_note"],
+                            "told": (told_text(b) + ("" if b["step_alert_set"] else "; " + t("told_unset", v=alert_label(b["step"])))) if b["fired"] else t("told_no_alert", v=alert_label(b["step"]))})
+                if b["raised"]:
+                    row["last_alert"], row["new"] = b["raised"], b["new_alert"]
+            else:
+                row["state"] = t("bs_" + b["status"]) + (f", {t('past_half')}" if b["rank"] == 1 else "")
+                row["notifies"] = recipients([n for n in b["notifications"] if n["enabled"]])
+            if b["missing"]:
+                row["missing_alerts"] = ", ".join(alert_label(x) for x in b["missing"]) if len(b["missing"]) < len(RECOMMENDED_ALERTS) else t("all_missing")
+            rows.append(row)
+        facts = {"summary": {k: v for k, v in snapshot["budget_control"].items() if k != "levels"}, "no_monthly_budget": [x["name"] for x in snapshot["no_budget"]][:5], "no_monthly_budget_total": len(snapshot["no_budget"])}
+    else:
+        guard = snapshot["guardrails"] or {"policies": [], "tags": [], "summary": {}}
+        rows = []
+        for x in guard["policies"]:
+            row = {"policy": x["name"], "state": t("gs_" + x["state"])}
+            if x["state"] != "none":
+                row.update({"scope": name_list(x["scopes"], 2), "subscriptions": f"{x['covered']}/{x['subscriptions']}", "noncompliant": x["noncompliant"]})
+            rows.append(dict(row, next=x["next"]))
+        for x in guard["tags"]:
+            row = {"tag": x["tag"], "required_on_groups": t("gs_" + x["required_rg"]), "required_on_resources": t("gs_" + x["required_res"]), "inherited": t("gs_" + x["inherited"])}
+            rows.append(dict(row, noncompliant=x["noncompliant"]) if x["noncompliant"] is not None else row)
+        facts = {"summary": {k: v for k, v in guard["summary"].items() if k != "missing"}}
+        limit = max(limit, len(rows)) if params["limit"] == 15 else limit
+    out = {"status": snapshot["status"], "operation": params.get("operation", "query"), "view": view, "provenance": snapshot["provenance"], "as_of": snapshot["generated_utc"][:16] + "Z",
+           "headline": control_headline(snapshot, view), **facts, "rows": rows[:limit], "row_count": 0, "coverage": compact_coverage(snapshot), "read_only": True}
+    if params.get("project"):
+        out["project_scope"] = "whole_environment"
+    out["rows_total"] = len(rows)
+    # too long: first drop the automation texts that the skill already has, then the least urgent rows, which are still named
+    fixed = [row for row, b in zip(out["rows"], snapshot["budgets"]) if b["act_now"] and b["step"] != "actual_100"] if view == "alerts" else []
+    while fixed and response_bytes(out) > TRANSPORT_BYTES:
+        fixed.pop().pop("automation")
+    hidden = []
+    while out["rows"] and response_bytes(out) > TRANSPORT_BYTES:
+        row = out["rows"].pop()
+        hidden.insert(0, row.get("budget") or row.get("policy") or row.get("tag"))
+        out["transport_capped"], out["not_shown"] = True, name_list(hidden, 10)
+    out["row_count"] = len(out["rows"])
+    return out
+
+
 def query_view(snapshot, params):
     view, limit = params["view"], params["limit"]
+    if view in LIGHT_VIEWS:
+        return control_view(snapshot, params)
     cur = snapshot["currency"]
     item = find_project(snapshot, params["project"]) if params.get("project") else None
     pid = item["id"] if item else None
@@ -2122,7 +2905,7 @@ def query_view(snapshot, params):
                 [{"kind": "jump", "of": j["kind"], "name": j["name"], "prev": j["prev"], "cost": j["cost"], "pct": round(j["pct"], 1)} for j in snapshot["jumps"]] +
                 [{"kind": "new", "of": n["kind"], "name": n["name"], "cost": n["cost"]} for n in snapshot["new"]])[:limit]
     elif view == "budgets":
-        rows = ([{"budget": b["name"], "scope": b["scope"], "amount": b["amount"], "spent": b["spent"], "forecast": b["forecast"], "status": b["status"]}
+        rows = ([{"budget": b["name"], "scope": b["scope"][:120], "amount": b["amount"], "spent": b["spent"], "forecast": b["forecast"], "status": b["status"]}
                  for b in snapshot["budgets"]] + [{"no_budget": s["name"], "forecast": s["forecast"]} for s in snapshot["no_budget"]])[:limit]
     elif view == "savings":
         rows = [{"check": s["check"], "name": s["name"], "rg": s["rg"], "saving_month": s["saving"]} for s in snapshot["savings"]["items"]
@@ -2148,7 +2931,7 @@ def query_view(snapshot, params):
     else:
         rows = [{"source": s["id"], "status": s["status"], "records": s["records"], "error": s["errors"][0]["message"][:120] if s["errors"] else ""}
                 for s in snapshot["coverage"]["sources"]][:limit]
-    out = {"status": snapshot["status"], "operation": "query", "view": view, "provenance": snapshot["provenance"], "kpis": kpis(snapshot),
+    out = {"status": snapshot["status"], "operation": params.get("operation", "query"), "view": view, "provenance": snapshot["provenance"], "kpis": kpis(snapshot),
            "headline": snapshot["headline"]["text"][:400], "rows": rows, "row_count": len(rows), "currency": cur, "coverage": compact_coverage(snapshot),
            "read_only": True}
     if view not in ("summary", "projects"):
@@ -2219,6 +3002,7 @@ h1{margin:0 0 14px;font-size:clamp(30px,3.2vw,42px);line-height:1.1;font-weight:
 .secnav a:hover,.secnav a.on{color:var(--ink);border-bottom-color:var(--accent)}.secnav a:focus-visible{outline-offset:-3px;border-radius:6px}.secnav a small{color:var(--faint);font-size:12px;margin-left:5px;font-weight:600}
 .body{padding-top:30px;padding-bottom:40px}.sec{margin:0 0 44px;scroll-margin-top:60px}.sh{margin:0 0 14px}.sh h2{margin:0;font-size:23px;line-height:1.2;letter-spacing:-.01em;color:var(--ink)}
 .sh p{margin:5px 0 0;color:var(--muted);max-width:68ch;font-size:14.5px}
+.sh{position:relative}.simt{position:absolute;right:0;top:2px;padding:0 9px;border:1px solid #FEC84B;border-radius:999px;background:#FFFAEB;color:#93370D;font-size:12px;font-weight:700;line-height:22px}
 .card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 22px;box-shadow:var(--shadow);min-width:0}
 .card h3{margin:0 0 3px;font-size:16.5px;color:var(--ink)}.card .sub,.a-ev,.a-do,.note span,ul.plain li{max-width:72ch}.card h3.h3b{margin-top:24px;padding-top:18px;border-top:1px solid var(--line2)}.card .sub{margin:0 0 14px;font-size:13.5px;color:var(--muted);max-width:78ch}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.g2w{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:16px}
@@ -2238,7 +3022,7 @@ ol.actions li:first-child{border-top:0;padding-top:4px}ol.actions li:before{cont
 .mc{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:10px;align-items:end;height:250px;padding-top:6px}
 .mcol{display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-width:0;text-align:center}
 .mv{font-size:12.5px;font-weight:700;color:var(--ink);white-space:nowrap;margin-bottom:4px}.mv small{display:block;font-weight:600;color:var(--muted);font-size:12px}
-.mtrack{position:relative;flex:none;height:var(--h);min-height:2px;margin:0 14%}.mtrack i{position:absolute;left:0;right:0;bottom:0;border-radius:5px 5px 0 0;background:var(--chart)}
+.mtrack{position:relative;flex:none;height:calc(var(--h)*.84);min-height:2px;margin:0 14%}.mtrack i{position:absolute;left:0;right:0;bottom:0;border-radius:5px 5px 0 0;background:var(--chart)}
 .mcol.review .mtrack i{background:var(--accent2)}.mcol.partial .mtrack i.mb{background:repeating-linear-gradient(135deg,var(--chart) 0 6px,var(--chart-soft) 6px 9px)}
 .mtrack i.fc{background:none;border:2px dashed var(--chart);border-bottom:0}.mcol.zero .mtrack i{background:var(--line)}
 .mx{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:10px;border-top:1px solid #C6CFD8;margin-top:0;padding-top:6px;font-size:12.5px;color:var(--muted);text-align:center}
@@ -2306,6 +3090,21 @@ tr.ua .rn b,tr.ua .pick{font-style:italic}tr.tot>td{background:var(--soft);font-
 .lvl li:first-child{border-top:0}.lvl li:before{content:counter(l);font-weight:700;color:var(--muted);font-size:12.5px}.lvl li.z{color:var(--muted)}.lvl li b{white-space:nowrap;color:var(--ink)}.lvl li.ua:before{content:"\\2014"}
 .pkey{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:4px 0 10px}.pkey code{font-size:17px;font-weight:700;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:2px 10px}
 .pkey .arrow{color:var(--muted)}.card p.why{margin:0 0 4px;font-size:14px;max-width:72ch}.svs.pk{margin:6px 0 4px}.svs.pk b{font-size:21px}.svs.pk .tot b{font-size:26px}
+.bcl{list-style:none;margin:0;padding:0;display:grid;gap:12px}.bcl>li{border:1px solid var(--line);border-left:4px solid var(--info-bar);border-radius:12px;padding:14px 16px}
+.bcl>.c-critical{border-left-color:var(--crit-bar)}.bcl>.c-high{border-left-color:var(--high-bar)}.bcl>.c-medium{border-left-color:var(--medium-bar)}.bcl>.c-low{border-left-color:var(--low-bar)}
+.bc-h{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.bc-h b{font-size:16px;color:var(--ink);overflow-wrap:anywhere}.bc-h small{flex-basis:100%;color:var(--muted);font-size:13px}
+.bc-b{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px 34px;margin-top:12px}.bc-b dl{display:grid;gap:9px;margin:0;align-content:start}.bc-b dl.wide{grid-column:1/-1}.bc-b .wide dd{max-width:none}.wide .drv{display:flex;flex-wrap:wrap;gap:2px 28px}
+.bc-b dt{font-size:12.5px;font-weight:600;color:var(--muted)}.bc-b dd{margin:1px 0 0;font-size:14px;color:var(--text);max-width:66ch;overflow-wrap:anywhere}.bc-b dd b{color:var(--ink)}.bc-b dd small{color:var(--muted);font-size:12.5px}
+.gl{display:grid;grid-template-columns:70px minmax(0,1fr) 54px;gap:0 12px;align-items:center;font-size:13.5px;margin-bottom:10px}.gl>span{color:var(--muted);font-weight:600}.gl>b{text-align:right;color:var(--ink);font-size:16px;white-space:nowrap}
+.gl>small{grid-column:2/-1;color:var(--muted);font-size:12.5px;margin-top:19px}.gl.nil>small{margin-top:0}
+.ga{position:relative;height:12px;border-radius:999px;background:var(--line2)}.ga i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--chart)}.ga i.w{background:var(--medium-bar)}.ga i.x{background:var(--crit-bar)}
+.ga em{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#98A2B3;font-style:normal}.ga em.on{background:var(--ink)}.ga em span{position:absolute;top:20px;left:1px;transform:translateX(-50%);font-size:11.5px;color:var(--faint);line-height:1}
+.ga em.on span{color:var(--ink);font-weight:600}.bc-n{margin:10px 0 0;font-size:13px;color:var(--muted)}.bc-n.warn{color:#7A2E0E;font-weight:600}.drv{list-style:none;margin:0;padding:0}.drv li{padding:2px 0}
+.acs{display:flex;gap:4px;align-items:center}.acs+.acs{margin-top:5px}.acs>span:first-child{flex:none;width:56px;font-size:12.5px;color:var(--muted)}
+.ac{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:50px;border-radius:6px;padding:0 5px;font-size:12px;font-weight:600;line-height:20px;white-space:nowrap;border:1px dashed #D9938B;color:var(--up);background:#fff}
+.ac.on{border:1px solid #ABEFC6;background:#ECFDF3;color:#085D3A}.ac:before{content:"\u2212"}.ac.on:before{content:"\u2713"}.told{overflow-wrap:anywhere;font-size:13px}.told div+div{margin-top:3px}.acn{margin-top:4px;max-width:270px}
+.st-deny,.st-modify{background:#DCFAE6;color:#085D3A}.st-audit,.st-not_enforced{background:var(--low-bg);color:var(--low)}.st-none{background:#FEF0C7;color:#93370D}.st-disabled,.st-unneeded{background:#EAECF0;color:#344054}
+table.gr td:first-child{min-width:260px;max-width:360px}table.gr td:last-child{min-width:230px}.nb{white-space:nowrap}.need span+span{margin-left:2px}
 footer{background:var(--bar);color:var(--bar-muted);font-size:12.5px;padding:18px 0}footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
 @media (max-width:1200px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.g2w{grid-template-columns:minmax(0,1fr)}.svs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media screen and (max-width:960px){.hero-in{grid-template-columns:minmax(0,1fr)}.g2{grid-template-columns:minmax(0,1fr)}.tt{display:none}}
@@ -2315,7 +3114,8 @@ footer{background:var(--bar);color:var(--bar-muted);font-size:12.5px;padding:18p
 .secnav .wrap{gap:8px}.secnav .links{padding-right:40px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}
 .pf{padding-right:8px}.pf label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.pf select{max-width:44vw;font-size:13px}
 table.pt td:first-child{min-width:0}.pfi{padding:11px 13px}table.stk.pt tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:14px}table.stk.pt td:first-child{grid-column:1/-1;margin-bottom:2px}table.stk.pt td:first-child:before{content:none}table.stk.pt td .nw{display:inline}.svs.s3,.svs.pk{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.card{padding:16px 15px;border-radius:14px}ol.actions li{grid-template-columns:30px minmax(0,1fr)}.a-side{grid-column:2;text-align:left}.a-sv{font-size:16px}
+.ga em.l span{transform:translateX(-85%)}.ga em.r span{transform:translateX(-15%)}.bc-b{grid-template-columns:minmax(0,1fr);gap:12px}table.gr td:first-child,table.gr td:last-child{min-width:0;max-width:none}.acs>span:first-child{width:auto;min-width:54px}.acn{max-width:none}
+.simt{position:static;display:inline-block;margin-top:6px}.card{padding:16px 15px;border-radius:14px}ol.actions li{grid-template-columns:30px minmax(0,1fr)}.a-side{grid-column:2;text-align:left}.a-sv{font-size:16px}
 .mc{gap:4px;height:210px}.mx{gap:4px}.mtrack{margin:0 6%}.dc{margin-left:38px;height:190px}.dgrid span{left:-38px}.dx{margin-left:38px}
 .hb{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}.hb .t{grid-column:1/-1;grid-row:2}.hb .d{grid-column:2;grid-row:3;text-align:right}.mv,.mx{font-size:12px}
 .svs{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.svs .tot{grid-column:1/-1}.filters input,.filters select{min-width:0;flex:1 1 140px}.fcount{margin-left:0;width:100%}
@@ -2325,15 +3125,15 @@ table.stk td{border:0;padding:2px 0;text-align:left!important;white-space:normal
 #reg td{display:block;border:0;padding:0;flex:1 1 100%}#reg td.c1,#reg td.c2{flex:0 0 auto}#reg td.n{text-align:left}#reg tr.f-hide,#reg tr.pg{display:none}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pbtn{transition:none}}
 @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html{scroll-behavior:auto}body{background:#fff;font-size:12.5px}
-.secnav,.filters,.pbtn,.more,.skip{display:none!important}.wrap{max-width:none;padding:0 4mm}a{color:inherit;text-decoration:none}
+.secnav,.filters,.pbtn,.more,.skip{display:none!important}.top,main{zoom:.86}.wrap{max-width:none;padding:0 4mm}.wrap.body{padding-top:16px}a{color:inherit;text-decoration:none}
 .top .wrap{min-height:44px}.hero{padding:20px 0 70px}.sb{display:none}.pl-only{display:inline}a.pl,.a-ln{display:none}.hero-in{grid-template-columns:minmax(0,1fr) 230px;gap:16px 24px}h1{font-size:27px}.lead{font-size:14px}
 .verdict{padding:12px 14px}.verdict b{font-size:20px}.kpis{grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:-54px}.kpi{padding:10px 11px;box-shadow:none}
 .kpi .v{font-size:19px}.kpi .v small{font-size:11px}.kpi .l{font-size:11.5px}.kpi .s{font-size:11px}.card,.svs div{box-shadow:none}.card{padding:14px 16px}
-main{padding:16px 0 0}.sec{margin:0 0 20px}.sh,.card h3,.card .sub{break-after:avoid}.kpi,.verdict,ol.actions li,tr,.hb,.ud li,.note,.svs div,.mc,.dc,.pm{break-inside:avoid}
+main{padding:16px 0 0}.sec{margin:0 0 20px}.sh,.card h3,.card .sub{break-after:avoid}.kpi,.verdict,ol.actions li,tr,.hb,.ud li,.note,.svs div,.mc,.dc,.pm,.bcl>li{break-inside:avoid}
 #reg .ev,#reg .do{font-size:11.5px}#reg td{padding:6px 8px}tr.xr[hidden]{display:table-row!important}.morerow{display:none!important}
 .g2,.g2w{grid-template-columns:minmax(0,1fr)}.tw{overflow:visible!important;background:none}thead{display:table-header-group}#reg{min-width:0;table-layout:auto}#reg col{width:auto!important}
-#reg tr.pg{display:table-row}.sh:after{content:"";display:block;height:140px;margin-bottom:-140px}#trend{break-before:page}table.bt td:first-child{min-width:170px}table.bt .rn b,table.bt .rn small{overflow-wrap:normal}.svs{break-inside:avoid}.a-t b,.ud b,#reg td>b,.rn b,.hb .n1{overflow-wrap:break-word}
-.pfb .btn{display:none}.pick{color:inherit;text-decoration:none}tr.sel>td{background:none}.pfi{margin-bottom:14px}table.pt{font-size:11.5px}table.pt td:first-child{min-width:150px}table.pt th{white-space:normal;font-size:10.5px}table.pt td,table.pt th{padding:6px 5px}table.pt .mtr{min-width:48px}
+#reg tr.pg{display:table-row}.sh:after{content:"";display:block;height:140px;margin-bottom:-140px}#trend,#budgets,#register{break-before:page}table.bt td:first-child{min-width:170px}table.bt .rn b,table.bt .rn small{overflow-wrap:normal}.svs{break-inside:avoid}.a-t b,.ud b,#reg td>b,.rn b,.hb .n1{overflow-wrap:break-word}
+table.gr td:first-child,table.gr td:last-child{min-width:0}table.gr,table.bud,table.tg{table-layout:fixed;font-size:11.5px}table.gr td,table.gr th,table.bud td,table.bud th{padding:6px 5px}.tg .mtr{min-width:0}.tg .nb{white-space:normal}.gr .st,.tg .st{padding:0 5px;font-size:10.5px;line-height:18px}table.gr th,table.bud th{white-space:normal;font-size:10px}.gr th:nth-child(1){width:29%}.gr th:nth-child(2){width:16%}.gr th:nth-child(3){width:17%}.gr th:nth-child(4){width:14%}.gr small,.gr .small{font-size:11px}.bud th:nth-child(1){width:17%}.bud th:nth-child(2){width:12%}.bud th:nth-child(5){width:13%}.bud th:nth-child(6){width:18%}.bud th:nth-child(7){width:15%}.bud .nw{white-space:normal}.bud .mtr{min-width:0}.bud .acs{flex-wrap:wrap;gap:1px 3px}.bud .acs>span:first-child{width:100%;font-size:10.5px}.bud .sev,.bud .st{padding:0 5px;font-size:10.5px;line-height:18px}.bud .ac{min-width:0;padding:0 3px;font-size:10.5px;line-height:17px}.bud .told,.bud small,.bud .small{font-size:11px}.acn{max-width:190px}.svs.cnt{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.svs.cnt div{padding:10px 12px}.svs.cnt span{font-size:12px}.ga em.l span{transform:translateX(-85%)}.ga em.r span{transform:translateX(-15%)}.bc-b dd,.bc-h small{font-size:12px}.bcl>li{padding:10px 12px}.pfb .btn{display:none}.pick{color:inherit;text-decoration:none}tr.sel>td{background:none}.pfi{margin-bottom:14px}table.pt{font-size:11.5px}table.pt td:first-child{min-width:150px}table.pt th{white-space:normal;font-size:10.5px}table.pt td,table.pt th{padding:6px 5px}table.pt .mtr{min-width:48px}
 footer{display:none}}
 """
 WORDMARK = ('<span class="wm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 3h5.6l6.2 18h-4.5l-1.5-4.6H8.4L9.9 12h3.8L12 6.6 6.4 21H2z" '
@@ -2482,7 +3282,7 @@ def render_actions(s, empty_key="act_none"):
     for f in s["actions"]:
         saving = (f'<span class="a-sv">{esc(money(f["saving"], cur, 0 if f["saving"] >= 1000 else 2))}<small>{esc(t("per_month_unit"))}</small></span>'
                   if f["saving"] else "")
-        where = f'<span class="a-wh">{esc(f["scope"])}</span>' if f["scope"] else ""
+        where = f'<span class="a-wh">{esc(capital(f["scope"]))}</span>' if f["scope"] else ""
         if f["link"]:
             where += f'<a class="a-ln" href="{esc(f["link"])}"{NEW_TAB}>{ICON_EXT}{esc(t("open_portal"))}</a>'
         items.append(f'<li><div><div class="a-t">{sev_pill(f["severity"])}<b>{esc(f["title"])}</b></div><p class="a-ev">{esc(f["evidence"])}</p>'
@@ -2550,32 +3350,178 @@ def render_changes(s):
     return f'<div class="g2">{left}{right}</div>'
 
 
+STEP_TONE = {"actual_50": "low", "forecast_90": "medium", "actual_80": "medium", "forecast_110": "high", "actual_100": "critical"}
+
+
+def status_pill(status):
+    tone = {"over": "critical", "forecast_over": "high", "risk": "medium"}.get(status)
+    return (f'<span class="sev sev-{tone}">{esc(t("bs_" + status))}</span>' if tone
+            else f'<span class="st st-{"complete" if status == "ok" else "not_configured"}">{esc(t("bs_" + status))}</span>')
+
+
+def tiles(cells):
+    """Summary strip, first tile highlighted: [(value, label, note)]."""
+    out = ""
+    for i, (value, label, note) in enumerate(cells):
+        out += f'<div{" class=tot" if i == 0 else ""}><b>{esc(value)}</b><span>{esc(label)}{("<br>" + esc(note)) if note else ""}</span></div>'
+    return f'<div class="svs cnt">{out}</div>'
+
+
+def gauge(kind, value, amounts, marks, cur):
+    """One lane: how much of the budget is spent or forecast, with the recommended thresholds marked."""
+    if value is None:
+        return f'<div class="gl nil"><span>{esc(t("bc_" + kind))}</span><small>{esc(t("bc_unknown"))}</small></div>'
+    top = max(125.0, min(value, 400.0) * 1.04)
+    limits = (100, 80) if kind == "actual" else (110, 90)
+    tone = "x" if value >= limits[0] else "w" if value >= limits[1] else ""
+    near = {m: side for low, high in zip(marks, marks[1:]) if (high - low) / top < 0.2 for m, side in ((low, " l"), (high, " r"))}
+    ticks = "".join(f'<em class="{"on" if value >= m else ""}{near.get(m, "")}" style="left:{100 * m / top:.1f}%"><span>{m}</span></em>' for m in marks)
+    return (f'<div class="gl"><span>{esc(t("bc_" + kind))}</span><div class="ga" aria-hidden="true"><i class="{tone}" style="width:{min(100.0, 100 * value / top):.1f}%"></i>{ticks}</div>'
+            f'<b>{esc(fpct(value))}</b><small>{esc(t("bc_of", v=money(amounts[0], cur), amount=money(amounts[1], cur)))}</small></div>')
+
+
+def budget_card(b):
+    cur, tone = b["currency"], STEP_TONE[b["step"]]
+    fresh = f'<span class="tag new">{esc(t("new_badge"))}</span>' if b["new_alert"] else ""
+    lanes = "".join(gauge(kind, b[value], (b[spent], b["amount"]), sorted(v for k, v in RECOMMENDED_ALERTS if k == kind), cur)
+                    for kind, value, spent in (("actual", "used_pct", "spent"), ("forecast", "forecast_pct", "forecast")))
+    drivers = ""
+    for d in b["drivers"]:
+        change = t("bc_newcost") if d["new"] else t("bc_growth", v=fpct(d["growth"], True)) if d["growth"] else ""
+        drivers += (f'<li><b>{esc(d["name"])}</b> <span class="nb">{esc(money(d["cost"], cur))} \u00b7 {esc(fpct(d["share"]))}</span>'
+                    f' <small>{esc(SEP.join(x for x in (d["service"], d["rg"], change) if x))}</small></li>')
+    drivers = f'<ul class="drv">{drivers}</ul>' if drivers else esc(b["drivers_note"])
+    total = sum(b["environment"].values())
+    env = ", ".join(t("bc_env_" + k, v=fpct(pct(b["environment"][k], total))) for k in ("prod", "nonprod", "unknown") if total and b["environment"].get(k, 0) > 0.004)
+    note = SEP.join(x for x in (t("bc_raised", d=fdate(b["raised"])) if b["raised"] else "", t("bc_told", v=told_text(b)) if b["fired"] else "",
+                                t("bc_unset", v=alert_label(b["step"])) if b["fired"] and not b["step_alert_set"] else "",
+                                t("bc_env", v=env) if env and b["step"] == "actual_100" else "") if x)
+    foot = (f'<p class="bc-n warn">{esc(t("bc_silent", v=alert_label(b["step"])))}</p>' if not b["fired"] else "") + (f'<p class="bc-n">{esc(note)}</p>' if note else "")
+    elapsed = t("bc_elapsed", v=fpct(b["elapsed_pct"])) if b["elapsed_pct"] is not None else ""
+    facts = "".join(f"<div><dt>{esc(t(label))}</dt><dd>{value}</dd></div>" for label, value in (
+        ("bc_who", f'<b>{esc(b["who"])}</b>'), ("bc_do", esc(b["do"])), ("bc_auto", esc(b["auto"]))))
+    return (f'<li class="c-{tone}"><div class="bc-h"><span class="sev sev-{tone}">{esc(capital(alert_label(b["step"])))}</span><b>{esc(b["name"])}</b>{fresh}'
+            f'<small>{esc(SEP.join(x for x in (capital(b["scope"]), grain_label(b["grain"]), elapsed) if x))}</small></div>'
+            f'<div class="bc-b"><div>{lanes}</div><dl>{facts}</dl><dl class="wide"><div><dt>{esc(t("bc_drivers"))}</dt><dd>{drivers}</dd></div></dl></div>{foot}</li>')
+
+
+def alert_chips(b):
+    if b["status"] == "ended":
+        return esc(EMDASH)
+    out = ""
+    for kind in ("actual", "forecast"):
+        chips = "".join(f'<span class="ac{" on" if x["set"] else ""}">{esc(fpct(x["threshold"], decimals=0))}<span class="vh"> {esc(t("al_set" if x["set"] else "al_missing"))}</span></span>'
+                        for x in sorted((x for x in b["recommended"] if x["type"] == kind), key=lambda x: x["threshold"]))
+        out += f'<div class="acs"><span>{esc(t("bc_" + kind))}</span>{chips}</div>'
+    off = sum(1 for n in b["notifications"] if not n["enabled"])
+    notes = [t("al_extra", v=", ".join(alert_label(x) for x in b["extra"]))] if b["extra"] else []
+    for kind in ("actual", "forecast"):
+        gaps = sum(1 for x in b["missing"] if x.startswith(kind))
+        over = sum(1 for n in b["notifications"] if n["type"] == kind) + gaps - MAX_ALERTS_PER_TYPE
+        if gaps and over > 0:
+            notes.append(tn("al_room", over, kind=t("bc_" + kind).lower()))
+    if off:
+        notes.append(t("al_off", n=off))
+    return out + (f'<div class="small muted acn">{esc(" ".join(notes))}</div>' if notes else "")
+
+
+def told_cell(b):
+    parts = ([", ".join(b["emails"])] if b["emails"] else []) + ([capital(t("told_role", v=", ".join(b["roles"])))] if b["roles"] else []) + (
+        [capital(t("told_group", v=", ".join(b["groups"])))] if b["groups"] else [])
+    return "".join(f"<div>{esc(x)}</div>" for x in parts) or f'<span class="muted">{esc(capital(t("told_nobody")))}</span>'
+
+
+def more_row(count, shown, columns):
+    return (f'<tr class="morerow"><td colspan="{columns}"><button class="btn" type="button" data-more>{esc(tn("show_more", count - shown))}</button></td></tr>' if count > shown else "")
+
+
 def render_budgets(s):
-    cur = s["currency"]
+    cur, c = s["currency"], s["budget_control"]
+    multi = len(s["scope"]["subscriptions"]) > 1
+    top = ""
+    if c["budgets"]:
+        cards = "".join(budget_card(b) for b in s["budgets"] if b["act_now"])
+        top = tiles([(str(c["act_now"]), tn("bc_act", c["act_now"]), ""), (str(c["half_spent"]), t("bc_half"), ""), (str(c["incomplete"]), t("bc_incomplete"), ""),
+                     (str(c["active_alerts"]), tn("bc_active", c["active_alerts"]), t("bc_older", n=c["older_alerts"]) if c["older_alerts"] else "")])
+        top += (f'<div class="card"><h3>{esc(t("bc_now_h"))}</h3><p class="sub">{esc(t("bc_now_sub"))}</p>'
+                + (f'<ul class="bcl">{cards}</ul>' if cards else f'<p class="empty">{esc(t("bc_now_none"))}</p>') + "</div>")
     rows = []
-    for b in s["budgets"]:
-        st = {"over": ("critical", t("bs_over")), "forecast_over": ("high", t("bs_forecast_over")), "risk": ("medium", t("bs_risk")), "ok": ("ok", t("bs_ok"))}[b["status"]]
-        pill = f'<span class="sev sev-{st[0]}">{esc(st[1])}</span>' if st[0] != "ok" else f'<span class="st st-complete">{esc(st[1])}</span>'
-        used = min(100, b["used_pct"] or 0)
-        fcp = b["forecast_pct"]
-        alerts = ", ".join(t("alerts_" + ("forecast" if k.startswith("forecast") else "actual"), v=fpct(v, decimals=0)) for k, v in b["alerts"]) or t("alerts_none")
-        rows.append(f'<tr><td data-h="{esc(t("budget_name"))}"><div class="rn"><b>{esc(b["name"])}</b><small>{esc(b["scope"])} \u00b7 {esc(grain_label(b["grain"]))}</small></div></td>'
+    for k, b in enumerate(s["budgets"]):
+        used, fcp = b["used_pct"] or 0, b["forecast_pct"]
+        forecast = (f'<div class="nw">{esc(money(b["forecast"], b["currency"]))} <span class="{"up" if fcp >= 100 else "muted"} small">{esc(fpct(fcp))}</span></div>'
+                    f'<div class="mtr"><i class="{"x" if fcp >= 100 else "w" if fcp >= 90 else ""}" style="width:{min(100, fcp):.1f}%"></i></div>'
+                    if fcp is not None else f'<span class="muted">{esc(capital(t("unknown")))}</span>')
+        rows.append(f'<tr{" class=xr hidden" if k >= 15 else ""}><td data-h="{esc(t("budget_name"))}"><div class="rn"><b>{esc(b["name"])}</b><small>{esc(capital(b["scope"]) + SEP + grain_label(b["grain"]))}</small></div></td>'
                     f'<td class="n" data-h="{esc(t("budget_amount"))}">{esc(money(b["amount"], b["currency"]))}</td>'
-                    f'<td data-h="{esc(t("budget_spent"))}"><div class="nw">{esc(money(b["spent"], b["currency"]))} <span class="muted small">{esc(fpct(b["used_pct"]))}</span></div>'
-                    f'<div class="mtr"><i class="{"x" if used >= 100 else "w" if used >= 80 else ""}" style="width:{used:.1f}%"></i></div></td>'
-                    f'<td data-h="{esc(t("budget_forecast"))}"><div class="nw">{esc(money(b["forecast"], b["currency"]) if b["forecast"] is not None else EMDASH)} '
-                    f'<span class="{"up" if (fcp or 0) >= 100 else "muted"} small">{esc(fpct(fcp))}</span></div>'
-                    f'<div class="mtr"><i class="{"x" if (fcp or 0) >= 100 else "w" if (fcp or 0) >= 90 else ""}" style="width:{min(100, fcp or 0):.1f}%"></i></div></td>'
-                    f'<td data-h="{esc(t("budget_status"))}">{pill}</td><td data-h="{esc(t("budget_alerts"))}" class="small">{esc(alerts)}</td></tr>')
-    table = (f'<div class="tw"><table class="stk bt" aria-label="{esc(t("s_budgets"))}"><thead><tr><th scope="col">{esc(t("budget_name"))}</th><th scope="col" class="n">{esc(t("budget_amount"))}</th>'
-             f'<th scope="col">{esc(t("budget_spent"))}</th><th scope="col">{esc(t("budget_forecast"))}</th><th scope="col">{esc(t("budget_status"))}</th>'
-             f'<th scope="col">{esc(t("budget_alerts"))}</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>') if rows else f'<p class="empty">{esc(t("budget_none"))}</p>'
+                    f'<td data-h="{esc(t("budget_spent"))}"><div class="nw">{esc(money(b["spent"], b["currency"]))} <span class="{"up" if used >= 100 else "muted"} small">{esc(fpct(b["used_pct"]))}</span></div>'
+                    f'<div class="mtr"><i class="{"x" if used >= 100 else "w" if used >= 80 else ""}" style="width:{min(100, used):.1f}%"></i></div></td>'
+                    f'<td data-h="{esc(t("budget_forecast"))}">{forecast}</td><td data-h="{esc(t("budget_status"))}">{status_pill(b["status"])}</td>'
+                    f'<td data-h="{esc(t("budget_rec"))}">{alert_chips(b)}</td><td class="told" data-h="{esc(t("budget_told"))}">{told_cell(b)}</td></tr>')
+    heads = (("budget_name", ""), ("budget_amount", " class=n"), ("budget_spent", ""), ("budget_forecast", ""), ("budget_status", ""), ("budget_rec", ""), ("budget_told", ""))
+    table = (f'<div class="tw"><table class="stk bud" aria-label="{esc(t("bc_all_h"))}"><thead><tr>{"".join(f"<th scope=col{cls}>{esc(t(key))}</th>" for key, cls in heads)}</tr></thead>'
+             f'<tbody>{"".join(rows)}{more_row(len(rows), 15, 7)}</tbody></table></div>' if rows else f'<p class="empty">{esc(t("budget_none"))}</p>')
+    trs = []
+    for k, x in enumerate(s["cost_alerts"]):
+        name = capital(alert_label(alert_key(x["type"], x["threshold"]))) if x["type"] in ("actual", "forecast") else x["kind"] or t("al_other")
+        age = "" if x["current"] else f' <span class="tag">{esc(t("al_older"))}</span>'
+        spent = t("bc_of", v=money(x["spend"], x["currency"] or cur), amount=money(x["amount"], x["currency"] or cur))
+        trs.append(f'<tr{" class=xr hidden" if k >= 6 else ""}><td data-h="{esc(t("al_alert"))}"><b>{esc(name)}</b>{age}</td><td data-h="{esc(t("budget_name"))}"><div class="rn"><b>{esc(x["budget"] or EMDASH)}</b>'
+                   f'<small>{esc(SEP.join(y for y in (x["rg"], x["scope"] if multi else "") if y))}</small></div></td>'
+                   f'<td class="n" data-h="{esc(t("al_then"))}">{esc(spent)}</td><td class="n" data-h="{esc(t("al_raised"))}">{esc(fdate(x["created"]) or EMDASH)}</td></tr>')
+    alerts = (f'<div class="tw"><table class="stk" aria-label="{esc(t("bc_alerts_h"))}"><thead><tr><th scope="col">{esc(t("al_alert"))}</th><th scope="col">{esc(t("budget_name"))}</th><th scope="col" class="n">{esc(t("al_then"))}</th>'
+              f'<th scope="col" class="n">{esc(t("al_raised"))}</th></tr></thead><tbody>{"".join(trs)}{more_row(len(trs), 6, 4)}</tbody></table></div>' if trs else f'<p class="empty">{esc(t("bc_alerts_none"))}</p>')
     nb = "".join(f'<li><div><b>{esc(x["name"])}</b><div class="small muted">{esc(t("kpi_forecast", month=fmonth_name(s["periods"]["current_month"])))}: '
                  f'{esc(money(x["forecast"], cur))}</div></div><div class="r"><span class="small muted">{esc(t("nobudget_suggest"))}</span><br>'
                  f'<b>{esc(money(nice_ceiling((x["forecast"] or 0) * 1.1), cur, 0))}</b></div></li>' for x in s["no_budget"])
-    nobudget = (f'<div class="card mt"><h3>{esc(t("nobudget_h"))}</h3><p class="sub">{esc(t("nobudget_sub"))}</p>'
-                + (f'<ul class="ud">{nb}</ul>' if nb else f'<p class="empty">{esc(t("nobudget_none"))}</p>') + "</div>")
-    return f'<div class="card">{table}</div>{nobudget}'
+    return (f'{top}<div class="card{" mt" if top else ""}"><h3>{esc(t("bc_all_h"))}</h3><p class="sub">{esc(t("bc_all_sub"))}</p>{table}</div>'
+            f'<div class="g2w g2s mt"><div class="card"><h3>{esc(t("nobudget_h"))}</h3><p class="sub">{esc(t("nobudget_sub"))}</p>'
+            + (f'<ul class="ud">{nb}</ul>' if nb else f'<p class="empty">{esc(t("nobudget_none"))}</p>')
+            + f'</div><div class="card"><h3>{esc(t("bc_alerts_h"))}</h3><p class="sub">{esc(t("bc_alerts_sub"))}</p>{alerts}</div></div>')
+
+
+def state_pill(state):
+    return f'<span class="st st-{state}">{esc(t("gs_" + state))}</span>'
+
+
+def render_guardrails(s):
+    guard = s["guardrails"]
+    if guard is None:
+        return f'<div class="card"><p class="empty">{esc(t("gr_unread"))}</p></div>'
+    g = guard["summary"]
+    strip = tiles([(f'{g["assigned"]} / {g["total"]}', t("gr_assigned"), ""), (str(g["enforced"]), t("gr_enforced"), ""), (str(g["noncompliant"]), t("gr_noncompliant"), ""),
+                   (f'{g["tags_covered"]} / {g["tags_total"]}', t("gr_tags_required"), "")])
+
+    def reach(x):
+        if x["state"] == "none":
+            return esc(EMDASH)
+        inside = SEP + t("gr_initiative") if any(r["initiative"] for r in x["assignments"]) else ""
+        where = t("gr_subs", n=x["covered"], k=x["subscriptions"]) if x["covered"] else t("gr_rg_only") if any(r["scope_kind"] == "rg" for r in x["assignments"]) else EMDASH
+        return f'<div>{esc(where)}</div><div class="small muted">{esc(capital(name_list(x["scopes"], 3)) + inside)}</div>'
+
+    def failing(x):
+        if x["state"] in ("none", "disabled"):
+            return esc(EMDASH)
+        if x["noncompliant"] is None:
+            return f'<span class="muted">{esc(t("gr_pending"))}</span>'
+        return f'<b>{x["noncompliant"]}</b>' + (f'<div class="small muted">{esc(t("gr_examples", v=", ".join(x["examples"][:2])))}</div>' if x["examples"] else "")
+
+    rows = "".join(f'<tr><td data-h="{esc(t("gr_policy"))}"><div class="rn"><b>{esc(x["name"])}</b><small>{esc(x["why"])}</small></div></td>'
+                   f'<td data-h="{esc(t("gr_state"))}">{state_pill(x["state"] if x["needed"] or x["state"] not in ("none", "disabled") else "unneeded")}</td><td data-h="{esc(t("gr_scope"))}">{reach(x)}</td>'
+                   f'<td data-h="{esc(t("gr_failing"))}">{failing(x)}</td><td data-h="{esc(t("gr_next"))}" class="small">{esc(x["next"])}</td></tr>' for x in guard["policies"])
+    table = (f'<div class="tw"><table class="stk gr" aria-label="{esc(t("s_guardrails"))}"><thead><tr>'
+             + "".join(f'<th scope="col">{esc(t(key))}</th>' for key in ("gr_policy", "gr_state", "gr_scope", "gr_failing", "gr_next")) + f"</tr></thead><tbody>{rows}</tbody></table></div>")
+    trs = ""
+    for x in guard["tags"]:
+        required = [(x[key], t(label)) for key, label in (("required_rg", "gr_on_groups"), ("required_res", "gr_on_resources")) if x[key] != "none"]
+        need = "<br>".join(f'<span class="nb">{state_pill(state)} <span class="small muted">{esc(where)}</span></span>' for state, where in required) or state_pill("none")
+        bar = f'<div class="nw">{esc(fpct(x["cost_pct"]))}</div><div class="mtr"><i style="width:{x["cost_pct"]:.1f}%"></i></div>' if x["cost_pct"] is not None else esc(EMDASH)
+        trs += (f'<tr><td data-h="{esc(t("col_tag"))}"><div class="rn"><b>{esc(x["tag"])}</b>{("<small>" + esc(capital(name_list(x["scopes"], 2))) + "</small>") if x["scopes"] else ""}</div></td>'
+                f'<td data-h="{esc(t("gr_tag_required"))}">{need}</td><td data-h="{esc(t("gr_tag_inherited"))}">{state_pill(x["inherited"])}</td>'
+                f'<td data-h="{esc(t("gr_failing"))}">{x["noncompliant"] if x["noncompliant"] is not None else esc(EMDASH)}</td><td data-h="{esc(t("gr_tag_cost"))}">{bar}</td></tr>')
+    tags = (f'<div class="tw"><table class="stk tg" aria-label="{esc(t("gr_tags_h"))}"><thead><tr>'
+            + "".join(f'<th scope="col">{esc(t(key))}</th>' for key in ("col_tag", "gr_tag_required", "gr_tag_inherited", "gr_failing", "gr_tag_cost")) + f"</tr></thead><tbody>{trs}</tbody></table></div>")
+    return (f'{strip}<div class="card">{table}<div class="note">{ICON_INFO}<span>{esc(t("gr_rollout"))} {esc(t("gr_custom"))}</span></div></div>'
+            f'<div class="card mt"><h3>{esc(t("gr_tags_h"))}</h3><p class="sub">{esc(t("gr_tags_sub"))}</p>{tags}</div>')
 
 
 def pv_wrap(base, variants, fn):
@@ -2791,7 +3737,7 @@ def render_register(s, stem):
     rows = []
     for f in s["findings"]:
         q = " ".join((f["title"], f["evidence"], f["scope"], f["action"], t("cat_" + f["category"]), f.get("project", ""))).lower()
-        scope = esc(f["scope"] or "\u2014")
+        scope = esc(capital(f["scope"]) or "\u2014")
         if f["link"]:
             scope += f'<a class="pl blk" href="{esc(f["link"])}"{NEW_TAB}>{ICON_EXT}{esc(t("open_portal"))}</a>'
         rows.append(f'<tr data-sev="{f["severity"]}" data-rank="{SEV_RANK[f["severity"]]}" data-cat="{f["category"]}" data-saving="{f["saving"] or 0}" data-q="{esc(q)}"'
@@ -2916,7 +3862,7 @@ def render_html(s, stem="finops-review", logo=""):
     scope_chip = t("chip_mg", v=s["scope"]["management_group"]) + " \u00b7 " if s["scope"]["management_group"] else ""
     scope_chip += tn("chip_scope", len(subs))
     if s["provenance"] != "LIVE":
-        prov = f'<span class="sim">{esc(t("simulated"))}</span>'
+        prov = f'<span class="sim">{esc(t("simulated_on", d=fdate(per["today"])))}</span>'
     else:
         prov = f'<span class="warn">{esc(t("live_partial"))}</span>' if s["status"] != "ok" else f'<span>{esc(t("live"))}</span>'
     meta = [f'<span>{esc(scope_chip)}</span>', f'<span>{esc(t("metric_" + s["metric"]))} \u00b7 {esc(cur)}</span>',
@@ -2957,16 +3903,19 @@ def render_html(s, stem="finops-review", logo=""):
     variants = [it for it in pj["items"] if it["variant"]]
     if sum(1 for it in variants if not it["unallocated"]) < 2:
         variants = []
-    sec = [("actions", t("nav_actions"), len(s["actions"])), ("trend", t("nav_trend"), None), ("breakdown", t("nav_breakdown"), None),
+    sec = [("actions", t("nav_actions"), len(s["actions"])), ("budgets", t("nav_budgets"), s["budget_control"]["act_now"]), ("trend", t("nav_trend"), None), ("breakdown", t("nav_breakdown"), None),
            ("projects", t("nav_projects"), pj["named"]),
-           ("changes", t("nav_changes"), len(s["unusual"]) + len(s["jumps"]) + len(s["new"])), ("budgets", t("nav_budgets"), len(s["budgets"])),
+           ("changes", t("nav_changes"), len(s["unusual"]) + len(s["jumps"]) + len(s["new"])),
            ("savings", t("nav_savings"), sum(1 for x in s["savings"]["items"] if x["saving"] > 0) + len(s["commitment"]["items"])),
-           ("allocation", t("nav_allocation"), None), ("register", t("nav_register"), len(s["findings"])), ("coverage", t("nav_coverage"), None)]
+           ("guardrails", t("nav_guardrails"), len(s["guardrails"]["summary"]["missing"]) if s["guardrails"] else None), ("allocation", t("nav_allocation"), None), ("register", t("nav_register"), len(s["findings"])), ("coverage", t("nav_coverage"), None)]
     nav = "".join(f'<a href="#{k}"' + (f' aria-label="{esc(lbl)} ({n})"' if n else "") + f'>{esc(lbl)}' + (f'<small aria-hidden="true">{n}</small>' if n else "") + "</a>" for k, lbl, n in sec)
     filt = ""
     if variants:
         opts = "".join(f'<option value="{it["id"]}">{esc(it["name"])}</option>' for it in variants)
         filt = (f'<div class="pf"><label for="pf">{esc(t("pf_label"))}</label><select id="pf" autocomplete="off"><option value="">{esc(t("pf_all"))}</option>{opts}</select></div>')
+
+    # a screenshot of any section of the demo still says that its data is not real
+    simulated = f'<span class="simt">{esc(t("simulated_tag"))}</span>' if s["provenance"] != "LIVE" else ""
 
     def section(key, title, sub, body, mode=""):
         extra = ""
@@ -2974,12 +3923,13 @@ def render_html(s, stem="finops-review", logo=""):
             extra = f'<span class="pchip" hidden>{esc(t("pf_chip"))} <b></b></span>'
         elif variants and mode == "env":
             extra = pnote_html()
-        return f'<section class="sec" id="{key}" aria-labelledby="h-{key}"><div class="sh"><h2 id="h-{key}">{esc(title)}</h2><p>{esc(sub)}</p>{extra}</div>{body}</section>'
+        return f'<section class="sec" id="{key}" aria-labelledby="h-{key}"><div class="sh"><h2 id="h-{key}">{esc(title)}</h2>{simulated}<p>{esc(sub)}</p>{extra}</div>{body}</section>'
 
     fmap = {f["id"]: f for f in s["findings"]}
     have = s["totals"]["review"] is not None
     body = (section("actions", t("s_actions"), t("s_actions_sub"),
                     pv_wrap(render_actions(s), variants, lambda it: render_actions(dict(s, actions=[fmap[x] for x in it["actions"] if x in fmap]), "act_none_p")), "chip") +
+            section("budgets", t("s_budgets"), t("s_budgets_sub"), render_budgets(s), "env") +
             section("trend", t("s_trend"), t("s_trend_sub", n=TREND_MONTHS, d=len(s["daily"])),
                     f'<div class="g2w">{render_monthly(s)}{render_daily(s)}</div>' if have else f'<p class="empty">{esc(t("lead_nodata"))}</p>', "env") +
             section("breakdown", t("s_breakdown"), t("s_breakdown_sub", month=fmonth_name(review), prev=fmonth_name(prev)),
@@ -2987,8 +3937,8 @@ def render_html(s, stem="finops-review", logo=""):
             section("projects", t("s_projects"), t("s_projects_sub", month=fmonth_name(review), prev=fmonth_name(prev), pct=fpct(pj["allocated_pct"] or 0)),
                     render_projects(s, variants)) +
             section("changes", t("s_changes"), t("s_changes_sub"), render_changes(s), "env") +
-            section("budgets", t("s_budgets"), t("s_budgets_sub"), render_budgets(s), "env") +
             section("savings", t("s_savings"), t("s_savings_sub"), render_savings(s, variants), "chip") +
+            section("guardrails", t("s_guardrails"), t("s_guardrails_sub"), render_guardrails(s), "env") +
             section("allocation", t("s_allocation"), t("s_allocation_sub", month=fmonth_name(review), tags=", ".join(s["config"]["tags"]) or "\u2014"), render_allocation(s), "env") +
             section("register", t("s_register"), t("s_register_sub"), render_register(s, stem), "chip") +
             section("coverage", t("s_coverage"), t("s_coverage_sub"), render_coverage(s), "env"))
@@ -3000,7 +3950,8 @@ def render_html(s, stem="finops-review", logo=""):
                     f'<button class="btn" type="button" data-pclear>{esc(t("pf_clear"))}</button></div>')
         banner = '<div class="pfb" aria-live="polite">' + "".join(f'<div class="pv" data-pv="{it["id"]}" hidden>{banner_text(it)}</div>' for it in variants) + "</div>"
     title_text = (client + " \u00b7 " if client else "") + t("doc_title") + " \u00b7 " + fmonth(review)
-    footer_text = title_text + f' \u00b7 {s["generated_utc"][:10]} \u00b7 {t("internal")}'
+    footer_label = t("internal") if s["provenance"] == "LIVE" else t("simulated")
+    footer_text = title_text + f' \u00b7 {s["generated_utc"][:10]} \u00b7 {footer_label}'
     page_css = ('@page{size:A4;margin:11mm 10mm 14mm;@bottom-left{content:' + css_text(footer_text) + ';font:8pt "Segoe UI",system-ui,sans-serif;color:#475467}'
                 '@bottom-right{content:counter(page) " / " counter(pages);font:8pt "Segoe UI",system-ui,sans-serif;color:#475467}}')
     brand = (f'<img class="logo" src="{esc(logo)}" alt="{esc(client or t("product"))}">' if logo else WORDMARK.format(product=esc(t("product"))))
@@ -3014,7 +3965,7 @@ def render_html(s, stem="finops-review", logo=""):
             f'<title>{esc(title_text)}</title><style>{REPORT_CSS}{BRAND_CSS}{page_css}</style></head><body data-tbl="{esc(t("tbl"))}" data-scroll="{esc(t("scrolls"))}"><a class="skip" href="#main">{esc(t("skip"))}</a>'
             f'{top}<main id="main">{hero}<div class="wrap"><div class="kpis">{kpi_html}</div></div><nav class="secnav" aria-label="{esc(t("sections"))}"><div class="wrap">{filt}<div class="links">{nav}</div></div></nav>'
             f'<div class="wrap body">{banner}{body}</div></main><span id="newtab" class="vh">{esc(t("new_tab"))}</span><footer><div class="wrap"><span>{esc(t("footer", tool=TOOL_NAME, ver=TOOL_VERSION, gen=s["generated_utc"]))}</span>'
-            f'<span>{esc(client + SEP if client else "")}{esc(t("internal"))}</span></div></footer><script>{REPORT_JS}</script></body></html>')
+            f'<span>{esc(client + SEP if client else "")}{esc(footer_label)}</span></div></footer><script>{REPORT_JS}</script></body></html>')
 
 
 def _kpi_value(value):
@@ -3042,7 +3993,7 @@ def csv_cell(value):
     if value is None:
         return ""
     if isinstance(value, float):
-        value = f"{value:.2f}"
+        return f"{value:.2f}"  # a number is never a formula, also when it is negative
     text_value = str(value)
     if text_value[:1] in ("\t", "\r", "\n") or text_value.lstrip()[:1] in ("=", "+", "-", "@"):
         return "'" + text_value
@@ -3116,14 +4067,18 @@ def sharing_fields(root, paths, stem):
 
 
 def report_envelope(s, paths, root, stem):
+    """What the agent reads: the links first, because long results are cut."""
     links = sharing_fields(root, paths, stem)
-    out = {"status": s["status"], "operation": "report", "provenance": s["provenance"]}
-    out.update({k: v for k, v in links.items() if k.endswith("_url")})
-    out.update({key: str(path) for key, path in paths.items()})
+    urls = {k: v for k, v in links.items() if k.endswith("_url")}
+    out = {"status": s["status"], "operation": "report", "provenance": s["provenance"], **(urls or {key: str(path) for key, path in paths.items()})}
     out.update({"sharing_mode": links["sharing_mode"], "artifact_status": "written", "review_month": s["periods"]["review_month"],
-                "verdict": s["verdict"]["label"], "headline": s["headline"]["text"][:600], "kpis": kpis(s),
-                "top_actions": [compact_finding(f) for f in s["actions"][:5]], "actions_total": len(s["actions"]), "coverage": compact_coverage(s),
-                "read_only": True})
+                "verdict": s["verdict"]["label"], "headline": s["headline"]["text"][:600], "budget_control": control_headline(s, "alerts")[:400],
+                "guardrails": control_headline(s, "guardrails")[:300], "kpis": kpis(s), "top_actions": [compact_finding(f, 130) for f in s["actions"][:5]],
+                "actions_total": len(s["actions"]), "coverage": compact_coverage(s), "read_only": True})
+    while len(out["top_actions"]) > 3 and response_bytes(out) > TRANSPORT_BYTES:
+        out["top_actions"].pop()
+    if response_bytes(out) > TRANSPORT_BYTES:
+        out["kpis"]["projects"].pop("top", None)
     while out["top_actions"] and response_bytes(out) > TRANSPORT_BYTES:
         out["top_actions"].pop()
     if response_bytes(out) > TRANSPORT_BYTES:
@@ -3218,14 +4173,40 @@ SELF_TEST_ESTATE = [
     (2, "rg-security", "Microsoft Defender for Cloud", "microsoft.security/pricings", "VirtualMachines", "global", 6.1, "OnDemand", "", "flat"),
     (2, "rg-backup", "Backup", "microsoft.recoveryservices/vaults", "rsv-platform-weu", "eu west", 3.3, "OnDemand", "co", "flat"),
     (2, "rg-backup", "Storage", "microsoft.compute/snapshots", "snap-sql-migration-2025", "eu west", 0.21, "OnDemand", "", "flat"),
+    (2, "rg-devops", "Azure DevOps", "microsoft.visualstudio/account", "devops-platform", "global", 1.2, "OnDemand", "", "licences"),
 ]
-SELF_TEST_TAGS = {"c": {"costcenter": "CC-1001"}, "co": {"costcenter": "CC-1001", "owner": "web-platform", "environment": "prod"},
-                  "cm": {"costcenter": "CC-1001", "owner": "web-platform", "environment": "prod", "project": "Marketing site"},
-                  "e": {"environment": "dev", "owner": "dev-team"}, "o": {"owner": "network-team", "environment": "shared"}}
-SELF_TEST_RG_TAGS = {"rg-web-prod": {"project": "E-commerce web"}, "rg-sql-prod": {"project": "E-commerce web"}, "rg-aks-prod": {"project": "Customer API"},
-                     "rg-data-prod": {"costcenter": "CC-2002", "owner": "data-team", "project": "Data platform"}, "rg-ai-prod": {"project": "AI assistant"},
-                     "rg-network-hub": {"project": "Shared platform"}, "rg-monitoring": {"project": "Shared platform"},
-                     "rg-security": {"project": "Shared platform"}, "rg-backup": {"project": "Shared platform"}}
+SELF_TEST_MGS = [{"displayName": "Contoso landing zone", "name": "contoso-landing-zone"}, {"displayName": "Tenant root group", "name": "contoso-root"}]
+
+
+def self_test_today(now):
+    """The simulated data always ends on an 18th, so the budgets of the demo are at the same point of the month on any day."""
+    day = now.date()
+    return (day if day.day >= 18 else add_months(day, -1)).replace(day=18)
+
+
+# Tags on the resource itself (lower-case keys on purpose: tag names are not case-sensitive) and on the resource groups, with some gaps
+SELF_TEST_TAGS = {"c": {"costcenter": "CC-2002"}, "co": {"owner": "web-platform"}, "cm": {"owner": "web-platform", "project": "Marketing site", "application": "marketing-site"},
+                  "e": {"environment": "dev"}, "o": {"owner": "network-team"}}
+
+
+def self_test_tags(project="", application="", department="", cost_center="", environment="", owner=""):
+    values = {"Project": project, "Application": application, "Department": department, "CostCenter": cost_center, "Environment": environment, "Owner": owner}
+    return {k: v for k, v in values.items() if v}
+
+
+SELF_TEST_RG_TAGS = {
+    "rg-web-prod": self_test_tags("E-commerce web", "web-shop", "Digital", "CC-1001", "Production", "web-platform"),
+    "rg-sql-prod": self_test_tags("E-commerce web", "orders", "Digital", "CC-1001", "Production", "web-platform"),
+    "rg-aks-prod": self_test_tags("Customer API", "customer-api", "Technology", "CC-1002", "Production", "api-team"),
+    "rg-data-prod": self_test_tags("Data platform", "data-lake", "Data", "CC-2002", "Production", "data-team"),
+    "rg-ai-prod": self_test_tags("AI assistant", "assistant", "Technology", "", "Production"),
+    "rg-dev-apps": self_test_tags("", "", "Technology", "CC-3001", "Development", "dev-team"),
+    "rg-dev-sandbox": self_test_tags(environment="Sandbox"),
+    "rg-network-hub": self_test_tags("Shared platform", "network", "IT operations", "CC-9000", "Production"),
+    "rg-monitoring": self_test_tags("Shared platform", "monitoring", "IT operations", "CC-9000", "Production", "platform-team"),
+    "rg-security": self_test_tags("Shared platform", "", "IT operations", "", "Production"),
+    "rg-backup": self_test_tags("Shared platform", "backup", "IT operations", "CC-9000", "Production", "platform-team"),
+    "rg-devops": self_test_tags("Shared platform", "devops", "IT operations", "CC-9000", "Production", "platform-team")}
 SELF_TEST_AKS = "/subscriptions/{sub}/resourcegroups/rg-aks-prod/providers/microsoft.containerservice/managedclusters/aks-prod-weu"
 
 
@@ -3259,6 +4240,8 @@ def self_test_estate(periods):
                 cost += 182.0
             if pattern == "stopped" and d >= review_start - timedelta(days=20):
                 cost = daily * 1.0
+            if pattern == "licences" and d.day == 11:
+                cost += 30.0
             if cost > 0:
                 lines.append((sub, rg, svc, model, rid.lower(), loc, d, round(cost, 4), tags))
             d += timedelta(days=1)
@@ -3286,18 +4269,26 @@ class SelfTestOpener:
         self.periods = periods
         self.lines = self_test_estate(periods)
         self.calls = []
+        near = lambda value, step: float(round(value / step) * step)
+        prod, dev = SELF_TEST_SUBS[0][0], SELF_TEST_SUBS[1][0]
+        # amounts that put the forecast of these budgets at about 115%, 93% and 88% in a month of any length
+        self.amounts = {"budget-prod-monthly": near(self.spent(prod)[1] / 1.145, 50), "budget-cc-2002": near(self.spent(prod, only=self.tagged("CostCenter", "CC-2002"))[1] / 0.934, 5),
+                        "budget-dev": near(self.spent(dev)[1] / 0.885, 10), "budget-rg-dev-apps": 230.0, "budget-rg-devops": 62.0}
 
     def open(self, request, timeout=None):
         url = request.full_url
         path = urlsplit(url).path.lower()
         body = json.loads(request.data) if request.data else {}
         self.calls.append((request.get_method(), path))
+        sub = path.split("/")[2] if path.startswith("/subscriptions/") else ""
         if path.endswith("/microsoft.resourcegraph/resources"):
             return FakeResponse({"data": self.arg(body.get("query") or ""), "count": 0})
         if path.endswith("/microsoft.costmanagement/query"):
-            return FakeResponse(self.cost(path.split("/")[2], body))
+            return FakeResponse(self.cost(sub, body, path.split("/")[4] if "/resourcegroups/" in path else ""))
         if path.endswith("/microsoft.consumption/budgets"):
-            return FakeResponse({"value": self.budgets(path.split("/")[2] if path.startswith("/subscriptions/") else "")})
+            return FakeResponse({"value": self.budgets(sub)})
+        if path.endswith("/microsoft.costmanagement/alerts"):
+            return FakeResponse({"value": self.alerts(sub)})
         if path.endswith("/microsoft.consumption/tags"):
             return FakeResponse({"id": path + "/self-test", "name": "self-test", "type": "Microsoft.Consumption/tags",
                                  "properties": {"tags": [{"key": k, "value": []} for k in ("project", "costcenter", "owner", "environment")]}})
@@ -3310,14 +4301,45 @@ class SelfTestOpener:
             return ""
         return "Load testing" if rg == "rg-test-perf" else "Marketing site" if rid.endswith("/afd-web-prod") else ""
 
-    def cost(self, sub, body):
+    @staticmethod
+    def tagged(name, value):
+        return {"tags": {"name": name, "operator": "In", "values": [value]}}
+
+    @staticmethod
+    def matches(line, only):
+        """Budget filters: one tag, one dimension or several joined with "and"."""
+        for part in only.get("and") or ([only] if only else []):
+            kind, rule = next(iter(part.items()))
+            if kind == "tags":
+                group = "rg-aks-prod" if line[1].startswith("MC_") else line[1]
+                tags = {k.casefold(): v for k, v in {**SELF_TEST_RG_TAGS.get(group, {}), **SELF_TEST_TAGS.get(line[8], {})}.items()}
+                value = tags.get(rule["name"].casefold(), "")
+            else:
+                value = {"ResourceGroupName": line[1], "ServiceName": line[2]}.get(rule["name"], "")
+            if value.casefold() not in [v.casefold() for v in rule["values"]]:
+                return False
+        return True
+
+    def spent(self, sub, rg="", only=None):
+        """(actual cost of this month, forecast for the whole month) of a scope."""
+        start, today = self.periods["month_start"], self.periods["today"]
+        by_day = defaultdict(float)
+        for line in self.lines:
+            if line[0] == sub and line[6] >= start and (not rg or line[1].lower() == rg.lower()) and self.matches(line, only or {}):
+                by_day[line[6]] += line[7]
+        total = sum(by_day.values())
+        pace = sum(by_day.get(today - timedelta(days=k), 0.0) for k in range(7)) / 7
+        return round(total, 2), round(total + pace * (self.periods["month_end"] - today).days, 2)
+
+    def cost(self, sub, body, rg_scope=""):
         ds = body["dataset"]
         groups = [(g.get("type") or "Dimension", g["name"]) for g in ds.get("grouping", [])]
         start = parse_day(body["timePeriod"]["from"])
         end = parse_day(body["timePeriod"]["to"])
         agg = defaultdict(float)
-        for (lsub, rg, svc, model, rid, loc, d, cost, _tags) in self.lines:
-            if lsub != sub or not start <= d <= end:
+        for line in self.lines:
+            (lsub, rg, svc, model, rid, loc, d, cost, _tags) = line
+            if lsub != sub or not start <= d <= end or (rg_scope and rg.lower() != rg_scope) or not self.matches(line, ds.get("filter") or {}):
                 continue
             values = {"ResourceGroupName": rg, "ServiceName": svc, "PricingModel": model, "ResourceId": rid, "ResourceLocation": loc}
             when = f"{d.year:04d}-{d.month:02d}-01T00:00:00" if ds.get("granularity") == "Monthly" else int(d.strftime("%Y%m%d"))
@@ -3336,26 +4358,110 @@ class SelfTestOpener:
         return {"properties": {"columns": cols, "rows": rows, "nextLink": None}}
 
     def budgets(self, sub):
-        today = self.periods["today"]
-        if sub == SELF_TEST_SUBS[0][0]:
-            spent = sum(x[7] for x in self.lines if x[0] == sub and x[6] >= self.periods["month_start"])
-            return [{"id": f"/subscriptions/{sub}/providers/Microsoft.Consumption/budgets/budget-prod-monthly", "name": "budget-prod-monthly",
-                     "properties": {"amount": 4200.0, "timeGrain": "Monthly", "timePeriod": {"startDate": "2026-01-01T00:00:00Z"},
-                                    "currentSpend": {"amount": round(spent, 2), "unit": "USD"},
-                                    "forecastSpend": {"amount": round(spent / max(1, today.day) * calendar.monthrange(today.year, today.month)[1] * 1.04, 2), "unit": "USD"},
-                                    "notifications": {"a80": {"enabled": True, "threshold": 80, "thresholdType": "Actual"},
-                                                      "f100": {"enabled": True, "threshold": 100, "thresholdType": "Forecasted"}}}}]
-        if sub == SELF_TEST_SUBS[1][0]:
-            return [{"id": f"/subscriptions/{sub}/providers/Microsoft.Consumption/budgets/budget-dev", "name": "budget-dev",
-                     "properties": {"amount": 1100.0, "timeGrain": "Monthly", "currentSpend": {"amount": 236.4, "unit": "USD"},
-                                    "forecastSpend": {"amount": 742.0, "unit": "USD"},
-                                    "notifications": {"a90": {"enabled": True, "threshold": 90, "thresholdType": "Actual"}}}}]
+        """One budget per situation: decided by forecast, over, close to its limit, on pace, just created and ended."""
+        prod, dev, shared = (x for x, _ in SELF_TEST_SUBS)
+        five, tag = RECOMMENDED_ALERTS, self.tagged
+        action_group = f"/subscriptions/{sub}/resourceGroups/rg-monitoring/providers/microsoft.insights/actionGroups/"
+
+        def budget(name, alerts, amount=0.0, rg="", only=None, emails=(), roles=(), groups=(), new=False, ended=False):
+            total, projected = self.spent(sub, rg, only)
+            amount = self.amounts.get(name, amount)
+            window = {"startDate": f"{self.periods['today'].year - 1}-01-01T00:00:00Z"}
+            if ended:
+                window["endDate"] = (self.periods["month_start"] - timedelta(days=32)).isoformat() + "T00:00:00Z"
+            scope = f"/subscriptions/{sub}" + (f"/resourceGroups/{rg}" if rg else "")
+            return {"id": f"{scope}/providers/Microsoft.Consumption/budgets/{name}", "name": name, "type": "Microsoft.Consumption/budgets",
+                    "properties": {"amount": amount, "timeGrain": "Monthly", "category": "Cost", "timePeriod": window, "filter": only or {},
+                                   "currentSpend": {"amount": 0.0 if new or ended else total, "unit": "USD"}, "forecastSpend": None if new or ended else {"amount": projected, "unit": "USD"},
+                                   "notifications": {f"{kind}{value}": {"enabled": True, "operator": "GreaterThan", "threshold": float(value), "thresholdType": "Forecasted" if kind == "forecast" else "Actual",
+                                                                        "contactEmails": list(emails), "contactRoles": list(roles), "contactGroups": [action_group + g for g in groups]}
+                                                     for kind, value in alerts}}}
+
+        if sub == prod:
+            return [budget("budget-prod-monthly", five, emails=("finops@example.com", "head-of-digital@example.com"), roles=("Owner",)),
+                    budget("budget-cc-2002", five, only=tag("CostCenter", "CC-2002"), emails=("data-owner@example.com",)),
+                    budget("budget-app-web-shop", (("actual", 90),), 1250.0, only=tag("Application", "web-shop"), emails=("web-owner@example.com",)),
+                    budget("budget-campaign", (("actual", 80),), 300.0, only=tag("Project", "Landing campaign"), roles=("Contributor",), ended=True)]
+        if sub == dev:
+            return [budget("budget-dev", (("actual", 50), ("actual", 80), ("actual", 100)), roles=("Owner",)),
+                    budget("budget-rg-dev-apps", (("actual", 80), ("actual", 100)), rg="rg-dev-apps", emails=("dev-owner@example.com",), groups=("ag-finops-nonprod",)),
+                    budget("budget-load-testing", (("actual", 80), ("forecast", 100)), 100.0, only=tag("Project", "Load testing"), new=True, emails=("qa-owner@example.com",))]
+        if sub == shared:
+            return [budget("budget-rg-devops", (("actual", 50), ("actual", 80), ("actual", 100), ("forecast", 100)), rg="rg-devops", emails=("platform-owner@example.com",))]
         return []
+
+    def alerts(self, sub):
+        """Active alerts of this month, two that nobody dismissed in earlier months and one already dismissed."""
+        month, today = self.periods["month_start"], self.periods["today"]
+        prod, dev, shared = (x for x, _ in SELF_TEST_SUBS)
+
+        def alert(budget, kind, threshold, spend, created, months_back=0, status="Active"):
+            amount, start = self.amounts[budget], add_months(month, -months_back)
+            raised = shift_months(created, -months_back)
+            updated = month_end(start) if months_back else today
+            return {"id": f"/subscriptions/{sub}/providers/Microsoft.CostManagement/alerts/{budget}-{kind}-{threshold}-{start:%Y%m}", "name": f"{budget}-{kind}-{threshold}-{start:%Y%m}",
+                    "properties": {"definition": {"type": kind, "category": "Cost", "criteria": "CostThresholdExceeded"}, "status": status, "costEntityId": budget, "source": "Preset",
+                                   "creationTime": raised.isoformat() + "T09:12:00Z", "modificationTime": updated.isoformat() + "T09:12:00Z",
+                                   "details": {"timeGrainType": "Monthly", "periodStartDate": start.isoformat() + "T00:00:00Z", "threshold": threshold, "amount": amount, "unit": "USD",
+                                               "currentSpend": round(spend, 2)}}}
+
+        day = lambda n: month + timedelta(days=n - 1)
+        if sub == prod:
+            spent, tagged = self.spent(sub)[0], self.spent(sub, only=self.tagged("CostCenter", "CC-2002"))[0]
+            return [alert("budget-prod-monthly", "BudgetForecast", 0.9, spent, day(8)), alert("budget-prod-monthly", "Budget", 0.5, spent, day(14)),
+                    alert("budget-prod-monthly", "BudgetForecast", 1.1, spent, day(16)), alert("budget-cc-2002", "BudgetForecast", 0.9, tagged, day(16)),
+                    alert("budget-prod-monthly", "Budget", 0.8, 3486.2, day(24), 1), alert("budget-prod-monthly", "Budget", 0.5, 3486.2, day(15), 1, "Dismissed")]
+        if sub == dev:
+            spent = self.spent(sub, "rg-dev-apps")[0]
+            return [alert("budget-rg-dev-apps", "Budget", 0.8, spent, day(14)), alert("budget-rg-dev-apps", "Budget", 1.0, spent, today),
+                    alert("budget-dev", "Budget", 0.8, 603.4, day(26), 2)]
+        if sub == shared:
+            return [alert("budget-rg-devops", "Budget", 0.8, self.spent(sub, "rg-devops")[0], day(17))]
+        return []
+
+    def policies(self, query):
+        """A half-built set of guardrails: in force, in Audit, assigned without enforcement, inside an initiative and missing."""
+        (prod, _), (dev, _), (shared, _) = SELF_TEST_SUBS
+        group = "/providers/Microsoft.Management/managementGroups/contoso-landing-zone"
+        ids = {g["key"]: g["ids"] for g in GUARDRAILS}
+        res = lambda sub, rg, kind, name: f"/subscriptions/{sub}/resourcegroups/{rg}/providers/{kind}/{name}"
+        storage = "microsoft.storage/storageaccounts"
+        # definition, assignment, scope, enforcement, effect parameter, effect, tag, evaluated, resources that do not comply, initiative
+        plan = [
+            (ids["vm_sku"][0], "Approved VM sizes", group, "Default", "", "deny", "", 6, [res(dev, "rg-dev-sandbox", "microsoft.compute/virtualmachines", "vm-sandbox-gpu"),
+                                                                                         res(dev, "rg-dev-apps", "microsoft.compute/virtualmachines", "vm-dev-app01")], ""),
+            (ids["storage_sku"][0], "Approved storage SKUs", f"/subscriptions/{prod}", "Default", "Audit", "audit", "", 2, [res(prod, "rg-data-prod", storage, "stdatalakeprod")], ""),
+            (ids["locations"][0], "Landing zone baseline", group, "Default", "", "deny", "", 27, [], "baseline"),
+            (ids["not_allowed_types"][0], "Services that need approval", group, "DoNotEnforce", "Deny", "deny", "", 1, [res(shared, "rg-network-hub", "microsoft.network/azurefirewalls", "afw-hub-weu")], ""),
+            (ids["aks_limits"][0], "AKS limits", f"/subscriptions/{prod}/resourceGroups/rg-aks-prod", "Default", "Audit", "audit", "", 1,
+             [res(prod, "rg-aks-prod", "microsoft.containerservice/managedclusters", "aks-prod-weu")], ""),
+            ("96670d01-0a4d-4649-9c89-2d3abc0a5025", "Require CostCenter on resource groups", group, "Default", "", "deny", "CostCenter", 14,
+             [f"/subscriptions/{dev}/resourcegroups/{x}" for x in ("rg-dev-sandbox", "rg-test-perf")] + [f"/subscriptions/{shared}/resourcegroups/rg-security", f"/subscriptions/{prod}/resourcegroups/rg-ai-prod"], ""),
+            ("cd3aa116-8754-49c9-a813-ad46512ece54", "Inherit CostCenter", group, "Default", "", "modify", "CostCenter", 31, [res(prod, "rg-ai-prod", "microsoft.cognitiveservices/accounts", "aif-assistant-prod")], ""),
+            ("96670d01-0a4d-4649-9c89-2d3abc0a5025", "Require Owner on resource groups", group, "DoNotEnforce", "", "deny", "Owner", 14,
+             [f"/subscriptions/{dev}/resourcegroups/{x}" for x in ("rg-dev-sandbox", "rg-test-perf")] + [f"/subscriptions/{shared}/resourcegroups/rg-network-hub"], ""),
+            ("ea3f2387-9b95-492a-a190-fcdc54f7b070", "Inherit Environment if missing", f"/subscriptions/{prod}", "Default", "", "modify", "Environment", 13, [], ""),
+        ]
+        slug = lambda name: re.sub("[^a-z]+", "-", name.lower())
+        rows = [dict(zip(("defid", "name", "scope", "enforcement", "parameter", "effect", "tag", "evaluated", "failing", "initiative"), x)) for x in plan]
+        for x in rows:
+            x["assignment"] = f"{x['scope']}/providers/microsoft.authorization/policyassignments/{slug(x['name'])}".lower()
+        if "policyassignments'" in query:
+            return [{"id": x["assignment"], "defid": x["initiative"] or x["defid"], "target": "", "name": x["name"], "scope": x["scope"], "enforcement": x["enforcement"], "effect": x["parameter"],
+                     "tag": x["tag"], "notScopes": []} for x in rows]
+        if "summarize" in query:
+            return [{"defid": x["defid"], "assignment": x["assignment"], "scope": x["scope"], "effect": x["effect"], "initiative": x["initiative"], "sub": prod, "evaluated": x["evaluated"],
+                     "noncompliant": len(x["failing"])} for x in rows]
+        return [{"defid": x["defid"], "resource": r} for x in rows for r in x["failing"]]
 
     def arg(self, query):
         subs = SELF_TEST_SUBS
+        if query.startswith("policyresources"):
+            return self.policies(query)
+        if "summarize found=count()" in query:
+            return [{"id": "microsoft.datafactory/factories", "found": 1}, {"id": "microsoft.containerservice/managedclusters", "found": 1}]
         if query.startswith("resourcecontainers"):
-            rows = [{"id": f"/subscriptions/{s}", "type": "microsoft.resources/subscriptions", "name": n, "subscriptionId": s, "tags": {}, "state": "Enabled"} for s, n in subs]
+            rows = [{"id": f"/subscriptions/{s}", "type": "microsoft.resources/subscriptions", "name": n, "subscriptionId": s, "tags": {}, "state": "Enabled", "mgs": SELF_TEST_MGS} for s, n in subs]
             seen = set()
             for (sx, rg, *_rest) in SELF_TEST_ESTATE:
                 if (sx, rg) in seen:
@@ -3365,7 +4471,7 @@ class SelfTestOpener:
                              "name": rg, "subscriptionId": subs[sx][0], "resourceGroup": rg, "tags": dict(SELF_TEST_RG_TAGS.get(rg, {})),
                              "managedBy": SELF_TEST_AKS.format(sub=subs[sx][0]) if rg.startswith("MC_") else ""})
             return rows
-        if query.startswith("resources | where isnotempty(tags)"):
+        if query.startswith(("resources | where isnotempty(tags)", "resources | where id in~")):
             out, seen = [], set()
             for (sub, rg, svc, model, rid, loc, d, cost, tags) in self.lines:
                 if tags and rid not in seen:
@@ -3428,9 +4534,10 @@ class SelfTestOpener:
 
 
 # ------------------------- entry point -------------------------
-def run_review(config, now, opener=None, provenance="LIVE"):
+def run_review(config, now, opener=None, provenance="LIVE", view="", today=None):
+    """The monthly review or, for the alerts and guardrails views, only the reads they need."""
     started = time.monotonic()
-    periods = review_periods(now)
+    periods = review_periods(today or now.date())
     identity = None
     try:
         if opener is None:
@@ -3440,10 +4547,11 @@ def run_review(config, now, opener=None, provenance="LIVE"):
         else:
             token_source = lambda: "self-test"
         reader = Reader(token_source, started + MAX_COLLECTION_SECONDS, opener)
-        raw = collect(reader, config, periods)
+        light = view in LIGHT_VIEWS
+        raw = collect_light(reader, config, periods, view) if light else collect(reader, config, periods)
         stats = {"requests": reader.requests, "throttled": reader.throttled, "waited": reader.waited, "seconds": round(time.monotonic() - started, 1),
                  "identity": identity.check if identity else "self-test (no identity)"}
-        snapshot = build_snapshot(raw, config, periods, now, stats, provenance)
+        snapshot = light_snapshot(raw, config, periods, now, stats, view, provenance) if light else build_snapshot(raw, config, periods, now, stats, provenance)
         if provenance != "LIVE":
             for src in snapshot["coverage"]["sources"]:
                 if src["status"] == "complete":
@@ -3459,13 +4567,14 @@ def resources_for_csv(snapshot):
 
 
 def main(operation: str = "report", view: str = "summary", limit: int = 15, project: str = "", project_tag: str = "") -> dict:
-    """Read-only monthly Azure FinOps review of the configured subscriptions (or management group), with cost per project.
+    """Read-only Azure cost control and monthly FinOps review of the configured subscriptions (or management group), with cost per project.
 
     operation: report (HTML + JSON snapshot + findings CSV + cost-by-resource CSV + cost-by-project CSV), query (bounded chat view, no files)
-               or self_test (the full report from built-in SIMULATED data, no network, no configuration needed).
-    view (query only): summary | actions | anomalies | budgets | savings | resources | projects | allocation | coverage.
-    limit (query only): 1-50 rows.
-    project (query only): one project name; summary, actions, savings, resources and projects then show that project only.
+               or self_test (built-in SIMULATED data, no network, no configuration: the full report or, with a view, that chat view).
+    view: alerts (budgets, thresholds crossed, who acts, active cost alerts) and guardrails (cost and tag policies) read only what they need;
+          summary | actions | anomalies | budgets | savings | resources | projects | allocation | coverage run the whole review.
+    limit: 1-50 rows of a view.
+    project (views only): one project name; summary, actions, savings, resources and projects then show that project only.
     project_tag: tag name(s) that name the project for this run, comma-separated in priority order; overrides PROJECT_TAG_KEYS and detection.
     """
     try:
@@ -3475,11 +4584,14 @@ def main(operation: str = "report", view: str = "summary", limit: int = 15, proj
         if params["project_tag"]:
             config = dict(config, project_keys=params["project_tag"], project_source="parameter")
         now = utc_now()
+        only_view = params["operation"] == "query" or (self_test and params["view"] != "summary")
+        light = params["view"] if only_view else ""
         if self_test:
-            snapshot = run_review(dict(config, subscriptions=[s for s, _ in SELF_TEST_SUBS]), now, SelfTestOpener(review_periods(now)), "SIMULATED")
+            today = self_test_today(now)
+            snapshot = run_review(dict(config, subscriptions=[s for s, _ in SELF_TEST_SUBS]), now, SelfTestOpener(review_periods(today)), "SIMULATED", light, today)
         else:
-            snapshot = run_review(config, now)
-        if params["operation"] == "query":
+            snapshot = run_review(config, now, view=light)
+        if only_view:
             return query_view(snapshot, params)
         return write_report(snapshot, resources_for_csv(snapshot), config["logo"])
     except FinOpsError as exc:

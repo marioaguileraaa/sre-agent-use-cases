@@ -1,10 +1,13 @@
+import csv
 import json
 import os
 import re
 import shutil
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from support import TOOL, load_tool
 
@@ -16,10 +19,14 @@ class SelfTestOutputTests(unittest.TestCase):
         cls.cwd = os.getcwd()
         cls.work = Path(tempfile.mkdtemp(prefix="finops-test-"))
         os.chdir(cls.work)
+        cls.network = patch("socket.socket.connect", side_effect=AssertionError("unexpected network access"))
+        cls.network.start()
         cls.result = cls.tool.main(operation="self_test")
+        cls.snapshot = json.loads(Path(cls.result["snapshot_path"]).read_text(encoding="utf-8"))
 
     @classmethod
     def tearDownClass(cls):
+        cls.network.stop()
         os.chdir(cls.cwd)
         shutil.rmtree(cls.work, ignore_errors=True)
 
@@ -43,23 +50,64 @@ class SelfTestOutputTests(unittest.TestCase):
         self.assertIn("default-src 'none'", page)
         self.assertIn('<html lang="en">', page)
         self.assertIn("@page{size:A4", page)
-        self.assertIn("SIMULATED", page)
+        self.assertIn("SIMULATED data as of 18 ", page)
+        self.assertEqual(page.count("SIMULATED data (self-test)"), 2)  # the footer on screen and on every printed page
+        self.assertNotIn("Internal use", page)
         self.assertNotRegex(page, r"<link\b|<img[^>]+src=\"https?:|<script[^>]+src=|@import|url\(https?:")
         for href in re.findall(r'href="(https?://[^"]+)"', page):
             self.assertTrue(href.startswith(("https://portal.azure.com/", "https://learn.microsoft.com/")), href)
-        for section in ("actions", "trend", "breakdown", "projects", "changes", "budgets", "savings", "allocation", "register", "coverage"):
-            self.assertIn(f'id="{section}"', page)
+        order = [page.index(f'<section class="sec" id="{section}"') for section in ("actions", "budgets", "trend", "breakdown", "projects", "changes", "savings", "guardrails", "allocation", "register", "coverage")]
+        self.assertEqual(order, sorted(order))
+        for text in ("Who must act now", "Department head and Finance", "Recommended alerts", "Who is notified", "Cost guardrails", "it never stops or changes a resource"):
+            self.assertIn(text, page)
+
+    def test_the_simulated_estate_shows_every_situation_of_budgets_and_guardrails(self):
+        s = self.snapshot
+        self.assertEqual({b["step"] for b in s["budgets"]}, {"actual_100", "forecast_110", "actual_80", "forecast_90", "actual_50", ""})
+        self.assertEqual({b["level"] for b in s["budgets"]}, {"subscription", "resource_group", "tag"})
+        self.assertTrue(any(b["forecast"] is None and b["status"] == "ok" for b in s["budgets"]))
+        self.assertTrue(any(len(b["missing"]) == 5 for b in s["budgets"]) and any(not b["missing"] and b["status"] != "ended" for b in s["budgets"]))
+        self.assertEqual({x["state"] for x in s["guardrails"]["policies"]}, {"deny", "audit", "not_enforced", "none"})
+        self.assertTrue(s["budget_control"]["older_alerts"] and s["budget_control"]["active_alerts"] and s["no_budget"])
+        spent = {b["name"]: b["spent"] for b in s["budgets"]}
+        self.assertTrue(all(a["spend"] == spent[a["budget"]] for a in s["cost_alerts"] if a["current"]))  # an alert carries the spend of today
+        with Path(self.result["findings_csv_path"]).open(encoding="utf-8-sig", newline="") as stream:
+            findings = list(csv.DictReader(stream))
+        self.assertTrue({"budget", "governance"} <= {f["category"] for f in findings})
+        self.assertIn("Over budget: budget-rg-dev-apps", [f["title"] for f in findings])
+
+    def test_the_demo_looks_the_same_on_any_day(self):
+        steps = []
+        for moment in (datetime(2027, 1, 18, 12, tzinfo=timezone.utc), datetime(2027, 2, 2, 9, tzinfo=timezone.utc), datetime(2028, 2, 29, 23, tzinfo=timezone.utc)):
+            with patch.object(self.tool, "utc_now", return_value=moment):
+                out = self.tool.main(operation="self_test", view="alerts")
+            steps.append([(r["budget"], r.get("crossed", "").split(",")[0]) for r in out["rows"][:4]])
+        self.assertEqual(steps[0], steps[1])
+        self.assertEqual(steps[0], steps[2])
+
+    def test_every_view_of_the_demo_fits_the_answer_and_says_that_it_is_simulated(self):
+        for view in self.tool.VIEWS[1:]:
+            with self.subTest(view=view):
+                out = self.tool.main(operation="self_test", view=view, limit=50)
+                self.assertEqual((out["operation"], out["provenance"]), ("self_test", "SIMULATED"))
+                self.assertLessEqual(self.tool.response_bytes(out), self.tool.TRANSPORT_BYTES)
+                self.assertTrue(out["rows"])
+        out = self.tool.main(operation="self_test", view="alerts")
+        shown = [r["budget"] for r in out["rows"]] + out.get("not_shown", "").split(", ")
+        self.assertEqual(sorted(x for x in shown if x), sorted(b["name"] for b in self.snapshot["budgets"]))  # what does not fit is still named
+        self.assertTrue(all(r.get("told") or r.get("notifies") for r in out["rows"]))
 
     def test_csv_files_are_guarded_against_formula_injection(self):
         self.assertEqual(self.tool.csv_cell("=HYPERLINK(1)"), "'=HYPERLINK(1)")
         self.assertEqual(self.tool.csv_cell("-cmd"), "'-cmd")
+        self.assertEqual(self.tool.csv_cell(-13.184), "-13.18")  # a negative amount stays a number in a spreadsheet
         rows = Path(self.result["findings_csv_path"]).read_text(encoding="utf-8-sig").splitlines()
         self.assertTrue(rows[0].startswith("severity,category,title"))
         self.assertGreater(len(rows), 5)
 
     def test_snapshot_round_trips_and_query_views_fit_the_transport_budget(self):
         snapshot = json.loads(Path(self.result["snapshot_path"]).read_text(encoding="utf-8"))
-        self.assertEqual(snapshot["provenance"], "SIMULATED")
+        self.assertEqual((snapshot["provenance"], snapshot["version"]), ("SIMULATED", self.tool.TOOL_VERSION))
         self.assertEqual(len(snapshot["scope"]["subscriptions"]), 3)
         self.assertTrue(snapshot["unusual"] and snapshot["jumps"] and snapshot["new"] and snapshot["budgets"] and snapshot["no_budget"])
         for view in self.tool.VIEWS:
@@ -69,10 +117,12 @@ class SelfTestOutputTests(unittest.TestCase):
 
     def test_names_are_escaped_in_the_html(self):
         snapshot = json.loads(Path(self.result["snapshot_path"]).read_text(encoding="utf-8"))
-        snapshot["resources"][0]["name"] = '<img src=x onerror="alert(1)">'
+        evil = '<img src=x onerror="alert(1)">'
+        snapshot["resources"][0]["name"] = snapshot["budgets"][0]["name"] = snapshot["cost_alerts"][0]["budget"] = snapshot["guardrails"]["policies"][0]["scopes"][0] = evil
+        snapshot["budgets"][0]["emails"] = [evil]
         page = self.tool.render_html(snapshot)
-        self.assertNotIn('<img src=x onerror="alert(1)">', page)
-        self.assertIn("&lt;img src=x", page)
+        self.assertNotIn(evil, page)
+        self.assertGreaterEqual(page.count("&lt;img src=x"), 5)
 
 
 class ContractTests(unittest.TestCase):
@@ -87,7 +137,8 @@ class ContractTests(unittest.TestCase):
 
     def test_parameters_are_validated(self):
         self.assertEqual(self.tool.main(operation="delete")["error"]["code"], "invalid_parameter")
-        self.assertEqual(self.tool.main(operation="report", view="budgets")["error"]["code"], "invalid_combination")
+        for refused in ({"operation": "report", "view": "alerts"}, {"operation": "report", "limit": 5}, {"operation": "self_test", "limit": 5}, {"operation": "self_test", "project": "Shop"}):
+            self.assertEqual(self.tool.main(**refused)["error"]["code"], "invalid_combination", refused)
         self.assertEqual(self.tool.main(operation="query", limit=500)["error"]["code"], "invalid_parameter")
 
     def test_native_links_point_to_the_thread_files(self):
@@ -98,6 +149,20 @@ class ContractTests(unittest.TestCase):
         links = self.tool.sharing_fields(root, paths, stem)
         self.assertEqual(links["sharing_mode"], "native_ui")
         self.assertEqual(links["report_url"], f"/api/files/tmp/ThreadFiles/{thread}/finops-review-reports/{stem}.html")
+
+    def test_the_agent_reads_the_links_before_the_figures(self):
+        thread = Path("/root/sreagent/terminalRoot/tmp/ThreadFiles/0b6f2a3c-1d4e-4f50-8a9b-0c1d2e3f4a5b")
+        stem = "finops-review-2026-10-20261103T070000Z-0a1b2c3d"
+        today = self.tool.self_test_today(datetime(2026, 11, 20, tzinfo=timezone.utc))
+        config = dict(self.tool.validate_config(self_test=True), subscriptions=[s for s, _ in self.tool.SELF_TEST_SUBS])
+        snapshot = self.tool.run_review(config, datetime(2026, 11, 20, 7, tzinfo=timezone.utc), self.tool.SelfTestOpener(self.tool.review_periods(today)), "SIMULATED", "", today)
+        out = self.tool.report_envelope(snapshot, {k: thread / self.tool.OUTPUT_DIRECTORY / (stem + v) for k, v in self.tool.ARTIFACT_SUFFIXES.items()}, thread, stem)
+        self.assertEqual(list(out)[3:8], ["report_url", "snapshot_url", "findings_csv_url", "costs_csv_url", "projects_csv_url"])
+        self.assertEqual([k for k in out if k.endswith("_path")], [])
+        self.assertGreaterEqual(len(out["top_actions"]), 3)
+        self.assertIn("budgets need action", out["budget_control"])
+        self.assertIn("cost guardrails are assigned", out["guardrails"])
+        self.assertLessEqual(self.tool.response_bytes(out), self.tool.TRANSPORT_BYTES)
 
     def test_sidecar_token_claims_are_recognized(self):
         import base64
@@ -116,11 +181,23 @@ class ContractTests(unittest.TestCase):
             self.assertIn("chk_" + check, self.tool.TEXT)
             self.assertIn("a_idle_" + check, self.tool.TEXT)
             self.assertIn(f"'{check}'", source)
-        for prefix, values in (("sev_", self.tool.SEVERITIES), ("st_", ("complete", "partial", "denied", "error", "skipped", "not_configured", "simulated")),
+        steps = [self.tool.alert_key(kind, value) for kind, value in self.tool.RECOMMENDED_ALERTS]
+        for key in [f"pb_{step}_{part}" for step in steps for part in ("who", "do")] + [f"gr_{g['key']}{part}" for g in self.tool.GUARDRAILS for part in ("", "_why")]:
+            self.assertIn(key, self.tool.TEXT)
+        for prefix, values in (("sev_", self.tool.SEVERITIES), ("gs_", self.tool.POLICY_STATES + ("none", "unneeded")),
+                               ("bs_", ("over", "forecast_over", "risk", "ok", "ended", "not_started")),
+                               ("lvl_", ("management_group", "subscription", "resource_group", "tag", "filter")), ("st_", ("complete", "partial", "denied", "error", "skipped", "not_configured", "simulated")),
                                ("cat_", ("budget", "anomaly", "savings", "commitment", "allocation", "governance", "hygiene", "data")),
                                ("metric_", ("AmortizedCost", "ActualCost")), ("pm_", ("OnDemand", "Reservation", "SavingsPlan", "Spot"))):
             for value in values:
                 self.assertIn(prefix + value, self.tool.TEXT)
+
+    def test_nothing_is_left_unformatted_in_the_report(self):
+        today = self.tool.self_test_today(datetime(2026, 12, 20, tzinfo=timezone.utc))
+        config = dict(self.tool.validate_config(self_test=True), subscriptions=[s for s, _ in self.tool.SELF_TEST_SUBS])
+        snapshot = self.tool.run_review(config, datetime(2026, 12, 20, tzinfo=timezone.utc), self.tool.SelfTestOpener(self.tool.review_periods(today)), "SIMULATED", "", today)
+        visible = re.sub(r"(?s)<(style|script)\b.*?</\1>|<[^>]+>", " ", self.tool.render_html(snapshot))
+        self.assertEqual(re.findall(r"\{[a-z_]+\}|\b(?:pb|gr|gs|bc|bs|al|ch|lvl|told)_[a-z0-9_]+", visible), [])
 
 
 if __name__ == "__main__":

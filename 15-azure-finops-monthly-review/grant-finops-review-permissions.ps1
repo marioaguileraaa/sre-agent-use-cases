@@ -3,7 +3,7 @@
   Monthly Azure FinOps review with Azure SRE Agent.
   Grants the SRE Agent managed identity the READ-ONLY permission it needs:
     - Azure RBAC Reader on the subscriptions (or on a Management Group) to review. Reader includes the cost,
-      budget, Azure Advisor and Azure Resource Graph reads used by the tool.
+      budget, cost alert, Azure Policy, Azure Advisor and Azure Resource Graph reads used by the tool.
     - Optional (-IncludeCostManagementReader): Cost Management Reader on the same scopes, for organizations that
       want the cost role assigned explicitly.
   Returns the Client ID and the subscription IDs to paste into the tool code.
@@ -68,7 +68,7 @@ if ($PSCmdlet.ParameterSetName -eq "Agent") {
 $miSp = Invoke-Az @("ad","sp","show","--id",$IdentityClientId,"-o","json") | ConvertFrom-Json
 Write-Host "Identity: $($miSp.displayName)  ClientId: $IdentityClientId  ObjectId (SP): $($miSp.id)"
 
-Write-Step "2/4 Azure RBAC Reader (read only: costs, budgets, Advisor, Resource Graph)"
+Write-Step "2/4 Azure RBAC Reader (read only: costs, budgets, cost alerts, Policy, Advisor, Resource Graph)"
 $scopes = @()
 if ($ManagementGroupId) { $scopes += "/providers/Microsoft.Management/managementGroups/$ManagementGroupId" }
 foreach ($s in $SubscriptionIds) { if ($s) { $scopes += "/subscriptions/$s" } }

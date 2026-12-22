@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, timedelta
 
-from support import SUB_A, configure, load_tool, now
+from support import SUB_A, budget, configure, empty_raw, load_tool, now
 
 
 def daily_rows(start, end, per_day, extra=None):
@@ -30,16 +30,12 @@ class AnalysisTests(unittest.TestCase):
     def setUp(self):
         self.tool = load_tool()
         self.config = configure(self.tool)
-        self.periods = self.tool.review_periods(now())
+        self.periods = self.tool.review_periods(now().date())
         self.start, self.today = self.periods["daily_start"], self.periods["today"]
 
     def raw(self, daily=None, months=None, resources=None, **extra):
-        raw = {"subs": [SUB_A], "sub_names": {SUB_A: "Prod"}, "sub_tags": {}, "rgs": {}, "budgets": [], "tags": {}, "idle": [], "advisor": [],
-               "receipts": [], "skipped_subs": [], "invisible_subs": [],
-               "cost": {SUB_A: {"daily": daily if daily is not None else daily_rows(self.start, self.today, 100.0),
-                                "monthly": months if months is not None else [], "resources": resources if resources is not None else []}}}
-        raw.update(extra)
-        return raw
+        return empty_raw(cost={SUB_A: {"daily": daily if daily is not None else daily_rows(self.start, self.today, 100.0),
+                                       "monthly": months if months is not None else [], "resources": resources if resources is not None else []}}, **extra)
 
     def analyze(self, raw, config=None):
         return self.tool.analyze(raw, config or self.config, self.periods, now())
@@ -77,12 +73,6 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(a["totals"]["prev"], 2000.0)
 
     def test_budget_status_and_findings(self):
-        def budget(name, amount, spent, forecast=None):
-            props = {"amount": amount, "timeGrain": "Monthly", "currentSpend": {"amount": spent, "unit": "USD"},
-                     "notifications": {"n": {"enabled": True, "threshold": 80, "thresholdType": "Actual"}}}
-            if forecast is not None:
-                props["forecastSpend"] = {"amount": forecast, "unit": "USD"}
-            return {"name": name, "properties": props, "_scope": f"/subscriptions/{SUB_A}"}
         raw = self.raw(budgets=[budget("over", 1000, 1100, 1300), budget("fc", 1000, 500, 1200), budget("risk", 1000, 850, 880), budget("ok", 1000, 300, 600)])
         snapshot = self.tool.build_snapshot(raw, self.config, self.periods, now(), {})
         status = {b["name"]: b["status"] for b in snapshot["budgets"]}
@@ -143,7 +133,7 @@ class AnalysisTests(unittest.TestCase):
     def test_allocation_counts_resource_group_tags_only_with_inheritance(self):
         r1, r2 = rid("rg-a", "microsoft.compute/disks", "d1"), rid("rg-b", "microsoft.compute/disks", "d2")
         raw = self.raw(resources=[resource("2026-10", r1, 60.0), resource("2026-10", r2, 40.0)],
-                       tags={r1: {"CostCenter": "CC1", "Owner": "team-a", "environment": "prod"}},
+                       tags={r1: {"costcenter": "CC1", "OWNER": "team-a", "environment": "prod"}},
                        rgs={SUB_A: {"rg-b": {"name": "rg-b", "tags": {"costcenter": "CC2", "owner": "team-b", "Environment": "dev"}}}})
         self.assertEqual(self.analyze(raw)["allocation"]["all_pct"], 100.0)
         self.tool.TAG_INHERITANCE = False

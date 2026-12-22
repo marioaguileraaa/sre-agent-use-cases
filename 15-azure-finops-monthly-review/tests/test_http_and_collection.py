@@ -1,7 +1,7 @@
 import time
 import unittest
 
-from support import SUB_A, Response, ScriptedOpener, configure, http_error, load_tool, now
+from support import SUB_A, PathOpener, Response, ScriptedOpener, budget, configure, http_error, load_tool, now, resource_id, tag_filter
 
 QUERY_URL = f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.CostManagement/query?api-version=2025-03-01"
 ARG_URL = "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2024-04-01"
@@ -17,11 +17,17 @@ class AllowlistTests(unittest.TestCase):
         check("POST", ARG_URL)
         check("GET", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Consumption/budgets?api-version=2023-05-01")
         check("GET", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Consumption/tags?api-version=2023-05-01")
+        check("GET", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.CostManagement/alerts?api-version=2025-03-01")
+        check("POST", QUERY_URL.replace("/providers/Microsoft.CostManagement", "/resourceGroups/rg-a/providers/Microsoft.CostManagement"))
         for method, url in (("GET", QUERY_URL), ("DELETE", ARG_URL), ("PUT", ARG_URL),
                             ("POST", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Compute/virtualMachines/vm1/deallocate"),
                             ("POST", QUERY_URL.replace("https://", "http://")), ("POST", QUERY_URL.replace("management.azure.com", "evil.example.com")),
                             ("GET", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Consumption/budgets/../../x"),
-                            ("GET", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Consumption/tags/x")):
+                            ("GET", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Consumption/tags/x"),
+                            ("PATCH", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.CostManagement/alerts"),
+                            ("GET", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.CostManagement/alerts/one"),
+                            ("PUT", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Consumption/budgets/b1"),
+                            ("PUT", f"https://management.azure.com/subscriptions/{SUB_A}/providers/Microsoft.Authorization/policyAssignments/a1")):
             with self.subTest(method=method, url=url):
                 with self.assertRaises(self.tool.FinOpsError) as ctx:
                     check(method, url)
@@ -93,13 +99,14 @@ class ThrottlingAndPagingTests(unittest.TestCase):
 
     def test_collection_continues_when_one_cost_query_fails(self):
         config = configure(self.tool)
-        periods = self.tool.review_periods(now())
+        periods = self.tool.review_periods(now().date())
         containers = Response({"data": [{"id": f"/subscriptions/{SUB_A}", "type": "microsoft.resources/subscriptions", "name": "Prod", "subscriptionId": SUB_A}]})
         empty_arg = Response({"data": []})
         cost_ok = Response({"properties": {"columns": [{"name": "Cost"}, {"name": "UsageDate"}, {"name": "ServiceName"}, {"name": "PricingModel"},
                                                        {"name": "Currency"}], "rows": [[3.0, 20261101, "Storage", "OnDemand", "USD"]]}})
         tag_keys = Response({"properties": {"tags": []}})
-        script = [containers, empty_arg, empty_arg, empty_arg, Response({"value": []}), tag_keys, http_error(QUERY_URL, 403), cost_ok,
+        budgets_and_alerts, policies = [Response({"value": []})] * 2, [Response({"data": []}) for _ in range(4)]
+        script = [containers, empty_arg, empty_arg, empty_arg, *budgets_and_alerts, *policies, tag_keys, http_error(QUERY_URL, 403), cost_ok,
                   Response({"properties": {"columns": [], "rows": []}})]
         reader, _ = self.reader(script)
         raw = self.tool.collect(reader, config, periods)
@@ -109,6 +116,58 @@ class ThrottlingAndPagingTests(unittest.TestCase):
         snapshot = self.tool.build_snapshot(raw, config, periods, now(), {})
         self.assertEqual(snapshot["status"], "partial")
         self.assertTrue(any(f["category"] == "data" for f in snapshot["findings"]))
+
+
+class QuickViewTests(unittest.TestCase):
+    """alerts and guardrails read only what they need, and say what they could not read."""
+
+    def setUp(self):
+        self.tool = load_tool()
+        self.config = configure(self.tool)
+
+    def run_view(self, view, budgets=(), fail=None):
+        def answer(method, path, body):
+            if fail and fail in path:
+                return http_error(QUERY_URL, 403)
+            if path.endswith("microsoft.resourcegraph/resources"):
+                rows = [{"id": f"/subscriptions/{SUB_A}", "type": "microsoft.resources/subscriptions", "name": "Prod", "subscriptionId": SUB_A, "tags": {}}]
+                return {"data": rows if body["query"].startswith("resourcecontainers") else []}
+            if path.endswith("/budgets"):
+                return {"value": [{k: v for k, v in b.items() if k != "_scope"} for b in budgets]}
+            if path.endswith("/alerts"):
+                return {"value": []}
+            return {"properties": {"columns": [{"name": "Cost"}, {"name": "ResourceId"}, {"name": "ServiceName"}, {"name": "Currency"}],
+                                   "rows": [[30.0, resource_id("rg-a", "vm1", "microsoft.compute/virtualmachines"), "Virtual Machines", "USD"]]}}
+        opener = PathOpener(answer)
+        snapshot = self.tool.run_review(self.config, now(), opener, "LIVE", view)
+        return self.tool.query_view(snapshot, {"operation": "query", "view": view, "limit": 15}), opener
+
+    def test_alerts_reads_one_budget_list_and_only_the_costs_of_the_budgets_that_need_action(self):
+        out, opener = self.run_view("alerts", [budget("calm", 1000, 100, 200), budget("over", 100, 120, 200, rg="rg-a"), budget("tagged", 100, 95, 120, only=tag_filter("CostCenter", "CC-1"))])
+        # the list of the subscription already includes the budgets of its resource groups
+        self.assertEqual([p for m, p, _ in opener.calls if m == "GET"], [f"/subscriptions/{SUB_A}/providers/microsoft.consumption/budgets",
+                                                                        f"/subscriptions/{SUB_A}/providers/microsoft.costmanagement/alerts"])
+        costs = [(path, body["type"], body["dataset"].get("filter")) for _, path, body in opener.calls if path.endswith("/query")]
+        self.assertEqual(costs, [(f"/subscriptions/{SUB_A}/resourcegroups/rg-a/providers/microsoft.costmanagement/query", "ActualCost", None)] * 2 +
+                         [(f"/subscriptions/{SUB_A}/providers/microsoft.costmanagement/query", "ActualCost", tag_filter("CostCenter", "CC-1"))] * 2)
+        self.assertEqual([r["budget"] for r in out["rows"]], ["over", "tagged", "calm"])
+        self.assertIn("vm1", out["rows"][0]["drivers"])
+        self.assertEqual((out["no_monthly_budget"], out["no_monthly_budget_total"]), ([], 0))
+
+    def test_guardrails_uses_only_resource_graph_and_sees_what_is_assigned_above(self):
+        out, opener = self.run_view("guardrails")
+        self.assertEqual({(m, p) for m, p, _ in opener.calls}, {("POST", "/providers/microsoft.resourcegraph/resources")})
+        self.assertEqual([b["options"].get("authorizationScopeFilter") for _, _, b in opener.calls if "policyresources" in b["query"]], ["AtScopeAboveAndBelow"] * 3)
+        self.assertEqual((out["summary"]["assigned"], out["summary"]["tags_covered"]), (0, 0))
+
+    def test_a_denied_source_is_reported_and_is_never_a_zero(self):
+        out, _ = self.run_view("alerts", fail="/budgets")
+        self.assertEqual(out["status"], "error")
+        self.assertIn("budgets: denied", out["coverage"]["issues"][0])
+        out, _ = self.run_view("alerts", [budget("b", 1000, 900, 950)], fail="/alerts")
+        self.assertEqual((out["status"], len(out["rows"])), ("partial", 1))
+        out, _ = self.run_view("alerts", [budget("b", 1000, 900, 950)], fail="/query")
+        self.assertEqual(out["rows"][0]["drivers"], "Not available: see Coverage.")
 
 
 if __name__ == "__main__":
