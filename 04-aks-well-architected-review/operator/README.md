@@ -204,7 +204,7 @@ from that response; deployment verifies it against the actual version list.
 Repository checks (no cloud writes):
 
 ```powershell
-python -m unittest discover -s .\04-aks-well-architected-review\tests -p 'test_operator.py'
+python -m unittest discover -s ./04-aks-well-architected-review/tests -p 'test_operator.py'
 ```
 
 That command starts at the repository root. **Optional maintainer-only** Bicep
@@ -212,8 +212,8 @@ compilation starts in the copied operator directory with the approved
 toolchain; it is not ordinary customer reporting deployment:
 
 ```powershell
-az bicep build --subscription <APPROVED_LAB_SUBSCRIPTION_ID> --file .\low-cost-aks.bicep --outfile .\private-compiled-cluster.json
-az bicep build --subscription <APPROVED_LAB_SUBSCRIPTION_ID> --file .\daily-schedules.bicep --outfile .\private-compiled-schedules.json
+az bicep build --subscription <APPROVED_LAB_SUBSCRIPTION_ID> --file ./low-cost-aks.bicep --outfile ./private-compiled-cluster.json
+az bicep build --subscription <APPROVED_LAB_SUBSCRIPTION_ID> --file ./daily-schedules.bicep --outfile ./private-compiled-schedules.json
 ```
 
 Actual parser/function checks cover DST transitions, exact forecast math,
@@ -292,9 +292,9 @@ new-cluster kubeconfig/context. Never use `--admin`, SRE audit credentials,
 command invoke, or an original cluster's context:
 
 ```powershell
-az aks get-credentials --subscription <APPROVED_LAB_SUBSCRIPTION_ID> --resource-group rg-aks-sre-demo-small --name aks-sre-demo-small --file .\private-demo-kubeconfig --context case04-new-demo
-kubectl --kubeconfig .\private-demo-kubeconfig --context case04-new-demo apply -f .\demo-workload.yaml
-kubectl --kubeconfig .\private-demo-kubeconfig --context case04-new-demo rollout status deployment/tiny-http -n case04-demo --timeout=180s
+az aks get-credentials --subscription <APPROVED_LAB_SUBSCRIPTION_ID> --resource-group rg-aks-sre-demo-small --name aks-sre-demo-small --file ./private-demo-kubeconfig --context case04-new-demo
+kubectl --kubeconfig ./private-demo-kubeconfig --context case04-new-demo apply -f ./demo-workload.yaml
+kubectl --kubeconfig ./private-demo-kubeconfig --context case04-new-demo rollout status deployment/tiny-http -n case04-demo --timeout=180s
 ```
 
 If the human lacks the separately approved bounded data actions, stop.

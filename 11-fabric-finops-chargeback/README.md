@@ -124,7 +124,7 @@ In that tenant you need:
 
 Before it changes anything, the script checks the agent region, the Fabric quota, the Fabric license and the Fabric Administrator role, and says what is missing.
 
-Run it in [Azure Cloud Shell](https://shell.azure.com) with PowerShell. It already has Azure CLI, PowerShell 7 and Git:
+Run it in [Azure Cloud Shell](https://shell.azure.com) with PowerShell. It already has Azure CLI, PowerShell 7 and Git. The script asks you to sign in once more with a code. Some organizations block this; if yours does, run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
 
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases.git

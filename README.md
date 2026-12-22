@@ -43,7 +43,8 @@ The workload guides preserve **real annotated screenshots** where collected: red
 Every implementation guide (cases 00 to 16) also deploys with one PowerShell command, in Azure Cloud Shell or in
 PowerShell 7 with Azure CLI. The script creates the Azure SRE Agent with its managed identity, grants the case's
 read-only access and uploads its Python tool, skill, subagent and scheduled task; it takes about 5 minutes. Each
-guide's section **Deploy everything with one command (IaC)** lists what the case needs.
+guide's section **Deploy everything with one command (IaC)** lists what the case needs. In Cloud Shell the script asks
+you to sign in once more with a code, which some organizations block ([details](shared/iac/README.md#azure-cloud-shell)).
 
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases

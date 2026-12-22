@@ -323,6 +323,7 @@
       el("div", { class: "iac-body" },
         el("p", { class: "iac-note" },
           "Use Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI, signed in to the intended tenant and subscription. ",
+          "In Cloud Shell the script asks you to sign in once more with a code; if your organization blocks this, run it from PowerShell 7 on your computer. ",
           c.iac.needs ? `You need ${c.iac.needs} ` : "",
           "Deployment creates resources and role assignments; SRE Agent, model/runtime, monitoring and queries may incur costs. Read-only describes the running case, not its installation. ",
           el("a", { href: `${guideUrl}#${generated ? "deploy-a-generated-use-case-with-one-command-iac" : "deploy-everything-with-one-command-iac"}`, rel: "noopener" }, "Requirements and permissions", icon())),

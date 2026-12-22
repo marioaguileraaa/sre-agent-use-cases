@@ -105,6 +105,9 @@ below. It does not create, start or change any AKS cluster.
 Access Administrator** on the subscription (or the management group); and a region where Azure SRE Agent is available.
 The clusters can be in any region.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/04-aks-well-architected-review
@@ -1463,16 +1466,16 @@ An operator pastes the existing canonical tool; running a build or browser
 suite is not required to install it.
 
 ```powershell
-python .\04-aks-well-architected-review\build_tool.py
-python .\04-aks-well-architected-review\build_tool.py --check
-python -m pytest .\04-aks-well-architected-review\tests -q -p no:cacheprovider
+python ./04-aks-well-architected-review/build_tool.py
+python ./04-aks-well-architected-review/build_tool.py --check
+python -m pytest ./04-aks-well-architected-review/tests -q -p no:cacheprovider
 ```
 
 For the existing local Edge/Playwright browser gate:
 
 ```powershell
 $env:SRE_REPORT_BROWSER_TESTS = '1'
-python -m pytest .\04-aks-well-architected-review\tests\test_report_ui.py -q -p no:cacheprovider
+python -m pytest ./04-aks-well-architected-review/tests/test_report_ui.py -q -p no:cacheprovider
 ```
 
 `SRE_REPORT_UI_ACTUAL_MODEL` optionally points to a private complete normalized
@@ -1483,7 +1486,7 @@ paths.
 
 ```powershell
 Set-Location .\04-aks-well-architected-review
-python .\tests\offline_demo.py
+python ./tests/offline_demo.py
 ```
 
 The developer-only demo produces four clearly SIMULATED files; it is never

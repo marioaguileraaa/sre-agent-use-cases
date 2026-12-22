@@ -53,6 +53,7 @@ $toolName = 'databricks-dependency-report'
 $specialist = 'databricks-dependency-live'
 $databricksResource = '2ff814a6-3304-4ab8-85cb-cd0e6f879c1d'
 $clock = [Diagnostics.Stopwatch]::StartNew()
+Import-Module (Join-Path $PSScriptRoot '../../shared/iac/SreAgentCase.psm1') -Force  # Connect-SreAgentApi
 
 function Write-Step([string] $Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Write-Ok([string] $Text) { Write-Host "   OK  $Text" -ForegroundColor Green }
@@ -149,11 +150,15 @@ function Get-WorkspaceRole([string] $WorkspaceHost, [string] $Token) {
 # ------------------------------------------------------------------ 1. Prerequisites
 Write-Step 'Checking prerequisites'
 $account = Invoke-Az @('account', 'show', '-o', 'json')
-if (-not $account.Ok) { Stop-Deploy 'Sign in first with az login (Azure Cloud Shell is already signed in).' }
+if (-not $account.Ok) { Stop-Deploy 'Sign in first with az login.' }
 $account = $account.Out | ConvertFrom-Json
 $tenantId = $account.tenantId
 $subscriptionId = $account.id
 if ($account.user.type -ne 'user') { Stop-Deploy "Signed in as a $($account.user.type). Run it as a user: adding the identity inside the workspaces needs a Workspace Admin." }
+if (-not $WhatIf) {
+    # Before anything is created. In Azure Cloud Shell it takes one more sign-in, with a code.
+    try { $account = Connect-SreAgentApi $account } catch { Stop-Deploy $_.Exception.Message }
+}
 $me = Invoke-Az @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
 if (-not $me.Ok -and $me.Err -match 'InteractionRequired|TokenCreatedWithOutdatedPolicies|Continuous access') {
     # Continuous access evaluation can revoke the cached Microsoft Graph token; asking for a new one usually renews it.

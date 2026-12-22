@@ -10,12 +10,14 @@ cd sre-agent-use-cases/<case folder>
 ```
 
 It runs in Azure Cloud Shell (PowerShell) or in PowerShell 7 with Azure CLI 2.60 or later, signed in with `az login`
-as a user of the tenant. Cases 08 and 11 have their own `iac/` scripts; the other cases use the engine in this folder.
+as a user of the tenant. Cases 08 and 11 have their own `iac/` scripts and take only the sign-in check from this folder;
+the other cases use its engine.
 
 ## What it does
 
-1. **Checks** your sign-in, that Azure SRE Agent is available in `-Location`, and the case's files: every constant
-   it fills, the subagent instructions and the task prompts are read before anything is created.
+1. **Checks** your sign-in and your access to the agent API, that Azure SRE Agent is available in `-Location`, and the
+   case's files: every constant it fills, the subagent instructions and the task prompts are read before anything is
+   created.
 2. **Deploys [`agent.bicep`](agent.bicep)**: a resource group with Log Analytics, Application Insights, a
    user-assigned managed identity and the Azure SRE Agent (outbound access in **Limited** mode, with the hosts the
    case's tool needs added), and **SRE Agent Administrator** on the agent for you. With `-ExistingAgentId` it skips
@@ -28,6 +30,20 @@ as a user of the tenant. Cases 08 and 11 have their own `iac/` scripts; the othe
 5. **Prints** the agent link, the first prompt to try and the commands that remove everything.
 
 It is safe to run again: each step creates what is missing and updates the rest.
+
+## Azure Cloud Shell
+
+Cloud Shell already has PowerShell 7, Azure CLI, Python and Git, and Azure CLI installs Bicep by itself. You are signed
+in when it opens, but that sign-in only gets tokens for a fixed list of services, and the agent API is not one of them:
+`Audience https://azuresre.ai is not a supported MSI token audience`
+([open issue](https://github.com/Azure/CloudShell/issues/655)). The script checks this before it creates anything and, if
+access is missing, runs `az login --use-device-code`: open the page it shows, enter the code and sign in with an account
+that can use the selected subscription. The deployment then goes on with that subscription and that account. `-WhatIf` does
+not need the agent API and never asks you to sign in.
+
+Some organizations block sign-in with a code (device code flow) in Conditional Access, as
+[Microsoft recommends](https://learn.microsoft.com/entra/identity/conditional-access/policy-block-authentication-flows).
+If yours does, press Ctrl+C and run the script from PowerShell 7 on your computer, after `az login`.
 
 ## Parameters
 
@@ -88,3 +104,6 @@ allows and the feature flags the service set on it (`experimentalSettings`).
 The agent definition is adapted from [microsoft/sre-agent](https://github.com/microsoft/sre-agent)
 (`sreagent-templates/bicep/agent-core.bicep`, MIT License). The tool, skill, subagent and task are uploaded through the
 agent API rather than Bicep: the tools are 50 to 600 KB, more than Bicep can load from a file.
+
+The sign-in of every `iac/deploy.ps1` has an offline check. From the root of the repository:
+`pwsh -NoProfile -File shared/iac/tests/test-cloud-shell-sign-in.ps1`.

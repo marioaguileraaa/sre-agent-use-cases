@@ -83,6 +83,9 @@ resources.
 **You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
 Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/02-arc-defender-posture-audit
@@ -2131,7 +2134,7 @@ RBAC or new remediation were changed for that general-report revision.
 ### Offline checks
 
 ```powershell
-python -m unittest discover -s .\02-arc-defender-posture-audit\tests -q
+python -m unittest discover -s ./02-arc-defender-posture-audit/tests -q
 ```
 
 The suite (`test_arc_defender_tools.py`, `test_artifact_encoding.py`,
@@ -2170,7 +2173,7 @@ and Edge on Windows (Chromium elsewhere):
 
 ```powershell
 $env:SRE_REPORT_BROWSER_TESTS = "1"
-python -m unittest discover -s .\02-arc-defender-posture-audit\tests -p "test_report_browser.py" -q
+python -m unittest discover -s ./02-arc-defender-posture-audit/tests -p "test_report_browser.py" -q
 Remove-Item Env:\SRE_REPORT_BROWSER_TESTS
 ```
 

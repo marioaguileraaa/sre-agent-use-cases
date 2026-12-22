@@ -155,6 +155,9 @@ does not create or change any Databricks workspace, cluster or SQL warehouse.
 Access Administrator** on the subscription (or the management group); **Workspace Admin** in the workspaces; and a
 region where Azure SRE Agent is available. The workspaces can be in any region.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/08-databricks-dependency-configuration-review
@@ -1099,8 +1102,8 @@ Build and verify the standalone tool and run the full offline test suite from
 the repository root:
 
 ```powershell
-python 08-databricks-dependency-configuration-review\build_tool.py --check
-python -m unittest discover -s 08-databricks-dependency-configuration-review\tests -p "test_*.py"
+python 08-databricks-dependency-configuration-review/build_tool.py --check
+python -m unittest discover -s 08-databricks-dependency-configuration-review/tests -p "test_*.py"
 ```
 
 <!-- BILINGUAL_QA_PROMPT_PACK -->

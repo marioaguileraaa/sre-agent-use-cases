@@ -39,6 +39,9 @@ steps below.
 **You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
 Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/05-service-health-events-review
@@ -1142,14 +1145,14 @@ have not yet been observed.
 are for maintainers changing generic source or explicitly replaying approved
 offline evidence. They do not install or validate a customer's SRE deployment.
 Develop generic changes in `engine.py` / `report_template.html`, then rebuild
-with `python "05-service-health-events-review\build_tool.py"`. Do not rebuild
+with `python "05-service-health-events-review/build_tool.py"`. Do not rebuild
 over your private configuration.
 
 From the repository root, check the generated file and run offline tests:
 
 ```powershell
-python "05-service-health-events-review\build_tool.py" --check
-python -m unittest discover -s "05-service-health-events-review\tests" -v
+python "05-service-health-events-review/build_tool.py" --check
+python -m unittest discover -s "05-service-health-events-review/tests" -v
 ```
 
 The browser test is opt-in. Windows uses installed Edge by default; elsewhere
@@ -1159,7 +1162,7 @@ SIMULATED HTML:
 ```powershell
 $env:CASE05_BROWSER_TESTS = "1"
 $env:CASE05_UI_ARTIFACTS = "<PRIVATE_SCRATCH_DIRECTORY>"
-python -m unittest discover -s "05-service-health-events-review\tests" -v
+python -m unittest discover -s "05-service-health-events-review/tests" -v
 ```
 
 An explicitly supplied complete recorded default snapshot can opt into the
@@ -1169,7 +1172,7 @@ collected by the test:
 ```powershell
 $env:CASE05_BROWSER_TESTS = "1"
 $env:CASE05_PRIVATE_SNAPSHOT = "<PRIVATE_COMPLETE_RECORDED_SNAPSHOT_JSON>"
-python -m unittest discover -s "05-service-health-events-review\tests" -v
+python -m unittest discover -s "05-service-health-events-review/tests" -v
 ```
 
 Tests cover source shapes, declared category exclusions, provider-relative
@@ -1221,14 +1224,14 @@ For a meaningful manually inspectable **SIMULATED** report, use an existing
 private scratch directory; the helper never invokes NativeReader:
 
 ```powershell
-python "05-service-health-events-review\tests\offline_demo.py" --output "<PRIVATE_SCRATCH_DIRECTORY>"
+python "05-service-health-events-review/tests/offline_demo.py" --output "<PRIVATE_SCRATCH_DIRECTORY>"
 ```
 
 Private source receipts are never bundled or auto-discovered. An authorized
 operator can explicitly opt into the replay/budget helper:
 
 ```powershell
-python "05-service-health-events-review\tests\private_replay.py" --input "<PRIVATE_SOURCE_RECEIPTS_JSON>" --output "<PRIVATE_SCRATCH_DIRECTORY>"
+python "05-service-health-events-review/tests/private_replay.py" --input "<PRIVATE_SOURCE_RECEIPTS_JSON>" --output "<PRIVATE_SCRATCH_DIRECTORY>"
 ```
 
 It asserts all in-scope raw-record/field parity, checks all plain-file budgets

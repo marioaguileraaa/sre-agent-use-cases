@@ -4829,6 +4829,7 @@ def _deploy_commands(meta):
     return f"""### 1. Prerequisites and customization
 
 Use PowerShell 7 with Azure CLI 2.60+ (or Azure Cloud Shell PowerShell), signed in to the intended tenant and subscription.
+In Cloud Shell the script asks you to sign in once more with a code; if your organization blocks this, run it from PowerShell 7 on your computer.
 Creating a new agent requires Owner on its hosting subscription; review the exact source access listed below before granting it.
 An existing agent also requires authoring access and an operator authorized to grant those source roles.
 Deployment changes Azure resources, role assignments and agent objects. Agent, model/runtime, monitoring and queries may incur costs.

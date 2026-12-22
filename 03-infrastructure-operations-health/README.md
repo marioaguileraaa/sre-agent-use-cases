@@ -92,6 +92,9 @@ does not deploy the operator-only [`controlled-cpu-load.py`](controlled-cpu-load
 Access Administrator** or **Role Based Access Control Administrator** on the subscriptions (or the management group)
 and on the workspaces; and a region where Azure SRE Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/README.md#azure-cloud-shell)).
+
 The simplest path needs no subscription or workspace list. Before it creates anything, the script asks Azure Resource
 Graph, with no subscription list, for every subscription you can read that holds the resource types of the report, and
 for the DCR associations of their machines. It prints what it found, and `-WhatIf` stops there with the plan:
@@ -1973,7 +1976,7 @@ It includes operator-controller tests, so do not run it as a customer cloud
 acceptance exercise or from the SRE chat:
 
 ```text
-python -m unittest discover -s 03-infrastructure-operations-health\tests -p "test_*.py" -q
+python -m unittest discover -s 03-infrastructure-operations-health/tests -p "test_*.py" -q
 ```
 
 Offline synthetic fixtures exercise schema, windows, exact-ID associations,

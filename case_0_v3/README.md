@@ -132,6 +132,9 @@ User Access Administrator alone cannot create resources. Installation creates re
 SRE Agent, model/runtime, monitoring and queries may incur costs. Review the intended tenant/subscription and preview first.
 If you already cloned the guide, skip cloning and enter `case_0_v3` in that clone.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/case_0_v3
@@ -825,12 +828,12 @@ Earlier runs used kit 3.1.1; 3.1.2 (9 December 2026) only reworded the generated
 The kit is a single file built from modules:
 
 ```powershell
-python src\build_kit.py            # writes sre-usecase-builder-kit.py and prints size + sha256
-python tests\test_kit.py           # catalog, spec validation, scaffold, lint, self_test, paging, budget, report design, IaC, series, size
-python tests\test_builder_delivery.py # live evidence, empty/mixed sources, compact delivery, ZIP/preview and manual paging (offline)
+python src/build_kit.py            # writes sre-usecase-builder-kit.py and prints size + sha256
+python tests/test_kit.py           # catalog, spec validation, scaffold, lint, self_test, paging, budget, report design, IaC, series, size
+python tests/test_builder_delivery.py # live evidence, empty/mixed sources, compact delivery, ZIP/preview and manual paging (offline)
 pwsh -File tests\test_deploy_preview.ps1 # parse generated PowerShell; isolated existing-agent guard tests with a local stub, no Azure
-python tests\test_report_mocked.py # every source type with mocked HTTP, report, PDF, publish, comparison
-python src\make_example.py         # regenerates examples/orphaned-resources (default and Contoso designs, IaC case folder)
+python tests/test_report_mocked.py # every source type with mocked HTTP, report, PDF, publish, comparison
+python src/make_example.py         # regenerates examples/orphaned-resources (default and Contoso designs, IaC case folder)
 ```
 
 | Module | Content |

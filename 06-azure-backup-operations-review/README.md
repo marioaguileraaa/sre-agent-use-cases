@@ -35,6 +35,9 @@ steps below.
 Access Administrator** on the subscription; at least one Recovery Services vault in it; and a region where Azure SRE
 Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/06-azure-backup-operations-review
@@ -1043,8 +1046,8 @@ are for maintainers changing the package or explicitly replaying approved
 offline evidence, not customer deployment proof. From the repository root:
 
 ```powershell
-python -m unittest discover -s "06-azure-backup-operations-review\tests" -p "test_report.py" -v
-python "06-azure-backup-operations-review\tests\offline_demo.py"
+python -m unittest discover -s "06-azure-backup-operations-review/tests" -p "test_report.py" -v
+python "06-azure-backup-operations-review/tests/offline_demo.py"
 ```
 
 The demo writes four complete **SIMULATED** files in a new temporary cwd and
@@ -1056,7 +1059,7 @@ browser. On Windows with existing Edge:
 
 ```powershell
 $env:CASE06_BROWSER_CHANNEL = "msedge"
-python -m unittest discover -s "06-azure-backup-operations-review\tests" -v
+python -m unittest discover -s "06-azure-backup-operations-review/tests" -v
 ```
 
 With Playwright Chromium, omit the channel variable. Install a missing
@@ -1068,7 +1071,7 @@ An explicitly supplied private recorded-preflight replay makes no Azure calls:
 
 ```powershell
 $env:CASE06_PRIVATE_REPLAY_PATH = "<LOCAL_PRIVATE_PREFLIGHT_FILE>"
-python -m unittest discover -s "06-azure-backup-operations-review\tests" -p "test_private_replay.py" -v
+python -m unittest discover -s "06-azure-backup-operations-review/tests" -p "test_private_replay.py" -v
 ```
 
 An authorized maintainer supplies that file outside Git. Only actually recorded

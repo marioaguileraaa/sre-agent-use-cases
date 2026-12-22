@@ -57,6 +57,7 @@ $taskName = 'Monthly Fabric FinOps and chargeback report'
 $fabricApi = 'https://api.fabric.microsoft.com/v1'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 if (-not $CapacityLocation) { $CapacityLocation = $Location }
+Import-Module (Join-Path $PSScriptRoot '../../shared/iac/SreAgentCase.psm1') -Force  # Connect-SreAgentApi
 
 function Write-Step([string] $Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Write-Ok([string] $Text) { Write-Host "   OK  $Text" -ForegroundColor Green }
@@ -180,11 +181,15 @@ function Get-Section([string] $Text, [string] $Heading) {
 # ------------------------------------------------------------------ 1. Prerequisites
 Write-Step 'Checking prerequisites'
 $account = Invoke-Az @('account', 'show', '-o', 'json')
-if (-not $account.Ok) { Stop-Deploy 'Sign in first with az login (Azure Cloud Shell is already signed in).' }
+if (-not $account.Ok) { Stop-Deploy 'Sign in first with az login.' }
 $account = $account.Out | ConvertFrom-Json
 $tenantId = $account.tenantId
 $subscriptionId = $account.id
 if ($account.user.type -ne 'user') { Stop-Deploy "Signed in as a $($account.user.type). Run it as a user: the capacity administrator and the Fabric administrator APIs need one." }
+if (-not $WhatIf) {
+    # Before anything is created. In Azure Cloud Shell it takes one more sign-in, with a code.
+    try { $account = Connect-SreAgentApi $account } catch { Stop-Deploy $_.Exception.Message }
+}
 $me = Invoke-Az @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
 if (-not $me.Ok -and $me.Err -match 'InteractionRequired|TokenCreatedWithOutdatedPolicies|Continuous access') {
     # Continuous access evaluation can revoke the cached Microsoft Graph token; asking for a new one usually renews it.
@@ -235,10 +240,14 @@ if ($SkipCapacity) {
     }
 }
 
-$fabricToken = $null
-if (-not ($SkipCapacity -and $SkipFabric)) {
+$usesFabric = -not ($SkipCapacity -and $SkipFabric)
+$fabricToken = if ($usesFabric) { Get-Token 'https://api.fabric.microsoft.com' }
+# -WhatIf never asks you to sign in, and the sign-in that comes with Cloud Shell may have no access to Fabric.
+$fabricUnknown = $usesFabric -and -not $fabricToken -and $WhatIf -and $env:ACC_CLOUD
+if ($fabricUnknown) {
+    Write-Note 'Your Fabric license and role are not checked in this preview: the sign-in that comes with Cloud Shell has no access to Fabric. The deployment asks you to sign in once more and checks them first.'
+} elseif ($usesFabric) {
     # A new capacity needs a tenant that is signed up for Fabric; the Fabric steps also need a licensed user.
-    $fabricToken = Get-Token 'https://api.fabric.microsoft.com'
     $probe = Invoke-Rest GET "$fabricApi/workspaces" $fabricToken
     if ($probe.Status -ne 200) {
         Stop-Deploy "Fabric answered HTTP $($probe.Status) ($(if ($probe.Data.errorCode) { $probe.Data.errorCode } else { 'no detail' })). Sign in once at https://app.fabric.microsoft.com with this account: it signs the tenant up for Fabric and gives you the free license. Then run this again."
@@ -247,7 +256,7 @@ if (-not ($SkipCapacity -and $SkipFabric)) {
 }
 if ($SkipFabric) {
     Write-Note 'Skipping the Fabric workspace and access steps (-SkipFabric).'
-} else {
+} elseif (-not $fabricUnknown) {
     $settings = Invoke-Rest GET "$fabricApi/admin/tenantsettings" $fabricToken
     if ($settings.Status -eq 200) {
         Write-Ok 'You are a Fabric administrator'

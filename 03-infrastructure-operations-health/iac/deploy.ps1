@@ -233,7 +233,7 @@ try {
         $where = if ($ManagementGroupId) { "management group $ManagementGroupId" } else { 'the subscriptions you can read' }
         Write-SreStep "Discovering the resources in scope in $where"
         $token = Get-SreToken $arm
-        if (-not $token) { throw 'Could not get an Azure Resource Manager token. Sign in with az login (Azure Cloud Shell already is).' }
+        if (-not $token) { throw 'Could not get an Azure Resource Manager token. Sign in with az login.' }
         $found = @(Invoke-CaseGraph $bySubscription $token)
         if (-not $found) { throw "No resources of the report's types are visible in $where. Check the account (az account show) or pass -SubscriptionIds." }
         foreach ($s in $found) { Write-SreOk "$(if ($s.name) { $s.name } else { $s.subscriptionId }) ($($s.subscriptionId)): $($s.resources) resources, $($s.arcMachines) Arc machines" }
@@ -242,13 +242,13 @@ try {
     }
     if ($ManagementGroupId) {
         if (-not $token) { $token = Get-SreToken $arm }
-        if (-not $token) { throw 'Could not get an Azure Resource Manager token. Sign in with az login (Azure Cloud Shell already is).' }
+        if (-not $token) { throw 'Could not get an Azure Resource Manager token. Sign in with az login.' }
         $managementGroupSubscriptions = @(Invoke-CaseGraph "resourcecontainers | where type =~ 'microsoft.resources/subscriptions' | project subscriptionId = tolower(subscriptionId)" $token | ForEach-Object { $_.subscriptionId })
     }
     if (-not $workspaceIds) {
         # Workspace discovery joins the DCRs: the identity also needs Reader where the DCRs of these machines live.
         if (-not $token) { $token = Get-SreToken $arm }
-        if (-not $token) { throw 'Could not get an Azure Resource Manager token. Sign in with az login (Azure Cloud Shell already is).' }
+        if (-not $token) { throw 'Could not get an Azure Resource Manager token. Sign in with az login.' }
         $readers = if ($ManagementGroupId) { $managementGroupSubscriptions } elseif ($autoSubscriptions) { $discovered } else { $explicitSubscriptions }
         $filter = if ($autoSubscriptions) { '' } else { "| where subscriptionId in~ ('" + ($explicitSubscriptions -join "', '") + "') " }
         $rules = @(Invoke-CaseGraph ($ruleSubscriptions -f $filter) $token | Where-Object { $_.ruleSubscription -and $readers -notcontains $_.ruleSubscription.ToLowerInvariant() })

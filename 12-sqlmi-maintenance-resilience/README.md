@@ -213,6 +213,9 @@ steps 1 to 5 and 7 below. It changes nothing in the SQL Managed Instances or the
 **You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
 Access Administrator** on the subscriptions and the workspaces; and a region where Azure SRE Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/12-sqlmi-maintenance-resilience
@@ -531,7 +534,7 @@ Done.
 - **Demo only** (no step 3 or 4): replace `--config ...` with `--demo`.
 - Without a configuration file you can pass the values by hand: `--agent-client-id`, `--subscription-id` and `--workspace-id` (the last two are repeatable).
 - It is **idempotent**: rerunning it updates the components and does not duplicate the scheduled task.
-- In Cloud Shell use `python3` if `python` does not exist.
+- In Cloud Shell run `az login --use-device-code` first: the sign-in that comes with it has no access to the agent API.
 
 ---
 

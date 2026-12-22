@@ -48,6 +48,9 @@ Access Administrator** on the subscription and on the reviewed subscriptions (or
 region where Azure SRE Agent is available. Without the Entra role, the script assigns Reader, deploys the rest and
 prints the grant command for an administrator; until it runs, the review reports partial coverage.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/13-rbac-privileged-access-review
@@ -428,7 +431,7 @@ After saving, the three objects are listed in **Agent Canvas → Table view**: t
 
 ### Option B - By script (2 minutes)
 
-Requires `az login` with a user that has **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. The script reads the same files of this folder, writes your Client ID and subscriptions into the code (step 4 is not needed), and creates or updates the components idempotently.
+Requires `az login` (in Cloud Shell, `az login --use-device-code`) with a user that has **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. The script reads the same files of this folder, writes your Client ID and subscriptions into the code (step 4 is not needed), and creates or updates the components idempotently.
 
 ```bash
 # 1) Dry run: validates the configuration without touching anything

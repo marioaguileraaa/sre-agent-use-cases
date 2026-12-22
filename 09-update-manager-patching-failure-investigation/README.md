@@ -28,6 +28,9 @@ steps below.
 **You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
 Access Administrator** on the subscription; and a region where Azure SRE Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/09-update-manager-patching-failure-investigation
@@ -227,8 +230,8 @@ In **Automation → Create ▾ → Scheduled task**, fill in **Task name** `Mont
 ## Build & Maintainer Verification
 
 ```powershell
-python 09-update-manager-patching-failure-investigation\build_tool.py --check
-python -m unittest discover -s 09-update-manager-patching-failure-investigation\tests -p "test_*.py" -v
+python 09-update-manager-patching-failure-investigation/build_tool.py --check
+python -m unittest discover -s 09-update-manager-patching-failure-investigation/tests -p "test_*.py" -v
 ```
 
 <!-- BILINGUAL_QA_PROMPT_PACK -->

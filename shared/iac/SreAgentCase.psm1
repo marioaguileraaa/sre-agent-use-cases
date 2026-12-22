@@ -11,6 +11,7 @@ $script:RoleIds = @{
     'Billing Reader'         = 'fa23ad8b-c56e-40d8-ac0c-ce449e1d2c64'
 }
 $script:GraphAppId = '00000003-0000-0000-c000-000000000000'
+$script:NoAgentToken = 'Could not get a token for the agent API. Run az login again.'
 
 function Write-SreStep([string] $Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Write-SreOk([string] $Text) { Write-Host "   OK  $Text" -ForegroundColor Green }
@@ -231,12 +232,43 @@ function Set-SreAgentItem([string] $Endpoint, [string] $Kind, [string] $Name, [s
     $false
 }
 
-function Get-SreAgentToken {
+function Find-SreAgentToken {
     foreach ($audience in 'https://azuresre.ai', 'https://azuresre.dev') {
         $token = Get-SreToken $audience
         if ($token) { return $token }
     }
-    Stop-SreDeploy 'Could not get a token for the agent API. Run az login again.'
+}
+
+function Get-SreAgentToken {
+    $token = Find-SreAgentToken
+    if (-not $token) { Stop-SreDeploy $script:NoAgentToken }
+    $token
+}
+
+# Call it before anything is created. Azure Cloud Shell signs you in by itself, but that sign-in only gets tokens for a
+# fixed list of services and the agent API is not one of them (https://github.com/Azure/CloudShell/issues/655), so there
+# the user signs in once more, with a code. Returns the account of "az account show" that the deployment has to use.
+function Connect-SreAgentApi($Account) {
+    if (Find-SreAgentToken) { return $Account }
+    if (-not $env:ACC_CLOUD) { Stop-SreDeploy $script:NoAgentToken }
+    $PSNativeCommandUseErrorActionPreference = $false
+    Write-SreNote "Sign in once more, with the code below: the sign-in that comes with Cloud Shell has no access to the agent API."
+    Write-SreLine 'Nothing has been created yet. If your organization blocks sign-in with a code, press Ctrl+C and run this from'
+    Write-SreLine 'PowerShell 7 on your computer.'
+    # az writes the code to the error stream, which stays on the screen; with a pipe it does not ask for a subscription.
+    & az login --use-device-code --tenant $Account.tenantId --only-show-errors | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Stop-SreDeploy 'The sign-in did not finish, and nothing was created. If your organization blocks sign-in with a code, run this from PowerShell 7 on your computer, after az login.'
+    }
+    $null = Invoke-SreAz @('account', 'set', '--subscription', $Account.id)
+    $current = Invoke-SreAz @('account', 'show', '-o', 'json')
+    $new = if ($current.Ok) { $current.Out | ConvertFrom-Json }
+    if ($new.id -ne $Account.id -or $new.user.cloudShellID) {
+        # az keeps the Cloud Shell entry of a subscription that the new account cannot see.
+        Stop-SreDeploy "The account you signed in with has no access to subscription '$($Account.name)' ($($Account.id)), and nothing was created. Run this again and sign in with one that has it."
+    }
+    $null = Get-SreAgentToken
+    $new
 }
 
 function Invoke-SreCaseDeployment {
@@ -272,9 +304,10 @@ function Invoke-SreCaseDeployment {
     # ------------------------------------------------------------------ 1. Prerequisites
     Write-SreStep 'Checking prerequisites'
     $account = Invoke-SreAz @('account', 'show', '-o', 'json')
-    if (-not $account.Ok) { Stop-SreDeploy 'Sign in first with az login (Azure Cloud Shell is already signed in).' }
+    if (-not $account.Ok) { Stop-SreDeploy 'Sign in first with az login.' }
     $account = $account.Out | ConvertFrom-Json
     if ($account.user.type -ne 'user') { Stop-SreDeploy "Signed in as a $($account.user.type). Run it as a user." }
+    if (-not $WhatIf) { $account = Connect-SreAgentApi $account }
     $me = Invoke-SreAz @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
     if (-not $me.Ok -and $me.Err -match 'InteractionRequired|TokenCreatedWithOutdatedPolicies|Continuous access') {
         # Continuous access evaluation can revoke the cached Microsoft Graph token; asking for a new one usually renews it.
@@ -673,4 +706,4 @@ function Invoke-SreCaseDeployment {
     if (-not $existing) { Write-Host "      az group delete -n $ResourceGroup --yes" }
 }
 
-Export-ModuleMember -Function Invoke-SreCaseDeployment, Get-SreTextBlock, Get-SreMainParameters, Set-SreConstant, Get-SreToken, Invoke-SreRest, Invoke-SreAz, Write-SreStep, Write-SreOk, Write-SreNote, Write-SreLine
+Export-ModuleMember -Function Invoke-SreCaseDeployment, Get-SreTextBlock, Get-SreMainParameters, Set-SreConstant, Get-SreToken, Connect-SreAgentApi, Invoke-SreRest, Invoke-SreAz, Write-SreStep, Write-SreOk, Write-SreNote, Write-SreLine

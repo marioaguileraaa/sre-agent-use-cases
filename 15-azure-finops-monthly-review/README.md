@@ -51,6 +51,9 @@ and step 7 below.
 Access Administrator** on the subscriptions to review (or on the management group); and a region where Azure SRE
 Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/15-azure-finops-monthly-review
@@ -570,7 +573,7 @@ After saving, the three objects are listed in **Agent Canvas → Table view**: t
 
 ### Option B - By script (2 minutes)
 
-This option needs `az login` with a user that has **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. The script reads the files of this folder and writes your Client ID and subscriptions into the code, so step 4 is not needed. It creates or updates the components idempotently.
+This option needs `az login` (in Cloud Shell, `az login --use-device-code`) with a user that has **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent. The script reads the files of this folder and writes your Client ID and subscriptions into the code, so step 4 is not needed. It creates or updates the components idempotently.
 
 ```bash
 # 1) Dry run: validates the configuration without touching anything

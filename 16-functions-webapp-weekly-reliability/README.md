@@ -22,6 +22,9 @@ Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up fo
 
 **You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later and Python 3.9 or later; **Owner** on the subscription where the agent goes; **Owner** or **User Access Administrator** on the component and the two apps (inherited from their resource group or subscription is enough); and a region where Azure SRE Agent is available.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/16-functions-webapp-weekly-reliability

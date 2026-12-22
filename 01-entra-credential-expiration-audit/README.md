@@ -54,6 +54,9 @@ Access Administrator** on the subscription; and a region where Azure SRE Agent i
 Without one of those roles, the script deploys everything else and prints what is missing; an administrator then
 grants it with [Step 1](#step-1--grant-the-microsoft-graph-permission), using the client ID the script prints.
 
+**In Cloud Shell**, the script asks you to sign in once more with a code. Some organizations block this; if yours does,
+run the script from PowerShell 7 on your computer ([details](../shared/iac/README.md#azure-cloud-shell)).
+
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
 cd sre-agent-use-cases/01-entra-credential-expiration-audit
@@ -911,7 +914,7 @@ Maintainers can run both offline test suites locally before publishing changes (
 
 ```powershell
 pwsh -NoProfile -File .\01-entra-credential-expiration-audit\tests\test-grant-graph-permission.ps1
-python -m unittest discover -s .\01-entra-credential-expiration-audit\tests -p "test_*.py" -v
+python -m unittest discover -s ./01-entra-credential-expiration-audit/tests -p "test_*.py" -v
 ```
 
 ---
