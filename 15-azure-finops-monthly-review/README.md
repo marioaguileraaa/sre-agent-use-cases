@@ -83,10 +83,10 @@ The report took 136 seconds, and the budget and guardrail views together 47 seco
 Management to the cent. In Azure Cloud Shell, `-WhatIf` showed the whole plan. Updating an agent to version
 2.1 took 2 min 53 s, and to version 2.2, 2 min 14 s, with the same role.
 
-On the same day, version 2.2 answered the whole review with live data in 222 seconds and created the report in the portal. For
-an unusual day, it named the resource behind it, and the cost by resource matched the cost of the service to the cent. **Not
-checked with live data yet:** a second run that updates the report in the portal; the names of real AI models, which that
-subscription does not use; and the exclusions of Azure Advisor's configuration, which it does not have.
+On the same day, version 2.2 answered the whole review with live data in 129 to 222 seconds. The first review created the
+report in the portal, and the next two updated that same report. For an unusual day, it named the resource behind it, and the
+cost by resource matched the cost of the service to the cent. **Not checked with live data yet:** the names of real AI models,
+which that subscription does not use; and the exclusions of Azure Advisor's configuration, which it does not have.
 
 ---
 
