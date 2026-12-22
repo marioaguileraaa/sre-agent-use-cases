@@ -14,7 +14,7 @@ The agent **never changes anything**. It tells you where the money goes and what
 
 A real run in a Microsoft lab with version 1.1 (names and identifiers pseudonymized, costs real) found: **October 5,051 USD, up 8.9 %** on September; November heading for **4,847 USD, 129 % of the 3,750 USD budget**; **26 savings opportunities**; the `Project` tag, **detected automatically**, allocates **98.4 % of the cost to 6 projects**. Verdict: **Action required**. [All its results](#2-what-it-solves-and-business-value).
 
-> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
+> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. **Version 2.2.1** corrects the likely cause: when Azure does not let the review read the cost by resource of a day, or a rise is spread over several resources, it names no change and nobody, and the answer says what was not read. If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
 
 ## Contents
 
@@ -224,7 +224,7 @@ flowchart LR
 | 14 | AI cost | Same API, monthly, by resource, meter subcategory and meter, only for the AI services and resource types | The AI spend by model, in the subscriptions that have some (optional) |
 | 15 | Cost of an unusual day | Same API, daily, by resource, only for the service that grew | The resource behind each unusual day (5 days at most; optional) |
 | 16 | This agent | Azure Resource Graph (`resources` of type `microsoft.app/agents`) | Which agent has the identity of the tool, to show what it costs (optional) |
-| 17 | Activity Log | `GET /subscriptions/{id}/providers/Microsoft.Insights/eventtypes/management/values`, for one resource group (or one resource provider) and a few days | What changed before a cost rose, for up to 5 rises and 45 seconds (optional) |
+| 17 | Activity Log | `GET /subscriptions/{id}/providers/Microsoft.Insights/eventtypes/management/values`, for one resource group and a few days | What changed before a cost rose, for up to 5 rises and 45 seconds (optional) |
 | 18 | Changes of size | Azure Resource Graph (`resourcechanges`) | The size before and after a change, for the last 14 days (optional) |
 
 Each full review makes **9 Azure Resource Graph queries** (10 when a cost rose in the last 14 days) and, per subscription, **1 budget read, 1 alert read, 1 tag-key read and 4 Cost Management queries** (5 with AI spend), plus up to 2 more for each budget that needs action, 1 for each unusual day it explains (5 at most) and a few Activity Log reads for the causes. Cost Management queries run last and one at a time, because Cost Management has strict per-scope rate limits; the tool waits for `Retry-After` when it is throttled and states it in the coverage. The chat views `alerts`, `guardrails` and `ai` skip everything they do not need, so they answer sooner.
@@ -287,7 +287,7 @@ It also checks who requires and who inherits the cost tags `CostCenter`, `Depart
 
 A chart shows that the cost rose. The next question is always what changed. For the five rises with most money (unusual days, month-over-month jumps and new spend), the review looks for it:
 
-1. **Which resource.** It names the resource behind at least half of the rise, for example *Mostly aks-nodepool1-vmss*. For an unusual day it reads the cost by resource of that day, because what grew most in the month may have grown on other days. If the rise is spread over many resources, it names none.
+1. **Which resource.** It names the resource behind at least half of the rise, for example *Mostly aks-nodepool1-vmss*. For an unusual day it reads the cost by resource of that day, because what grew most in the month may have grown on other days. If the rise is spread over many resources, it looks at the group with at least half of it.
 2. **Which days.** An unusual day has its date. For a jump, the tool finds in the daily costs the day the level changed; if the cost grew little by little, it takes the whole month. It reads the changes **from two days before**.
 3. **What changed.** It reads the [Activity Log](https://learn.microsoft.com/azure/azure-monitor/fundamentals/activity-log) of the resource group (for the nodes of an AKS cluster, also the group of the cluster): resources created, started, scaled or changed, and deployments. For the last 14 days, Azure Resource Graph also keeps [the old and the new value](https://learn.microsoft.com/azure/governance/resource-graph/changes/resource-graph-changes), so the report can say from which size to which size. A smaller size is never a cause. Failed operations do not count, nor do changes that cannot raise a cost, such as roles, tags, locks or diagnostic settings.
 4. **How sure it is**, always next to the cause:
@@ -300,7 +300,15 @@ A chart shows that the cost rose. The next question is always what changed. For 
 
 When the number of instances changes and it is the service that signs it, as in the nodes of an AKS cluster with autoscaling, the report says that it **scaled by itself**: it is nobody's decision, and the action is to check the usage and the limits of the autoscaling.
 
-If nothing changed, the report says **No change found: probably usage** (traffic, data, requests or hours) and proposes to check the usage. If the log could not be read, it says so. A likely cause is a lead to check with the owner, **not a proof**.
+If nothing changed, the report says **No change found: probably usage** (traffic, data, requests or hours) and proposes to check the usage. If the log could not be read, it says so.
+
+**Without a resource or a group behind the rise, the report names no change and nobody**, because any change of those days would be a coincidence. It says which of these it is:
+
+- *The cost by resource of that day could not be read, so the cause is unknown.* Cost Management limited the requests for longer than the time that was left. Run the review again in some minutes.
+- *The rise is spread over several resources. No single change explains it.*
+- *Azure does not link that cost to a resource group, so the cause is unknown.* Some charges, such as a support plan, belong to the subscription.
+
+A likely cause is a lead to check with the owner, **not a proof**.
 
 The report says who made each change, as the Activity Log records it: an account, or *an application* with the start of its ID. To leave the authors out, set `SHOW_CHANGE_AUTHORS = False`.
 
@@ -384,7 +392,7 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) ([Deploy everything with one command](#deploy-everything-with-one-command-iac)) |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
-| [`tests/`](tests/) | 125 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
+| [`tests/`](tests/) | 129 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
 | [`sample-report/`](sample-report/) | The complete output of version 2.2 with **simulated data**, written by `python tests/render_sample.py` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run (version 1.1) |
 | [`images/`](images/) | Screenshots used in this guide |
@@ -903,6 +911,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill, that tool and the two built-in ones for the report in the portal |
 | The answer says that the report in the portal was not updated | The subagent lacks `ListReports` or `SaveReport`, or there is already a report with that name and another description, or several | Run the one-command deployment again or add the tools in step ⑭. On **Live Reports**, delete the other report (SRE Agent Administrator); the next review creates its own |
 | *The Activity Log could not be read* | The identity has a cost role but not Reader | Step 3 |
+| *The cost by resource of that day could not be read*, or the answer says that something was not read | Cost Management limited the requests for longer than the time that was left. The status can still be `ok`, because it is an optional read | Run the review again in some minutes. The rest of the report does not depend on it |
 | *No change found: probably usage*, but something did change | The change was in another resource group, more than two days before, or inside the resource (code, data, queries) | Start with the resource that the report names |
 | *No owner in the tags* | Neither the resource, nor its group, nor its subscription has a tag that names an owner, a team, a cost center or a department | Add `Owner` to the resource group |
 

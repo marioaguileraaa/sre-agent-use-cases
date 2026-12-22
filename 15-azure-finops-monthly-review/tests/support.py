@@ -81,11 +81,13 @@ class PathOpener:
     """Answers with a function of (method, path, body) and records every request."""
 
     def __init__(self, answer):
-        self.answer, self.calls = answer, []
+        self.answer, self.calls, self.queries = answer, [], []
 
     def open(self, request, timeout=None):
         path = request.full_url.split("?")[0].replace("https://management.azure.com", "").lower()
         body = json.loads(request.data) if request.data else None
+        if request.get_method() == "GET":
+            self.queries.append(request.full_url.partition("?")[2])
         self.calls.append((request.get_method(), path, body))
         item = self.answer(request.get_method(), path, body)
         if isinstance(item, Exception):

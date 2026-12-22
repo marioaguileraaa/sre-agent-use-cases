@@ -96,7 +96,7 @@ class CauseTests(unittest.TestCase):
         self.assertEqual(days(slowly, 230.0), (self.p["review_start"], self.p["review_end"]))
 
     def cause(self, events, rid=resource_id("rg-a", "vm1", VM), rg="rg-a", new=False, status="complete", **more):
-        rise = dict({"sub": SUB_A, "rg": rg, "rid": rid, "provider": "microsoft.compute", "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": new, "manager": "",
+        rise = dict({"sub": SUB_A, "rg": rg, "rid": rid, "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": new, "manager": "",
                      "events": self.tool.activity_changes(events), "status": status}, **more)
         return self.tool.explain(rise)
 
@@ -109,7 +109,7 @@ class CauseTests(unittest.TestCase):
         self.assertEqual(seen([event("2026-10-13T08:00:00Z", write, vm2, created=True)]), ("found", "medium", "vm2"))
         self.assertEqual(seen([event("2026-10-13T08:00:00Z", write, vm2, created=True)], new=True), ("found", "high", "vm2"))
         self.assertEqual(seen([event("2026-10-13T08:00:00Z", "Microsoft.Resources/deployments/write", resource_id("rg-a", "web", "microsoft.resources/deployments"))]), ("found", "low", "web"))
-        self.assertEqual(seen([event("2026-10-13T08:00:00Z", start, resource_id("rg-b", "vm9", VM))], rid="", rg=""), ("found", "low", "vm9"))
+        self.assertEqual(seen([event("2026-10-13T08:00:00Z", start, resource_id("rg-b", "vm9", VM))]), ("none", "", None))  # the same type in another group is a coincidence
         self.assertEqual(seen([event("2026-10-13T08:00:00Z", write, vm1), event("2026-10-12T09:00:00Z", start, vm1)]), ("found", "high", "vm1"))  # the clearest one, not the last one
 
     def test_what_cannot_raise_a_cost_what_failed_and_other_days_are_not_a_cause(self):
@@ -129,7 +129,7 @@ class CauseTests(unittest.TestCase):
         self.assertEqual(self.tool.why_text({"why": self.cause(started)}), "vm1 was started on 14 Oct 2026, 08:00 UTC, by ops@example.com (high confidence).")
         started[0]["caller"] = started[1]["caller"] = "5d2c8f7a-3b1e-4a96-8c04-7e6b9d1f2a35"
         self.assertIn("by an application (5d2c8f7a)", self.cause(started)["text"])
-        rise = {"sub": SUB_A, "rg": "rg-a", "rid": vm1, "provider": "microsoft.compute", "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": "",
+        rise = {"sub": SUB_A, "rg": "rg-a", "rid": vm1, "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": "",
                 "events": self.tool.activity_changes(started), "status": "complete"}
         hidden = self.tool.explain(rise, show_authors=False)
         self.assertEqual((hidden["who"], hidden["text"]), ("", "vm1 was started on 14 Oct 2026, 08:00 UTC"))
@@ -140,7 +140,7 @@ class CauseTests(unittest.TestCase):
         rows = [change("vm1", "properties.hardwareProfile.vmSize", "Standard_D2s_v5", "Standard_D8s_v5"), change("vm2", "sku.capacity", "5", "2"), change("vm3", "properties.provisioningState", "Updating", "Succeeded")]
         found = self.tool.size_changes(rows)
         self.assertEqual([(x["rid"].split("/")[-1], x["detail"]) for x in found], [("vm1", ("Standard_D2s_v5", "Standard_D8s_v5"))])
-        rise = {"sub": SUB_A, "rg": "rg-a", "rid": resource_id("rg-a", "vm1", VM), "provider": "microsoft.compute", "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": "",
+        rise = {"sub": SUB_A, "rg": "rg-a", "rid": resource_id("rg-a", "vm1", VM), "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": "",
                 "events": found, "status": "complete"}
         self.assertEqual(self.tool.why_text({"why": self.tool.explain(rise)}), "vm1 went from Standard_D2s_v5 to Standard_D8s_v5 on 14 Oct 2026, 10:00 UTC, by ops@example.com (high confidence).")
         scale = event("2026-10-14T03:00:00Z", "Microsoft.Insights/AutoscaleSettings/ScaleupResult/Action", resource_id("rg-a", "rule", "microsoft.insights/autoscalesettings"), category={"value": "Autoscale"},
@@ -151,7 +151,7 @@ class CauseTests(unittest.TestCase):
         nodes, person, app = resource_id("mc_aks1", "pool-vmss", "microsoft.compute/virtualmachinescalesets"), "ops@example.com", "5d2c8f7a-3b1e-4a96-8c04-7e6b9d1f2a35"
         def cause(who, manager=AKS, steps=((2, 3), (3, 6), (4, 5))):
             rows = [{"rid": nodes, "happened": f"2026-10-14T1{i}:00:00.1230000Z", "who": who, "changes": {"sku.capacity": {"previousValue": str(old), "newValue": str(new)}}} for i, (old, new) in enumerate(steps)]
-            return self.tool.explain({"sub": SUB_A, "rg": "mc_aks1", "rid": nodes, "provider": "microsoft.compute", "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": manager,
+            return self.tool.explain({"sub": SUB_A, "rg": "mc_aks1", "rid": nodes, "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": manager,
                                       "events": self.tool.size_changes(rows), "status": "complete"})
         for who in (app, "System", "Microsoft.Insights/autoscaleSettings", ""):
             with self.subTest(who=who):
@@ -171,13 +171,13 @@ class CauseTests(unittest.TestCase):
         self.assertIn("scaled by itself from 3 to 9 instances", finding["cause"])
         self.assertEqual(finding["action"], "Nobody decided it: the service scaled with the load. Check the usage of pool-vmss and the limits of its autoscaling.")
 
-    def review(self, daily, resources, answer, months=()):
-        """The whole path: what grew, what is read from Azure and what the report says."""
-        raw = empty_raw(cost={SUB_A: {"daily": daily, "monthly": list(months), "resources": resources}}, rgs={SUB_A: {
+    def review(self, daily, resources, answer, months=(), seconds=600, status=None):
+        """The whole path: what grew, what is read from Azure and what the report says. status: how the cost by resource of the months was read."""
+        raw = empty_raw(cost={SUB_A: {"daily": daily, "monthly": list(months), "resources": resources, **({"resources_status": status} if status else {})}}, rgs={SUB_A: {
             "mc_aks1": {"name": "MC_aks1", "tags": {}, "managed_by": AKS}, "rg-aks": {"name": "rg-aks", "tags": {"Owner": "api-team"}, "managed_by": ""}}})
         a = self.tool.analyze(raw, self.config, self.p, now())
         opener = PathOpener(answer)
-        reader = self.tool.Reader(lambda: "token", self.tool.time.monotonic() + 600, opener)
+        reader = self.tool.Reader(lambda: "token", self.tool.time.monotonic() + seconds, opener)
         self.tool.read_causes(reader, self.config, raw, a["rises"], self.p)
         return self.tool.build_snapshot(raw, self.config, self.p, now(), {}, a=a), opener
 
@@ -211,10 +211,99 @@ class CauseTests(unittest.TestCase):
             return day_costs(day, costs={spiked: (50.0, 210.0), grew: (50.0, 50.0)}) if path.endswith("/query") else {"value": started} if method == "GET" else {"data": []}
         unusual = self.review(daily, months, answer)[0]["unusual"][0]
         self.assertEqual((unusual["driver"], unusual["why"]["resource"], unusual["why"]["confidence"]), ("vm-a", "vm-a", "high"))
-        def denied(method, path, body):  # without the cost of the day, no resource is named and nothing is sure
-            return http_error("https://management.azure.com/x", 403) if path.endswith("/query") else answer(method, path, body)
-        unusual = self.review(daily, months, denied)[0]["unusual"][0]
-        self.assertEqual((unusual["driver"], unusual["owner"], unusual["why"]["confidence"]), ("", False, "low"))
+
+    def limited(self, seconds, times=99):
+        """Cost Management that refuses the first requests and says how long to wait."""
+        left = [times]
+
+        def refuse():
+            left[0] -= 1
+            return http_error("https://management.azure.com/x", 429, {"x-ms-ratelimit-microsoft.costmanagement-entity-retry-after": str(seconds)}) if left[0] >= 0 else None
+        return refuse
+
+    def spike(self, costs, refuse=lambda: None, resources=(), seconds=600):
+        """An unusual day of one service. On that day a person created something of the same service in another group."""
+        day = date(2026, 10, 14)
+        daily = cost_rows(self.p["daily_start"], self.p["today"], 100.0, changes={day: 260.0, day + timedelta(days=1): 100.0})
+        other = event("2026-10-14T09:00:00Z", "Microsoft.Compute/virtualMachines/write", resource_id("rg-other", "vm-unrelated", VM), created=True, caller="somebody@example.com")
+        def answer(method, path, body):
+            return refuse() or day_costs(day, costs=costs) if path.endswith("/query") else {"value": [other]} if method == "GET" else {"data": []}
+        return self.review(daily, list(resources) or by_month(resource_id("rg-a", "vm1", VM), 3000.0, 3160.0), answer, seconds=seconds)
+
+    def nobody(self, snapshot, opener, state, text):
+        """No change, no resource and no person: neither in the JSON, nor in the page, nor in the chat."""
+        unusual = snapshot["unusual"][0]
+        self.assertEqual((unusual["driver"], unusual["owner"], unusual["why"]["state"], unusual["why"]["confidence"]), ("", False, state, ""))
+        self.assertEqual([m for m, _, _ in opener.calls if m == "GET"], [])  # the Activity Log is not even read
+        chat = self.tool.query_view(snapshot, {"view": "anomalies", "limit": 5})
+        self.assertEqual(chat["rows"][0]["likely_cause"], text)
+        self.assertNotIn("owner", chat["rows"][0])
+        for output in (self.tool.json.dumps(snapshot, default=str), self.tool.render_html(snapshot), self.tool.json.dumps(chat)):
+            self.assertNotRegex(output, "vm-unrelated|somebody|low confidence")
+        self.assertEqual(next(f for f in snapshot["findings"] if f["title"].startswith("Unusual cost"))["cause"], text)
+        return chat
+
+    def test_when_azure_limits_the_cost_of_the_day_no_change_and_nobody_is_named(self):
+        snapshot, opener = self.spike({}, self.limited(30))
+        chat = self.nobody(snapshot, opener, "cost_unread", "The cost by resource of that day could not be read, so the cause is unknown. Run the review again in some minutes.")
+        missing = "Cost by resource of the unusual days: Azure limited the requests"
+        self.assertEqual((snapshot["status"], chat["coverage"]["status"], chat["coverage"]["not_read"]), ("ok", "ok", [missing]))  # an optional source, but the answer says it
+        self.assertIn(f"Not read completely in this run: {missing}. What depends on it is unknown, not zero.", self.tool.render_html(snapshot))
+        stem = "finops-review-2026-10-20261103T070000Z-0a1b2c3d"
+        report = self.tool.report_envelope(snapshot, {k: self.tool.Path("/x") / (stem + v) for k, v in self.tool.ARTIFACT_SUFFIXES.items()}, self.tool.Path("/x"), stem)
+        self.assertEqual(report["coverage"]["not_read"], [missing])
+
+    def test_it_waits_for_as_long_as_azure_asks_while_there_is_time(self):
+        vm1 = resource_id("rg-a", "vm1", VM)
+        waited = []
+        self.tool.time.sleep = waited.append
+        snapshot, _ = self.spike({vm1: (100.0, 260.0)}, self.limited(90, times=2))
+        self.assertEqual((snapshot["unusual"][0]["driver"], snapshot["unusual"][0]["why"]["state"], waited), ("vm1", "none", [91, 91]))
+        self.assertNotIn("not_read", self.tool.compact_coverage(snapshot))
+        waited.clear()  # a wait never takes the time of the Activity Log
+        snapshot, opener = self.spike({vm1: (100.0, 260.0)}, self.limited(90, times=2), seconds=150)
+        self.assertEqual((snapshot["unusual"][0]["why"]["state"], waited, len(opener.calls)), ("cost_unread", [], 1))
+
+    def test_a_rise_that_is_spread_or_without_a_resource_says_so_and_names_nobody(self):
+        many = {resource_id(f"rg-{i}", f"vm{i}", VM): (25.0, 65.0) for i in range(4)}
+        self.nobody(*self.spike(many), "spread", "The rise is spread over several resources. No single change explains it.")
+        unnamed = "Azure does not link that cost to a resource group, so the cause is unknown."
+        self.nobody(*self.spike({"": (100.0, 260.0)}), "unnamed", unnamed)
+        snapshot, opener = self.spike({f"/subscriptions/{SUB_A}/providers/microsoft.security/pricings/servers": (100.0, 260.0)})  # it is known, but it has no group
+        self.assertEqual((snapshot["unusual"][0]["driver"], self.tool.why_text(snapshot["unusual"][0]), [m for m, _, _ in opener.calls]), ("servers", unnamed, ["POST"]))
+        # half of the answer is not enough: what is missing could be what grew most
+        def half(method, path, body):
+            page = day_costs(date(2026, 10, 14), costs={resource_id("rg-a", "vm1", VM): (0.0, 160.0)})
+            page["properties"]["nextLink"] = "https://management.azure.com/subscriptions/" + SUB_A + "/providers/Microsoft.CostManagement/query?api-version=1&$skiptoken=2"
+            return page
+        pages = iter([half, lambda *_: http_error("https://management.azure.com/x", 403)])
+        daily = cost_rows(self.p["daily_start"], self.p["today"], 100.0, changes={date(2026, 10, 14): 260.0, date(2026, 10, 15): 100.0})
+        snapshot, opener = self.review(daily, by_month(resource_id("rg-a", "vm1", VM), 3000.0, 3160.0), lambda *a: next(pages)(*a))
+        self.nobody(snapshot, opener, "cost_unread", "The cost by resource of that day could not be read, so the cause is unknown. Run the review again in some minutes.")
+        self.assertEqual(snapshot["coverage"]["not_read"], ["Cost by resource of the unusual days: partly read (no permission)"])
+
+    def test_a_jump_and_a_new_service_follow_the_same_rule(self):
+        months = lambda service, before, review: [{"Cost": c, "BillingMonth": f"{m}-01T00:00:00", "ResourceGroupName": f"rg-{i}", "ServiceName": service, "Currency": "USD"}
+                                                  for i in range(4) for m, c in (("2026-09", before), ("2026-10", review)) if c]
+        spread = [r for i in range(4) for r in by_month(resource_id(f"rg-{i}", f"vm{i}", VM), 100.0, 200.0) + by_month(resource_id(f"rg-{i}", f"st{i}", "microsoft.storage/storageaccounts"), 0.0, 50.0, service="Storage")]
+        created = event("2026-10-14T09:00:00Z", "Microsoft.Compute/virtualMachines/write", resource_id("rg-other", "vm-unrelated", VM), created=True, caller="somebody@example.com")
+        asked = []
+        def answer(method, path, body):
+            asked.append((method, path))
+            return {"value": [created]} if method == "GET" else {"data": []}
+        def run(**more):
+            asked.clear()
+            raw = {"daily": cost_rows(self.p["daily_start"], self.p["today"], 20.0), "monthly": months("Virtual Machines", 100.0, 200.0) + months("Storage", 0.0, 50.0), "resources": spread, **more}
+            snapshot, opener = self.review(raw["daily"], raw["resources"], answer, raw["monthly"], status=more.get("resources_status"))
+            self.assertNotRegex(self.tool.json.dumps(snapshot, default=str), "vm-unrelated|somebody")
+            rows = {x["name"]: x for x in snapshot["jumps"] + snapshot["new"]}
+            return snapshot, [(rows[name]["driver"], rows[name]["owner"], self.tool.why_text(rows[name])) for name in ("Virtual Machines", "Storage")], rows, [p for p in opener.queries if "resourceGroupName" not in p]
+        _, services, rows, loose = run()
+        self.assertEqual(services, [("", False, "The rise is spread over several resources. No single change explains it.")] * 2)
+        self.assertEqual((self.tool.why_text(rows["rg-0"]), loose), ("No change found: probably usage.", []))  # a group is a place to look at, and every read names one
+        _, services, rows, loose = run(resources_status="partial")
+        self.assertEqual(services, [("", False, "The cost by resource could not be read completely, so the cause is unknown. Run the review again in some minutes.")] * 2)
+        self.assertEqual((rows["rg-0"]["driver"], self.tool.why_text(rows["rg-0"]), loose), ("", "No change found: probably usage.", []))
 
     def test_the_days_to_read_never_end_before_they_begin(self):
         old, new = resource_id("rg-old", "vm-old", VM), resource_id("rg-new", "vm-new", VM)
@@ -237,7 +326,7 @@ class CauseTests(unittest.TestCase):
         self.assertEqual([grows(*x) for x in (("Standard_B2ms", "Standard_D2s_v5"), ("S1", "P1v3"))], [None] * 2)
         def seen(old, new):
             rows = [{"rid": resource_id("rg-a", "vm1", VM), "happened": "2026-10-14T10:00:00Z", "who": "ops@example.com", "changes": {"properties.hardwareProfile.vmSize": {"previousValue": old, "newValue": new}}}]
-            why = self.tool.explain({"sub": SUB_A, "rg": "rg-a", "rid": resource_id("rg-a", "vm1", VM), "provider": "microsoft.compute", "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": "",
+            why = self.tool.explain({"sub": SUB_A, "rg": "rg-a", "rid": resource_id("rg-a", "vm1", VM), "start": date(2026, 10, 14), "end": date(2026, 10, 14), "new": False, "manager": "",
                                      "events": self.tool.size_changes(rows), "status": "complete"})
             return why["state"], why["confidence"]
         self.assertEqual([seen("Standard_D2s_v5", "Standard_D8s_v5"), seen("Standard_B2ms", "Standard_D2s_v5"), seen("Standard_D8s_v5", "Standard_D2s_v5")], [("found", "high"), ("found", "medium"), ("none", "")])
@@ -267,21 +356,20 @@ class CauseTests(unittest.TestCase):
             raise http_error(request.full_url, 403)
         reader = self.tool.Reader(lambda: "token", self.tool.time.monotonic() + 600, type("O", (), {"open": staticmethod(capture)})())
         rec = self.tool.receipt("activity_log", "src_activity_log")
-        self.tool.read_activity(reader, SUB_A, "rg-a", "", date(2026, 10, 12), date(2026, 10, 14), rec)
-        self.tool.read_activity(reader, SUB_A, "", "microsoft.storage", date(2026, 10, 12), date(2026, 10, 14), rec)
-        between = "$filter=eventTimestamp ge '2026-10-12T00:00:00Z' and eventTimestamp le '2026-10-14T23:59:59Z'"
-        self.assertEqual([u.split("&", 1)[1] for u in urls], [between + " and resourceGroupName eq 'rg-a'", between + " and resourceProvider eq 'microsoft.storage'"])
+        self.tool.read_activity(reader, SUB_A, "rg-a", date(2026, 10, 12), date(2026, 10, 14), rec)
+        self.assertEqual([u.split("&", 1)[1] for u in urls], ["$filter=eventTimestamp ge '2026-10-12T00:00:00Z' and eventTimestamp le '2026-10-14T23:59:59Z' and resourceGroupName eq 'rg-a'"])
         self.assertEqual(rec["status"], "denied")
 
     def test_when_the_activity_log_is_denied_the_review_goes_on_and_says_it(self):
         day = date(2026, 10, 14)
         daily = cost_rows(self.p["daily_start"], self.p["today"], 100.0, changes={day: 260.0, day + timedelta(days=1): 100.0})
-        snapshot, _ = self.review(daily, by_month(resource_id("rg-a", "vm1", VM), 3000.0, 3160.0), lambda *_: http_error("https://management.azure.com/x", 403))
+        vm1 = resource_id("rg-a", "vm1", VM)
+        snapshot, _ = self.review(daily, by_month(vm1, 3000.0, 3160.0), lambda method, path, body: day_costs(day, costs={vm1: (100.0, 260.0)}) if path.endswith("/query") else http_error("https://management.azure.com/x", 403))
         finding = next(f for f in snapshot["findings"] if f["title"].startswith("Unusual cost"))
         self.assertEqual(finding["cause"], "The Activity Log could not be read, so the cause is unknown.")
         self.assertIn("Check what started", finding["action"])
-        self.assertEqual({s["id"]: (s["status"], s.get("optional")) for s in snapshot["coverage"]["sources"]}, {"cost_days": ("denied", True), "activity_log": ("denied", True)})
-        self.assertEqual(snapshot["status"], "ok")
+        self.assertEqual({s["id"]: (s["status"], s.get("optional")) for s in snapshot["coverage"]["sources"]}, {"cost_days": ("complete", True), "activity_log": ("denied", True)})
+        self.assertEqual((snapshot["status"], self.tool.compact_coverage(snapshot)["not_read"]), ("ok", ["Changes before the rises (Activity Log): no permission"]))
 
 
 class AiSpendTests(unittest.TestCase):

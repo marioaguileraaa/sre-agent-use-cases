@@ -8,7 +8,7 @@
 # It never creates, modifies or deletes anything, and adds no Azure cost (no exports, storage or Log Analytics).
 # BEFORE PASTING IT into the Builder, replace <YOUR_MANAGED_IDENTITY_CLIENT_ID> and <YOUR_SUBSCRIPTION_ID> in the
 # CONFIGURE block. A Client ID or a Subscription ID is not a secret. operation=self_test needs no configuration.
-# Version 2.2 - December 2026
+# Version 2.2.1 - December 2026
 
 import base64
 import calendar
@@ -56,7 +56,7 @@ SHOW_CHANGE_AUTHORS = True                            # False hides who made the
 # =======================================================================
 
 TOOL_NAME = "generate-azure-finops-review"
-TOOL_VERSION = "2.2"
+TOOL_VERSION = "2.2.1"
 ARM = "https://management.azure.com"
 ARG_API_VERSION = "2024-04-01"
 COST_API_VERSION = "2025-03-01"
@@ -525,6 +525,11 @@ TEXT = {
     "why_created": "{name} was created on {when}", "why_resized": "{name} went from {old} to {new} on {when}", "why_scaled": "{name} went from {old} to {new} instances on {when}",
     "why_auto": "{name} scaled by itself from {old} to {new} instances on {when}", "why_started": "{name} was started on {when}", "why_deployed": "Deployment {name} ran on {when}", "why_changed": "{name} was changed on {when}", "why_pending": "a change of {name} was requested on {when}, but the log does not say that it finished", "why_by": ", by {v}", "why_same": "the same as for {v}",
     "why_others": "{n} more changes in those days.", "why_others_one": "1 more change in those days.",
+    "why_cost_unread_day": "The cost by resource of that day could not be read, so the cause is unknown. Run the review again in some minutes",
+    "why_cost_unread": "The cost by resource could not be read completely, so the cause is unknown. Run the review again in some minutes",
+    "why_spread": "The rise is spread over several resources. No single change explains it", "why_unnamed": "Azure does not link that cost to a resource group, so the cause is unknown",
+    "cov_not_read": "Not read completely in this run: {v}. What depends on it is unknown, not zero.",
+    "nr_throttled": "Azure limited the requests", "nr_denied": "no permission", "nr_time": "no time left", "nr_error": "the read failed", "nr_partial": "partly read", "nr_more": "and {n} more",
     "why_none": "No change found: probably usage", "why_partial": "No change found, but the Activity Log was only partly read", "why_unread": "The Activity Log could not be read, so the cause is unknown",
     "conf_high": "high confidence", "conf_medium": "medium confidence", "conf_low": "low confidence", "who_app": "an application ({v})", "who_azure": "Azure",
     "a_change": "Confirm with its owner that this change and its cost were expected. If not, ask for it to be undone.",
@@ -944,7 +949,8 @@ class Reader:
     def remaining(self):
         return self.deadline - time.monotonic()
 
-    def request(self, method, url, source, body=None, attempts=5, timeout=60.0):
+    def request(self, method, url, source, body=None, attempts=5, timeout=60.0, max_wait=MAX_RETRY_WAIT, spare=8):
+        """max_wait: the longest wait that Azure can ask for. spare: seconds that a wait must leave for the reads that come later."""
         self.check_url(method, url)
         payload = None if body is None else json.dumps(body).encode("utf-8")
         retried_transport = False
@@ -969,8 +975,8 @@ class Reader:
                     detail = ""
                 exc.close()
                 if exc.code in RETRYABLE and attempt < attempts - 1:
-                    wait = min(MAX_RETRY_WAIT, max(waits) + 1 if waits else 4 * (attempt + 1))
-                    if self.remaining() > wait + 8:
+                    wait = min(max_wait, max(waits) + 1 if waits else 4 * (attempt + 1))
+                    if self.remaining() > wait + spare:
                         self.throttled += exc.code == 429
                         self.waited += wait
                         time.sleep(wait)
@@ -1054,7 +1060,7 @@ def arg_query(reader, scope, query, rec, key="id", inherited=False):
     return rows
 
 
-def cost_query(reader, sub, body, rec, rg="", attempts=6):
+def cost_query(reader, sub, body, rec, rg="", attempts=6, **waits):
     """POST the Cost Management Query API for one subscription or resource group, following properties.nextLink."""
     scope = f"/subscriptions/{sub}" + (f"/resourceGroups/{quote(rg, safe='')}" if rg else "")
     url = f"{ARM}{scope}/providers/Microsoft.CostManagement/query?api-version={COST_API_VERSION}"
@@ -1062,7 +1068,7 @@ def cost_query(reader, sub, body, rec, rg="", attempts=6):
     started = time.monotonic()
     try:
         for _ in range(MAX_COST_PAGES):
-            payload = reader.request("POST", url, rec["id"], body=body, attempts=attempts)
+            payload = reader.request("POST", url, rec["id"], body=body, attempts=attempts, **waits)
             rec["pages"] += 1
             props = payload.get("properties") or {}
             cols = [str(c.get("name") or "") for c in props.get("columns") or [] if isinstance(c, dict)]
@@ -1354,10 +1360,9 @@ def read_ai_costs(reader, config, raw, subs, periods, optional=True):
                  min_seconds=60 if optional else 15, only={"or": either})
 
 
-def read_activity(reader, sub, rg, provider, begin, end, rec):
-    """Activity Log of a few days, of one resource group or one resource provider of a subscription. The API accepts no other filter."""
-    place_filter = f" and resourceGroupName eq '{rg}'" if rg else f" and resourceProvider eq '{provider}'" if provider else ""
-    where = f"eventTimestamp ge '{begin.isoformat()}T00:00:00Z' and eventTimestamp le '{end.isoformat()}T23:59:59Z'{place_filter}"
+def read_activity(reader, sub, rg, begin, end, rec):
+    """Activity Log of one resource group in a few days."""
+    where = f"eventTimestamp ge '{begin.isoformat()}T00:00:00Z' and eventTimestamp le '{end.isoformat()}T23:59:59Z' and resourceGroupName eq '{rg}'"
     url = f"{ARM}/subscriptions/{sub}/providers/Microsoft.Insights/eventtypes/management/values?api-version={ACTIVITY_API_VERSION}&$filter={quote(where, safe='')}"
     rows, started = [], time.monotonic()
     try:
@@ -1378,21 +1383,22 @@ def read_activity(reader, sub, rg, provider, begin, end, rec):
 
 
 def read_day_costs(reader, config, raw, rises):
-    """The resource behind each unusual day, by the cost of that day. The cost of the month cannot say it: what grew most may have grown on other days."""
-    r, statuses, started = dict(receipt("cost_days", "src_cost_days"), optional=True), [], time.monotonic()
+    """The resource behind each unusual day, by the cost of that day. The cost of the month cannot say it: what grew most may have grown on other days.
+    Without this read the cause is unknown, so it waits for as long as Azure asks while there is time for the Activity Log after it."""
+    r, statuses = dict(receipt("cost_days", "src_cost_days"), optional=True), []
     for x in rises:
         day, part, rows = x["start"], receipt("cost_days", "src_cost_days", x["sub"]), None
-        if reader.remaining() < 60 or time.monotonic() - started > MAX_EXPLAIN_SECONDS:
+        if reader.remaining() < 60:
             fail_receipt(part, FinOpsError("collection_deadline", "Skipped: no time left for this read.", part["id"]))
         else:
             only = {"dimensions": {"name": "ServiceName", "operator": "In", "values": [x["service"]]}}
-            rows = cost_query(reader, x["sub"], cost_body(config["metric"], day - timedelta(days=7), day, "Daily", ("ResourceId",), only), part, attempts=2)
+            rows = cost_query(reader, x["sub"], cost_body(config["metric"], day - timedelta(days=7), day, "Daily", ("ResourceId",), only), part, max_wait=MAX_COLLECTION_SECONDS, spare=75)
         costs = defaultdict(lambda: defaultdict(float))
         for row in rows or []:
             rid = str(row.get("ResourceId") or "").lower()
             if split_id(rid)[2]:
                 costs[rid][parse_day(row.get("UsageDate"))] += num(row.get("Cost"))
-        locate(x, {rid: series.get(day, 0.0) - median([series.get(day - timedelta(days=i), 0.0) for i in range(1, 8)]) for rid, series in costs.items()}, raw)
+        locate(x, {rid: series.get(day, 0.0) - median([series.get(day - timedelta(days=i), 0.0) for i in range(1, 8)]) for rid, series in costs.items()}, raw, part["status"] == "complete")
         statuses.append(part["status"])
         r["pages"] += part["pages"]
         r["records"] += part["records"]
@@ -1404,21 +1410,22 @@ def read_day_costs(reader, config, raw, rises):
 
 
 def read_causes(reader, config, raw, rises, periods):
-    """What changed just before the rises with most money: the Activity Log of each place and, for the last days, the sizes before and after."""
+    """What changed just before the rises with most money: the Activity Log of each group and, for the last days, the sizes before and after.
+    Without a group, nothing is read: any change of those days would be a coincidence."""
     read_day_costs(reader, config, raw, [x for x in rises[:MAX_EXPLAINED] if x["service"]])
     places = {}
     for x in rises:
-        key = (x["sub"], x["rg"].lower(), "" if x["rg"] else x["provider"])
-        if key in places or len(places) < MAX_EXPLAINED:
+        key = (x["sub"], x["rg"].lower())
+        if x["rg"] and (key in places or len(places) < MAX_EXPLAINED):
             places.setdefault(key, []).append(x)
     if not places:
         return
     log, statuses, started = dict(receipt("activity_log", "src_activity_log"), optional=True), [], time.monotonic()
-    for (sub, rg, provider), items in places.items():
+    for (sub, rg), items in places.items():
         begin, end = min(x["start"] for x in items) - timedelta(days=CHANGE_DAYS_BEFORE), max(x["end"] for x in items)
         manager = str((raw["rgs"].get(sub, {}).get(rg) or {}).get("managed_by") or "").lower()  # who changes an AKS cluster does it in the group of the cluster
         part, events = receipt("activity_log", "src_activity_log", sub), []
-        for where in [(sub, rg, provider)] + ([(*split_id(manager)[:2], "")] if manager else []):
+        for where in [(sub, rg)] + ([split_id(manager)[:2]] if manager else []):
             if reader.remaining() < 30 or time.monotonic() - started > MAX_EXPLAIN_SECONDS:
                 fail_receipt(part, FinOpsError("collection_deadline", "Skipped: no time left for this read.", part["id"]), part["pages"] > 0)
                 break
@@ -1435,7 +1442,7 @@ def read_causes(reader, config, raw, rises, periods):
     read = [x for items in places.values() for x in items]
     since = periods["today"] - timedelta(days=CHANGE_DETAIL_DAYS)
     recent = [x for x in read if x["end"] >= since]
-    scopes = {f"/subscriptions/{x['sub']}" + (f"/resourcegroups/{x['rg'].lower()}" if x["rg"] else "") for x in recent}
+    scopes = {f"/subscriptions/{x['sub']}/resourcegroups/{x['rg'].lower()}" for x in recent}
     scopes = {x for x in scopes | {"/subscriptions/{}/resourcegroups/{}".format(*split_id(x["manager"])[:2]) for x in recent if x["manager"]} if not re.search(r"['\"\\\r\n]", x)}
     if scopes and reader.remaining() > 30:
         details = dict(receipt("resource_changes", "src_resource_changes"), optional=True)
@@ -2485,7 +2492,8 @@ def analyze(raw, config, periods, now):
             consider("rg", rg_names.get((sub, rg), rg), series, names.get(sub, sub), (sub, rg))
     jumps.sort(key=lambda j: -j["delta"])
     new_items.sort(key=lambda j: -j["cost"])
-    rises = rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items)
+    unread = [s for s in subs if s not in other_currency and (s not in resources_ok or raw["cost"][s].get("resources_status", "complete") != "complete")]
+    rises = rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items, unread)
 
     # ---- breakdowns for the review month
     ranked = ranked_rows
@@ -2797,12 +2805,13 @@ def rise_days(series, amount, p):
 def rise_target(item, amount, sub="", rg="", new=False):
     """A rise whose cause has to be found. service is only for an unusual day: its resource comes from the cost of that day."""
     item.update(driver="", owner=False)
-    return {"item": item, "amount": amount, "sub": sub, "rg": rg, "rid": "", "provider": "", "service": "", "start": None, "end": None, "new": new, "manager": "", "events": [], "status": ""}
+    return {"item": item, "amount": amount, "sub": sub, "rg": rg, "rid": "", "service": "", "start": None, "end": None, "new": new, "manager": "", "events": [], "status": ""}
 
 
-def locate(x, grew, raw):
-    """Names the resource behind at least half of a rise or, when it is spread, its group. grew: {resource ID: rise}."""
-    top = max(grew, key=grew.get, default="")
+def locate(x, grew, raw, complete=True):
+    """Names the resource behind at least half of a rise or, when it is spread, its group. grew: {resource ID: rise}.
+    complete: the cost by resource was read whole. If it was not, nobody knows what grew most, so nothing is named. Without a group, the item says why."""
+    top = max(grew, key=grew.get, default="") if complete else ""
     if top and grew[top] >= x["amount"] / 2:
         x["rid"], x["item"]["driver"] = top, split_id(top)[3]
         x["sub"], x["rg"] = split_id(top)[:2]
@@ -2810,19 +2819,22 @@ def locate(x, grew, raw):
         groups = sum_by((split_id(rid)[:2], value) for rid, value in grew.items())
         best = max(groups, key=groups.get)
         x["sub"], x["rg"] = best if groups[best] >= x["amount"] / 2 else (x["sub"] or split_id(top)[0], "")
-    x["provider"] = split_id(top)[2].partition("/")[0] or x["provider"]
     x["item"]["owner"] = owner_of(raw, x["sub"], x["rg"], x["rid"]) if x["rg"] else False
+    if not x["rg"]:
+        state = "cost_unread" if not complete else "spread" if not x["rid"] and sum(v for v in grew.values() if v > 0) >= x["amount"] / 2 else "unnamed"  # some charges belong to the subscription
+        x["item"]["why"] = {"state": state, "confidence": "", "text": t("why_" + state + ("_day" if state == "cost_unread" and x["service"] else "")), "more": ""}
 
 
-def rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items):
-    """Behind each rise, by money: the resource, the group or at least the subscription that grew most, and the days to look at in the Activity Log."""
+def rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items, unread=()):
+    """Behind each rise, by money: the resource or the group that grew most, and the days to look at in the Activity Log.
+    unread: the subscriptions whose cost by resource was not read whole."""
     review, prev = p["review_month"], p["prev_month"]
-    inside = defaultdict(list)  # the resources of each service, of each service of a subscription and of each group
+    inside = defaultdict(list)  # the resources of each service and of each group
     for rid, services in res_svc.items():
         sub, rg, rtype, _ = split_id(rid)
         if rtype:
             for svc, months in services.items():
-                for key in (("service", svc), ("service", sub, svc), ("rg", sub, rg)):
+                for key in (("service", svc), ("rg", sub, rg)):
                     inside[key].append((svc, rid, months))
     targets = []
 
@@ -2835,8 +2847,8 @@ def rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items):
             if value > services.get(rid, ("", 0.0))[1]:
                 services[rid] = (svc, value)
         x = rise_target(item, amount, *where, new=new)
-        locate(x, grew, raw)
-        if not x["sub"]:
+        locate(x, grew, raw, not (set(unread) & {where[0]} if where[0] else unread))
+        if not x["rg"]:
             return
         top = max(grew, key=grew.get, default="")
         series = d_pair.get((x["sub"], services.get(top, ("",))[0]), {})
@@ -2853,8 +2865,7 @@ def rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items):
                 for pair, series in d_pair.items()}
         if rise:
             sub, svc = max(rise, key=rise.get)
-            providers = sum_by((split_id(rid)[2].partition("/")[0], 1) for _, rid, _ in inside.get(("service", sub, svc), ()))
-            targets.append(dict(rise_target(u, rise[(sub, svc)], sub), service=svc, provider=max(providers, key=providers.get, default=""), start=day, end=day))
+            targets.append(dict(rise_target(u, rise[(sub, svc)], sub), service=svc, start=day, end=day))
     for items, key, measure, new in ((jumps, "delta", lambda m: m.get(review, 0.0) - m.get(prev, 0.0), False), (new_items, "cost", lambda m: m.get(review, 0.0), True)):
         for x in items:
             if x["kind"] == "rg":
@@ -2944,15 +2955,10 @@ def explain(x, show_authors=True):
     begin, end = (x["start"] - timedelta(days=CHANGE_DAYS_BEFORE)).isoformat(), x["end"].isoformat() + "T24"
 
     def close(rid):
-        if not split_id(rid)[2]:  # the resource group itself
-            return 2 if x["rg"] and split_id(rid)[:2] == (x["sub"], x["rg"].lower()) else 0
-        if any(top and (rid == top or rid.startswith(top + "/") or top.startswith(rid + "/")) for top in (x["rid"], x["manager"])):
+        """3 for the resource of the rise, 2 for its group and 0 for anything else, which is never named."""
+        if split_id(rid)[2] and any(top and (rid == top or rid.startswith(top + "/") or top.startswith(rid + "/")) for top in (x["rid"], x["manager"])):
             return 3
-        if split_id(rid)[0] != x["sub"]:
-            return 0
-        if x["rg"]:
-            return 2 if split_id(rid)[1] == x["rg"].lower() else 0
-        return 1 if x["provider"] and split_id(rid)[2].startswith(x["provider"] + "/") else 0
+        return 2 if x["rg"] and split_id(rid)[:2] == (x["sub"], x["rg"].lower()) else 0
 
     def sureness(event):
         strong, near = CHANGE_RANK[event["kind"]] >= 3 and event.get("sure", True), close(event["rid"])
@@ -3352,8 +3358,20 @@ def control_snapshot(control, guard):
     return {"budget_control": control["summary"], "cost_alerts": [plain_row(x) for x in control["alerts"]], "guardrails": guard}
 
 
+def not_read(receipts):
+    """What was not read whole, in words. The optional sources count too: what depends on them is unknown."""
+    out = []
+    for r in receipts:
+        if r["status"] in ("partial", "denied", "error", "skipped"):
+            partial = r["status"] == "partial"
+            reason = {"throttled": "throttled", "access_denied": "denied", "collection_deadline": "time", "request_cap": "time"}.get(r["errors"][0]["code"] if r["errors"] else "", "" if partial else "error")
+            words = t("nr_" + reason) if reason else ""
+            out.append(f"{t(r['label'])}: " + (t("nr_partial") + (f" ({words})" if words else "") if partial else words))
+    return list(dict.fromkeys(out))
+
+
 def coverage_of(raw, stats, status, names, other_currency=()):
-    return {"status": status, "sources": list(raw["receipts"]), "requests": stats.get("requests", 0), "throttled": stats.get("throttled", 0),
+    return {"status": status, "not_read": not_read(raw["receipts"]), "sources": list(raw["receipts"]), "requests": stats.get("requests", 0), "throttled": stats.get("throttled", 0),
             "waited": round(stats.get("waited", 0.0), 1), "seconds": stats.get("seconds", 0.0), "identity": stats.get("identity", ""),
             "skipped_subscriptions": raw["skipped_subs"], "invisible_subscriptions": raw["invisible_subs"],
             "other_currency_subscriptions": [names.get(s, s) for s in other_currency]}
@@ -3476,7 +3494,9 @@ def compact_coverage(snapshot):
     if snapshot["coverage"]["other_currency_subscriptions"]:
         issues.insert(0, clean(t("cov_other_cur", v=name_list(snapshot["coverage"]["other_currency_subscriptions"], 3)), 160))
     status, throttled = snapshot["coverage"]["status"], snapshot["coverage"]["throttled"]
-    return {"status": status, "subscriptions": len(snapshot["scope"]["subscriptions"]), **({"throttled": throttled} if throttled and status != "ok" else {}), "issues": issues[:3]}
+    unread = [clean(x, 110) for x in snapshot["coverage"].get("not_read", [])]
+    return {"status": status, "subscriptions": len(snapshot["scope"]["subscriptions"]), **({"throttled": throttled} if throttled and status != "ok" else {}),
+            **({"not_read": unread[:4] + ([t("nr_more", n=len(unread) - 4)] if len(unread) > 4 else [])} if unread else {}), "issues": issues[:3]}
 
 
 def find_project(snapshot, name):
@@ -4603,7 +4623,7 @@ def render_coverage(s):
                                                                min=money(ANOMALY_MIN_DAILY_DELTA, cur, 0), mpct=fpct(MOM_MIN_PCT, decimals=0), mmin=money(MOM_MIN_DELTA, cur, 0),
                                                                month=fmonth(per["review_month"]), causes=MAX_EXPLAINED, before=CHANGE_DAYS_BEFORE, detail=CHANGE_DETAIL_DAYS) for x in t("method_items")))
     notcov = "".join(f"<li>{esc(m)}</li>" for m in t("notcov_items"))
-    notes = []
+    notes = [t("cov_not_read", v="; ".join(cov["not_read"]))] if cov["not_read"] else []
     if cov["throttled"]:
         notes.append(t("throttle_note", n=cov["throttled"], s=fnum(cov["waited"], 0)))
     if cov["skipped_subscriptions"]:
