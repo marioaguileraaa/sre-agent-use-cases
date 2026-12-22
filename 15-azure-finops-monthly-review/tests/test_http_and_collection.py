@@ -108,7 +108,7 @@ class ThrottlingAndPagingTests(unittest.TestCase):
         budgets_and_alerts, policies = [Response({"value": []})] * 2, [Response({"data": []}) for _ in range(4)]
         script = [containers, empty_arg, empty_arg, empty_arg, *budgets_and_alerts, *policies, tag_keys, http_error(QUERY_URL, 403), cost_ok,
                   Response({"properties": {"columns": [], "rows": []}})]
-        reader, _ = self.reader(script)
+        reader, _ = self.reader(script + [empty_arg])
         raw = self.tool.collect(reader, config, periods)
         statuses = {r["id"]: r["status"] for r in raw["receipts"]}
         self.assertEqual(statuses["cost_monthly"], "denied")

@@ -153,7 +153,7 @@ def deploy(api, args):
         "name": agent_name, "type": "ExtendedAgent", "tags": None,
         "properties": {
             "instructions": instructions, "handoffDescription": spec["agent"]["handoffDescription"],
-            "handoffs": [], "tools": [tool_name], "mcpTools": [], "connectors": [],
+            "handoffs": [], "tools": [tool_name] + spec["agent"].get("platformTools", []), "mcpTools": [], "connectors": [],
             "allowParallelToolCalls": spec["agent"]["allowParallelToolCalls"], "agentsAsTools": [],
             "maxReflectionCount": 0, "criticPromptPath": "", "criticOnHandOff": False,
             "customReflectionNote": "", "commonPrompts": [],

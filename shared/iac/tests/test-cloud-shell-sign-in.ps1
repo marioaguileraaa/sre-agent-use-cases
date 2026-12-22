@@ -80,7 +80,7 @@ function global:Invoke-WebRequest {
         '/components/' { "{`"id`":`"$path`",`"name`":`"insights`",`"location`":`"swedencentral`"}"; break }
         '^GET .*roleAssignments' { '{"value":[]}'; break }
         '^PUT .*roleAssignments' { $status = 201; '{}'; break }
-        '^PUT https://agent\.invalid' { $Sim.Saved[$path] = $sent; $sent; break }
+        '^PUT https://agent\.invalid' { if ($Sim.NoPlatformTools -and $sent -match 'SaveReport"') { $status = 400; '{}' } else { $Sim.Saved[$path] = $sent; $sent }; break }
         '^GET https://agent\.invalid/api/v1/scheduledtasks' { '[]'; break }
         '^GET https://agent\.invalid' { $Sim.Saved[$path]; break }
         default { throw "Unexpected call: $Method $Uri" }
@@ -90,10 +90,10 @@ function global:Invoke-WebRequest {
 
 # Runs one iac/deploy.ps1. -Login says how the sign-in with a code ends: Works, Blocked, NoAccess (an account that cannot
 # see the subscription) or NoToken. -Deploys lets the deployment finish; without it, it fails when it is reached.
-function Invoke-Deployment([string] $Script, [hashtable] $With = @{}, [string] $Login = 'Works', [switch] $CloudShell, [switch] $AgentApi, [switch] $Deploys) {
+function Invoke-Deployment([string] $Script, [hashtable] $With = @{}, [string] $Login = 'Works', [switch] $CloudShell, [switch] $AgentApi, [switch] $Deploys, [switch] $NoPlatformTools) {
     $global:Sim = @{
         Calls = [Collections.Generic.List[string]]::new(); Saved = @{}; Group = $group; UserId = 'before-the-sign-in'
-        Login = $Login; AgentApi = [bool]$AgentApi; Deploys = [bool]$Deploys
+        Login = $Login; AgentApi = [bool]$AgentApi; Deploys = [bool]$Deploys; NoPlatformTools = [bool]$NoPlatformTools
         Account = @{ id = $subscription; name = 'Contoso'; tenantId = $tenant; user = @{ name = 'user@example.com'; type = 'user' } }
     }
     if ($CloudShell -and -not $AgentApi) { $Sim.Account.user.cloudShellID = $true }
@@ -149,6 +149,14 @@ try {
     $run = Invoke-Deployment (Join-Path $root '05-service-health-events-review/iac/deploy.ps1') -CloudShell -Deploys
     Assert-True ($run.Logins.Count -eq 1 -and $run.Output -match 'Done in') "the whole deployment must finish with one sign-in. $($run.Output)"
     Assert-True (-not ($run.Output -match 'failed|not readable') -and @($Sim.Saved.Keys -match '/tools/|/skills/|/agents/|/scheduledtasks/').Count -ge 4) 'the tool, skill, subagent and task must reach the agent'
+
+    # Case 15 asks for built-in tools of the platform. An agent that does not have them still gets the rest of the case.
+    foreach ($missing in $false, $true) {
+        $run = Invoke-Deployment (Join-Path $root '15-azure-finops-monthly-review/iac/deploy.ps1') @{ SkipGrant = $true } -AgentApi -Deploys -NoPlatformTools:$missing
+        $tools = ($Sim.Saved.GetEnumerator() | Where-Object Key -Match '/agents/' | Select-Object -First 1).Value | ConvertFrom-Json | ForEach-Object { $_.properties.tools }
+        Assert-True ($run.Output -match 'Done in' -and $tools -contains 'generate-azure-finops-review' -and ($tools -contains 'SaveReport') -ne $missing) "platform tools, missing=${missing}: $($tools -join ', '). $($run.Output)"
+        Assert-True (($run.Output -match 'saved without the platform tools') -eq $missing) 'it must say when the agent does not have them'
+    }
 
     # What the guides and the site say about it.
     $pages = @($scripts | ForEach-Object { Join-Path $_.Directory.Parent.FullName 'README.md' }) + @('README.md', 'site/app.js' | ForEach-Object { Join-Path $root $_ })

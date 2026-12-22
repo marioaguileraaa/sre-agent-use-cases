@@ -56,9 +56,9 @@ class SelfTestOutputTests(unittest.TestCase):
         self.assertNotRegex(page, r"<link\b|<img[^>]+src=\"https?:|<script[^>]+src=|@import|url\(https?:")
         for href in re.findall(r'href="(https?://[^"]+)"', page):
             self.assertTrue(href.startswith(("https://portal.azure.com/", "https://learn.microsoft.com/")), href)
-        order = [page.index(f'<section class="sec" id="{section}"') for section in ("actions", "budgets", "trend", "breakdown", "projects", "changes", "savings", "guardrails", "allocation", "register", "coverage")]
+        order = [page.index(f'<section class="sec" id="{section}"') for section in ("actions", "budgets", "trend", "breakdown", "projects", "ai", "changes", "savings", "guardrails", "allocation", "register", "coverage")]
         self.assertEqual(order, sorted(order))
-        for text in ("Who must act now", "Department head and Finance", "Recommended alerts", "Who is notified", "Cost guardrails", "it never stops or changes a resource"):
+        for text in ("Who must act now", "Department head and Finance", "Recommended alerts", "Who is notified", "Cost guardrails", "it never stops or changes a resource", "Likely cause", "Owner: ", "gpt-5.4-mini", "This agent (sre-agent-platform) cost"):
             self.assertIn(text, page)
 
     def test_the_simulated_estate_shows_every_situation_of_budgets_and_guardrails(self):
@@ -161,8 +161,47 @@ class ContractTests(unittest.TestCase):
         self.assertEqual([k for k in out if k.endswith("_path")], [])
         self.assertGreaterEqual(len(out["top_actions"]), 3)
         self.assertIn("budgets need action", out["budget_control"])
-        self.assertIn("cost guardrails are assigned", out["guardrails"])
+        self.assertTrue(all(x["evidence"][-1] in ".)" or len(x["evidence"]) < 130 for x in out["top_actions"]), out["top_actions"])  # no figure is cut in the middle
+        self.assertEqual(out["live_report"], {"name": "Azure FinOps review (finops-reviewer, simulated data)", "file": f"{thread.as_posix()}/finops-review-reports/{stem}-live.html"})
+        self.assertEqual(self.tool.live_report(dict(snapshot, provenance="LIVE"), thread, stem)["name"], "Azure FinOps review (finops-reviewer)")
+        self.assertIsNone(self.tool.live_report(snapshot, Path("/tmp/elsewhere"), stem))
         self.assertLessEqual(self.tool.response_bytes(out), self.tool.TRANSPORT_BYTES)
+
+    def test_the_report_of_the_portal_is_an_extra_that_never_loses_the_review(self):
+        folder = Path(tempfile.mkdtemp(prefix="finops-live-")).resolve() / "0b6f2a3c-1d4e-4f50-8a9b-0c1d2e3f4a5b"
+        folder.mkdir()
+        before = os.getcwd()
+        try:
+            os.chdir(folder)
+            with patch.object(self.tool, "THREAD_ROOT_RX", re.compile(r".*/([0-9a-f-]{36})")):
+                result = self.tool.main(operation="self_test")
+                page = Path(result["live_report"]["file"]).read_text(encoding="utf-8")
+                self.assertIn("nonce-{REPORT_NONCE}", page)
+                self.assertEqual(len([k for k in result if k.endswith("_url")]), 5)  # it is not a sixth file for the user
+                with patch.object(self.tool, "to_live", side_effect=ValueError("no")):
+                    result = self.tool.main(operation="self_test")
+            self.assertEqual((result["status"], result["artifact_status"], "live_report" in result), ("ok", "written", False))
+            self.assertEqual(len(list((folder / "finops-review-reports").iterdir())), 11)
+        finally:
+            os.chdir(before)
+            shutil.rmtree(folder.parent, ignore_errors=True)
+
+    def test_the_page_for_the_portal_keeps_the_content_and_has_no_inline_style(self):
+        page = ('<html><head><meta http-equiv="Content-Security-Policy" content="old"><style>.a{color:red}</style></head><body><p class="a" style="width:5%; color:var(--x)" title="1 &gt; 0">One</p>'
+                '<i style="width:5%; color:var(--x)"></i><i style="content:&quot;a&quot;">style="kept"</i><script>var s="<p style=\'x\'>"</script></body></html>')
+        live = self.tool.to_live(page, (".print", "#export"))
+        self.assertIn('<p class="a" data-ls="0" title="1 &gt; 0">One</p><i data-ls="0"></i><i data-ls="1">style="kept"</i><script nonce="{REPORT_NONCE}">var s="<p style=\'x\'>"</script>', live)
+        self.assertIn('<style nonce="{REPORT_NONCE}">[data-ls="0"]{width:5%!important;color:var(--x)!important}[data-ls="1"]{content:"a"!important}.print,#export{display:none!important}</style></head>', live)
+        self.assertIn("script-src 'nonce-{REPORT_NONCE}'", live)
+        self.assertNotIn("unsafe-inline", live)
+        config = dict(self.tool.validate_config(self_test=True), subscriptions=[s for s, _ in self.tool.SELF_TEST_SUBS])
+        today = self.tool.self_test_today(datetime(2026, 12, 20, tzinfo=timezone.utc))
+        page = self.tool.render_html(self.tool.run_review(config, datetime(2026, 12, 20, tzinfo=timezone.utc), self.tool.SelfTestOpener(self.tool.review_periods(today)), "SIMULATED", "", today))
+        live = self.tool.to_live(page, self.tool.LIVE_HIDDEN)
+        markup = lambda text: re.sub(r"(?s)<(style|script)\b.*?</\1>", "", text)
+        self.assertNotRegex(markup(live), r"\sstyle=")
+        self.assertEqual(re.sub(r"<[^>]+>", "", markup(live)), re.sub(r"<[^>]+>", "", markup(page)))
+        self.assertEqual(len(re.findall(r"<(?:style|script)\b", live)), live.count('nonce="{REPORT_NONCE}"'))
 
     def test_sidecar_token_claims_are_recognized(self):
         import base64
@@ -188,6 +227,7 @@ class ContractTests(unittest.TestCase):
                                ("bs_", ("over", "forecast_over", "risk", "ok", "ended", "not_started")),
                                ("lvl_", ("management_group", "subscription", "resource_group", "tag", "filter")), ("st_", ("complete", "partial", "denied", "error", "skipped", "not_configured", "simulated")),
                                ("cat_", ("budget", "anomaly", "savings", "commitment", "allocation", "governance", "hygiene", "data")),
+                               ("why_", tuple(self.tool.CHANGE_RANK) + ("auto", "none", "partial", "unread")), ("conf_", ("high", "medium", "low")), ("gap_", ("advisor", "idle", "none", "part")),
                                ("metric_", ("AmortizedCost", "ActualCost")), ("pm_", ("OnDemand", "Reservation", "SavingsPlan", "Spot"))):
             for value in values:
                 self.assertIn(prefix + value, self.tool.TEXT)
@@ -197,7 +237,7 @@ class ContractTests(unittest.TestCase):
         config = dict(self.tool.validate_config(self_test=True), subscriptions=[s for s, _ in self.tool.SELF_TEST_SUBS])
         snapshot = self.tool.run_review(config, datetime(2026, 12, 20, tzinfo=timezone.utc), self.tool.SelfTestOpener(self.tool.review_periods(today)), "SIMULATED", "", today)
         visible = re.sub(r"(?s)<(style|script)\b.*?</\1>|<[^>]+>", " ", self.tool.render_html(snapshot))
-        self.assertEqual(re.findall(r"\{[a-z_]+\}|\b(?:pb|gr|gs|bc|bs|al|ch|lvl|told)_[a-z0-9_]+", visible), [])
+        self.assertEqual(re.findall(r"\{[a-z_]+\}|\b(?:pb|gr|gs|bc|bs|al|ch|lvl|told|own|why|conf|ai|agent)_[a-z0-9_]+", visible), [])
 
 
 if __name__ == "__main__":

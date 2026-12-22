@@ -1,6 +1,6 @@
 {
  "tool": "generate-azure-finops-review",
- "version": "2.1",
+ "version": "2.2",
  "generated_utc": "2026-12-22T07:00:00Z",
  "provenance": "SIMULATED",
  "status": "ok",
@@ -45,499 +45,499 @@
   "data_through": "2026-12-18"
  },
  "totals": {
-  "review": 6474.75,
-  "prev": 5589.74,
-  "delta": 885.01,
-  "pct": 15.832757874248179,
-  "mtd": 3885.78,
-  "forecast": 6715.31,
-  "run_rate": 217.73,
+  "review": 6595.08,
+  "prev": 5709.58,
+  "delta": 885.5,
+  "pct": 15.509021679352946,
+  "mtd": 3956.95,
+  "forecast": 6845.61,
+  "run_rate": 222.07,
   "settled_days": 16,
   "days_in_month": 31,
   "pace": {
    "days": 16,
-   "current": 3449.28,
-   "previous": 3323.89,
-   "pct": 3.7726044099937357
+   "current": 3514.63,
+   "previous": 3387.47,
+   "pct": 3.754076645120178
   },
   "unsettled_high": null
  },
  "monthly": [
   {
    "month": "2026-06",
-   "cost": 4857.32,
+   "cost": 4961.42,
    "partial": false,
    "forecast": null
   },
   {
    "month": "2026-07",
-   "cost": 5166.26,
+   "cost": 5276.24,
    "partial": false,
    "forecast": null
   },
   {
    "month": "2026-08",
-   "cost": 5306.55,
+   "cost": 5422.28,
    "partial": false,
    "forecast": null
   },
   {
    "month": "2026-09",
-   "cost": 5269.8,
+   "cost": 5385.22,
    "partial": false,
    "forecast": null
   },
   {
    "month": "2026-10",
-   "cost": 5589.74,
+   "cost": 5709.57,
    "partial": false,
    "forecast": null
   },
   {
    "month": "2026-11",
-   "cost": 6474.75,
+   "cost": 6595.07,
    "partial": false,
    "forecast": null
   },
   {
    "month": "2026-12",
-   "cost": 3885.78,
+   "cost": 3956.95,
    "partial": true,
-   "forecast": 6715.31
+   "forecast": 6845.61
   }
  ],
  "daily": [
   {
    "date": "2026-10-18",
-   "cost": 176.21,
+   "cost": 181.04,
    "typical": null,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-19",
-   "cost": 181.35,
+   "cost": 186.04,
    "typical": null,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-20",
-   "cost": 182.43,
+   "cost": 184.49,
    "typical": null,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-21",
-   "cost": 182.05,
+   "cost": 187.71,
    "typical": null,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-22",
-   "cost": 183.13,
+   "cost": 186.16,
    "typical": null,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-23",
-   "cost": 182.04,
+   "cost": 185.22,
    "typical": null,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-24",
-   "cost": 179.05,
+   "cost": 182.47,
    "typical": null,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-25",
-   "cost": 176.83,
-   "typical": 182.04,
+   "cost": 180.94,
+   "typical": 185.22,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-26",
-   "cost": 171.36,
-   "typical": 181.69,
+   "cost": 175.02,
+   "typical": 184.85,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-27",
-   "cost": 181.55,
-   "typical": 181.35,
+   "cost": 185.24,
+   "typical": 184.49,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-28",
-   "cost": 179.32,
-   "typical": 181.45,
+   "cost": 183.76,
+   "typical": 184.85,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-29",
-   "cost": 182.44,
-   "typical": 181.35,
+   "cost": 186.97,
+   "typical": 184.49,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-30",
-   "cost": 181.35,
-   "typical": 181.45,
+   "cost": 186.04,
+   "typical": 184.85,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-10-31",
-   "cost": 176.24,
-   "typical": 181.35,
+   "cost": 178.44,
+   "typical": 185.22,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-01",
-   "cost": 195.58,
-   "typical": 181.35,
+   "cost": 201.72,
+   "typical": 184.85,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-02",
-   "cost": 203.17,
-   "typical": 181.45,
+   "cost": 206.3,
+   "typical": 185.23,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-03",
-   "cost": 202.26,
-   "typical": 181.79,
+   "cost": 205.54,
+   "typical": 185.23,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-04",
-   "cost": 205.56,
-   "typical": 181.79,
+   "cost": 208.94,
+   "typical": 185.64,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-05",
-   "cost": 203.51,
-   "typical": 181.79,
+   "cost": 207.64,
+   "typical": 185.64,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-06",
-   "cost": 190.13,
-   "typical": 181.79,
+   "cost": 193.89,
+   "typical": 185.64,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-07",
-   "cost": 194.08,
-   "typical": 182.0,
+   "cost": 198.31,
+   "typical": 186.5,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-08",
-   "cost": 192.04,
-   "typical": 186.28,
+   "cost": 196.96,
+   "typical": 190.43,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-09",
-   "cost": 201.75,
-   "typical": 191.09,
+   "cost": 206.38,
+   "typical": 195.42,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-10",
-   "cost": 214.34,
-   "typical": 193.06,
+   "cost": 219.8,
+   "typical": 197.63,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-11",
-   "cost": 246.61,
-   "typical": 194.83,
+   "cost": 247.76,
+   "typical": 200.01,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-12",
-   "cost": 215.57,
-   "typical": 198.67,
+   "cost": 222.34,
+   "typical": 203.63,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-13",
-   "cost": 217.84,
-   "typical": 202.01,
+   "cost": 220.3,
+   "typical": 205.92,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-14",
-   "cost": 209.8,
-   "typical": 202.71,
+   "cost": 212.81,
+   "typical": 206.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-15",
-   "cost": 214.13,
-   "typical": 203.34,
+   "cost": 217.32,
+   "typical": 207.01,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-16",
-   "cost": 217.51,
-   "typical": 204.54,
+   "cost": 221.47,
+   "typical": 208.29,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-17",
-   "cost": 385.29,
-   "typical": 207.68,
+   "cost": 389.05,
+   "typical": 210.87,
    "settled": true,
    "flag": "high"
   },
   {
    "date": "2026-11-18",
-   "cost": 214.67,
-   "typical": 211.97,
+   "cost": 218.63,
+   "typical": 215.07,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-19",
-   "cost": 211.78,
-   "typical": 214.23,
+   "cost": 216.65,
+   "typical": 217.97,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-20",
-   "cost": 216.09,
-   "typical": 214.23,
+   "cost": 221.22,
+   "typical": 217.97,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-21",
-   "cost": 207.97,
-   "typical": 214.5,
+   "cost": 213.65,
+   "typical": 219.21,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-22",
-   "cost": 210.26,
-   "typical": 214.5,
+   "cost": 211.55,
+   "typical": 219.21,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-23",
-   "cost": 215.57,
-   "typical": 214.5,
+   "cost": 222.34,
+   "typical": 219.21,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-24",
-   "cost": 217.84,
-   "typical": 215.12,
+   "cost": 220.3,
+   "typical": 220.05,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-25",
-   "cost": 216.09,
-   "typical": 215.57,
+   "cost": 218.87,
+   "typical": 220.3,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-26",
-   "cost": 220.4,
-   "typical": 215.57,
+   "cost": 223.44,
+   "typical": 219.58,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-27",
-   "cost": 217.51,
-   "typical": 215.83,
+   "cost": 221.47,
+   "typical": 219.58,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-28",
-   "cost": 197.37,
-   "typical": 215.83,
+   "cost": 201.13,
+   "typical": 219.58,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-29",
-   "cost": 208.24,
-   "typical": 215.83,
+   "cost": 212.65,
+   "typical": 219.58,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-11-30",
-   "cost": 211.78,
-   "typical": 215.83,
+   "cost": 216.65,
+   "typical": 219.58,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-01",
-   "cost": 216.09,
-   "typical": 215.12,
+   "cost": 221.22,
+   "typical": 218.75,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-02",
-   "cost": 214.34,
-   "typical": 215.12,
+   "cost": 219.8,
+   "typical": 218.75,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-03",
-   "cost": 216.61,
-   "typical": 214.96,
+   "cost": 217.76,
+   "typical": 219.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-04",
-   "cost": 215.57,
-   "typical": 215.83,
+   "cost": 222.34,
+   "typical": 219.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-05",
-   "cost": 211.53,
-   "typical": 215.57,
+   "cost": 214.29,
+   "typical": 219.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-06",
-   "cost": 209.8,
-   "typical": 215.57,
+   "cost": 212.81,
+   "typical": 219.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-07",
-   "cost": 220.4,
-   "typical": 215.57,
+   "cost": 223.44,
+   "typical": 219.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-08",
-   "cost": 217.51,
-   "typical": 215.83,
+   "cost": 221.47,
+   "typical": 219.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-09",
-   "cost": 203.29,
-   "typical": 215.83,
+   "cost": 207.05,
+   "typical": 219.34,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-10",
-   "cost": 214.67,
-   "typical": 214.96,
+   "cost": 218.63,
+   "typical": 218.78,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-11",
-   "cost": 241.78,
-   "typical": 214.5,
+   "cost": 246.65,
+   "typical": 218.19,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-12",
-   "cost": 209.7,
-   "typical": 214.5,
+   "cost": 215.13,
+   "typical": 218.19,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-13",
-   "cost": 207.97,
-   "typical": 214.5,
+   "cost": 213.65,
+   "typical": 218.19,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-14",
-   "cost": 216.61,
-   "typical": 214.5,
+   "cost": 217.76,
+   "typical": 218.19,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-15",
-   "cost": 215.57,
-   "typical": 215.12,
+   "cost": 222.34,
+   "typical": 218.19,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-16",
-   "cost": 217.84,
-   "typical": 215.12,
+   "cost": 220.3,
+   "typical": 218.19,
    "settled": true,
    "flag": null
   },
   {
    "date": "2026-12-17",
-   "cost": 216.09,
-   "typical": 215.57,
+   "cost": 218.87,
+   "typical": 218.19,
    "settled": false,
    "flag": null
   },
   {
    "date": "2026-12-18",
-   "cost": 220.4,
-   "typical": 215.57,
+   "cost": 223.44,
+   "typical": 218.75,
    "settled": false,
    "flag": null
   }
@@ -545,18 +545,26 @@
  "unusual": [
   {
    "date": "2026-11-17",
-   "cost": 385.29,
-   "typical": 207.68,
-   "delta": 177.61,
-   "pct": 85.51872857143886,
-   "week": 214.34,
+   "cost": 389.05,
+   "typical": 210.87,
+   "delta": 178.17,
+   "pct": 84.49310227581508,
+   "week": 219.8,
    "severity": "high",
    "drivers": [
     {
      "service": "Bandwidth",
      "delta": 181.99
     }
-   ]
+   ],
+   "driver": "pip-loadtest",
+   "owner": null,
+   "why": {
+    "state": "none",
+    "confidence": "",
+    "text": "No change found: probably usage",
+    "more": ""
+   }
   }
  ],
  "jumps": [
@@ -570,27 +578,67 @@
    "prev": 1135.28,
    "delta": 447.99,
    "pct": 39.46062783498541,
-   "severity": "medium"
+   "severity": "medium",
+   "driver": "aks-nodepool1-vmss",
+   "owner": {
+    "name": "web-platform",
+    "source": "tag owner of aks-nodepool1-vmss"
+   },
+   "why": {
+    "state": "found",
+    "confidence": "medium",
+    "change": "changed",
+    "resource": "aks-prod-weu/nodepool1",
+    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-aks-prod/providers/microsoft.containerservice/managedclusters/aks-prod-weu/agentpools/nodepool1",
+    "when": "2026-11-01T06:40Z",
+    "who": "platform-operations@example.com",
+    "text": "aks-prod-weu/nodepool1 was changed on 1 Nov 2026, 06:40 UTC, by platform-operations@example.com",
+    "more": ""
+   }
   },
   {
    "kind": "service",
    "name": "Virtual Machines",
    "scope": "",
-   "cost": 2036.21,
-   "prev": 1596.16,
-   "delta": 440.06,
-   "pct": 27.56986159247591,
-   "severity": "medium"
+   "cost": 2022.65,
+   "prev": 1582.04,
+   "delta": 440.61,
+   "pct": 27.850546035843603,
+   "severity": "medium",
+   "driver": "aks-nodepool1-vmss",
+   "owner": {
+    "name": "web-platform",
+    "source": "tag owner of aks-nodepool1-vmss"
+   },
+   "why": {
+    "state": "found",
+    "confidence": "medium",
+    "change": "changed",
+    "resource": "aks-prod-weu/nodepool1",
+    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-aks-prod/providers/microsoft.containerservice/managedclusters/aks-prod-weu/agentpools/nodepool1",
+    "when": "2026-11-01T06:40Z",
+    "who": "platform-operations@example.com",
+    "text": "aks-prod-weu/nodepool1 was changed on 1 Nov 2026, 06:40 UTC, by platform-operations@example.com",
+    "more": ""
+   }
   },
   {
    "kind": "service",
    "name": "Bandwidth",
    "scope": "",
    "cost": 185.6,
-   "prev": 3.62,
-   "delta": 181.98,
-   "pct": 5031.5048798695025,
-   "severity": "medium"
+   "prev": 3.63,
+   "delta": 181.97,
+   "pct": 5013.088514835119,
+   "severity": "medium",
+   "driver": "pip-loadtest",
+   "owner": null,
+   "why": {
+    "state": "none",
+    "confidence": "",
+    "text": "No change found: probably usage",
+    "more": ""
+   }
   },
   {
    "sub_id": "00000000-0000-0000-0000-0000000000a2",
@@ -599,19 +647,43 @@
    "name": "rg-test-perf",
    "scope": "Contoso Development",
    "cost": 189.2,
-   "prev": 7.25,
-   "delta": 181.95,
-   "pct": 2510.8268477120932,
-   "severity": "medium"
+   "prev": 7.26,
+   "delta": 181.94,
+   "pct": 2507.153192134382,
+   "severity": "medium",
+   "driver": "pip-loadtest",
+   "owner": null,
+   "why": {
+    "state": "none",
+    "confidence": "",
+    "text": "No change found: probably usage",
+    "more": ""
+   }
   }
  ],
  "new": [
   {
    "kind": "service",
-   "name": "Foundry Tools",
+   "name": "Foundry Models",
    "scope": "",
-   "cost": 293.66,
-   "severity": "medium"
+   "cost": 293.16,
+   "severity": "medium",
+   "driver": "aif-assistant-prod",
+   "owner": {
+    "name": "digital-services",
+    "source": "tag BusinessOwner of subscription Contoso Production"
+   },
+   "why": {
+    "state": "found",
+    "confidence": "high",
+    "change": "created",
+    "resource": "aif-assistant-prod",
+    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-ai-prod/providers/microsoft.cognitiveservices/accounts/aif-assistant-prod",
+    "when": "2026-11-10T09:05Z",
+    "who": "an application (5d2c8f7a)",
+    "text": "aif-assistant-prod was created on 10 Nov 2026, 09:05 UTC, by an application (5d2c8f7a)",
+    "more": "2 more changes in those days."
+   }
   },
   {
    "sub_id": "00000000-0000-0000-0000-0000000000a1",
@@ -619,44 +691,60 @@
    "kind": "rg",
    "name": "rg-ai-prod",
    "scope": "Contoso Production",
-   "cost": 293.66,
-   "severity": "medium"
+   "cost": 293.16,
+   "severity": "medium",
+   "driver": "aif-assistant-prod",
+   "owner": {
+    "name": "digital-services",
+    "source": "tag BusinessOwner of subscription Contoso Production"
+   },
+   "why": {
+    "state": "found",
+    "confidence": "high",
+    "change": "created",
+    "resource": "aif-assistant-prod",
+    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-ai-prod/providers/microsoft.cognitiveservices/accounts/aif-assistant-prod",
+    "when": "2026-11-10T09:05Z",
+    "who": "an application (5d2c8f7a)",
+    "text": "aif-assistant-prod was created on 10 Nov 2026, 09:05 UTC, by an application (5d2c8f7a)",
+    "more": "2 more changes in those days."
+   }
   }
  ],
  "subscriptions": [
   {
    "id": "00000000-0000-0000-0000-0000000000a1",
    "name": "Contoso Production",
-   "cost": 3951.66,
-   "prev": 3226.29,
-   "delta": 725.37,
-   "pct": 22.483109081948605,
-   "mtd": 2454.76,
-   "forecast": 4219.28,
+   "cost": 4020.12,
+   "prev": 3295.96,
+   "delta": 724.16,
+   "pct": 21.971174791114446,
+   "mtd": 2495.98,
+   "forecast": 4292.94,
    "currency": "USD",
    "read": true
   },
   {
    "id": "00000000-0000-0000-0000-0000000000a3",
    "name": "Contoso Shared Services",
-   "cost": 1767.55,
-   "prev": 1780.73,
-   "delta": -13.18,
-   "pct": -0.7401917350872109,
-   "mtd": 1077.39,
-   "forecast": 1893.98,
+   "cost": 1830.71,
+   "prev": 1842.93,
+   "delta": -12.22,
+   "pct": -0.662896972688903,
+   "mtd": 1114.51,
+   "forecast": 1965.45,
    "currency": "USD",
    "read": true
   },
   {
    "id": "00000000-0000-0000-0000-0000000000a2",
    "name": "Contoso Development",
-   "cost": 755.54,
-   "prev": 582.72,
-   "delta": 172.82,
-   "pct": 29.65667380785512,
-   "mtd": 353.63,
-   "forecast": 602.04,
+   "cost": 744.25,
+   "prev": 570.69,
+   "delta": 173.55,
+   "pct": 30.410964088873104,
+   "mtd": 346.47,
+   "forecast": 587.22,
    "currency": "USD",
    "read": true
   }
@@ -674,19 +762,19 @@
   {
    "name": "rg-network-hub",
    "scope": "Contoso Shared Services",
-   "cost": 1210.34,
-   "prev": 1219.74,
-   "delta": -9.4,
-   "pct": -0.7704355670961047,
+   "cost": 1209.29,
+   "prev": 1217.79,
+   "delta": -8.5,
+   "pct": -0.6978460409556599,
    "new": false
   },
   {
    "name": "rg-web-prod",
    "scope": "Contoso Production",
-   "cost": 932.14,
-   "prev": 939.05,
-   "delta": -6.91,
-   "pct": -0.7357138955010953,
+   "cost": 932.11,
+   "prev": 939.31,
+   "delta": -7.2,
+   "pct": -0.7661718014666864,
    "new": false
   },
   {
@@ -699,93 +787,93 @@
    "new": false
   },
   {
-   "name": "rg-dev-apps",
-   "scope": "Contoso Development",
-   "cost": 411.23,
-   "prev": 419.23,
-   "delta": -8.0,
-   "pct": -1.9078671641851637,
+   "name": "rg-data-prod",
+   "scope": "Contoso Production",
+   "cost": 470.9,
+   "prev": 474.7,
+   "delta": -3.8,
+   "pct": -0.8015369690994586,
    "new": false
   },
   {
-   "name": "rg-data-prod",
-   "scope": "Contoso Production",
-   "cost": 401.95,
-   "prev": 405.24,
-   "delta": -3.29,
-   "pct": -0.811226582291598,
+   "name": "rg-dev-apps",
+   "scope": "Contoso Development",
+   "cost": 400.69,
+   "prev": 406.64,
+   "delta": -5.95,
+   "pct": -1.4635912135344311,
    "new": false
   },
   {
    "name": "rg-ai-prod",
    "scope": "Contoso Production",
-   "cost": 293.66,
+   "cost": 293.16,
    "prev": 0.0,
-   "delta": 293.66,
+   "delta": 293.16,
    "pct": null,
    "new": true
   },
   {
    "name": "rg-monitoring",
    "scope": "Contoso Shared Services",
-   "cost": 203.04,
-   "prev": 204.23,
-   "delta": -1.19,
-   "pct": -0.5817028027498758,
+   "cost": 267.08,
+   "prev": 268.87,
+   "delta": -1.79,
+   "pct": -0.6657970875422173,
    "new": false
   },
   {
    "name": "rg-test-perf",
    "scope": "Contoso Development",
    "cost": 189.2,
-   "prev": 7.25,
-   "delta": 181.95,
-   "pct": 2510.8268477120932,
+   "prev": 7.26,
+   "delta": 181.94,
+   "pct": 2507.153192134382,
    "new": false
   },
   {
    "name": "rg-security",
    "scope": "Contoso Shared Services",
-   "cost": 183.22,
-   "prev": 184.15,
-   "delta": -0.93,
-   "pct": -0.5068071151743873,
+   "cost": 183.07,
+   "prev": 183.86,
+   "delta": -0.79,
+   "pct": -0.4279884542649408,
    "new": false
   },
   {
    "name": "rg-dev-sandbox",
    "scope": "Contoso Development",
-   "cost": 155.11,
-   "prev": 156.25,
-   "delta": -1.14,
-   "pct": -0.729670070855001,
+   "cost": 154.35,
+   "prev": 156.79,
+   "delta": -2.44,
+   "pct": -1.5542914580299927,
    "new": false
   },
   {
    "name": "rg-backup",
    "scope": "Contoso Shared Services",
-   "cost": 104.95,
-   "prev": 106.31,
-   "delta": -1.36,
-   "pct": -1.2824818101862812,
+   "cost": 105.3,
+   "prev": 106.17,
+   "delta": -0.87,
+   "pct": -0.8207684366782033,
    "new": false
   },
   {
    "name": "rg-aks-prod",
    "scope": "Contoso Production",
-   "cost": 82.81,
-   "prev": 83.24,
-   "delta": -0.43,
-   "pct": -0.5158515635323782,
+   "cost": 82.85,
+   "prev": 83.18,
+   "delta": -0.33,
+   "pct": -0.3968273049883962,
    "new": false
   },
   {
    "name": "rg-devops",
    "scope": "Contoso Shared Services",
-   "cost": 66.0,
-   "prev": 66.3,
-   "delta": -0.3,
-   "pct": -0.45068689026045716,
+   "cost": 65.97,
+   "prev": 66.24,
+   "delta": -0.27,
+   "pct": -0.4076013115704579,
    "new": false
   }
  ],
@@ -793,19 +881,19 @@
   {
    "name": "Virtual Machines",
    "scope": "",
-   "cost": 2036.21,
-   "prev": 1596.16,
-   "delta": 440.06,
-   "pct": 27.56986159247591,
+   "cost": 2022.65,
+   "prev": 1582.04,
+   "delta": 440.61,
+   "pct": 27.850546035843603,
    "new": false
   },
   {
    "name": "Azure Firewall",
    "scope": "",
-   "cost": 887.29,
-   "prev": 893.95,
-   "delta": -6.66,
-   "pct": -0.7450084434290347,
+   "cost": 886.93,
+   "prev": 893.24,
+   "delta": -6.3,
+   "pct": -0.7058355701361965,
    "new": false
   },
   {
@@ -820,37 +908,37 @@
   {
    "name": "Azure App Service",
    "scope": "",
-   "cost": 647.22,
-   "prev": 651.82,
-   "delta": -4.6,
-   "pct": -0.7058355701362039,
+   "cost": 647.19,
+   "prev": 652.08,
+   "delta": -4.89,
+   "pct": -0.7497212008789165,
    "new": false
   },
   {
    "name": "Storage",
    "scope": "",
-   "cost": 454.87,
-   "prev": 458.07,
-   "delta": -3.2,
-   "pct": -0.6984061007056456,
+   "cost": 457.19,
+   "prev": 460.11,
+   "delta": -2.92,
+   "pct": -0.6349359521887756,
    "new": false
   },
   {
-   "name": "Foundry Tools",
+   "name": "Foundry Models",
    "scope": "",
-   "cost": 293.66,
+   "cost": 293.16,
    "prev": 0.0,
-   "delta": 293.66,
+   "delta": 293.16,
    "pct": null,
    "new": true
   },
   {
    "name": "Log Analytics",
    "scope": "",
-   "cost": 203.04,
-   "prev": 204.23,
-   "delta": -1.19,
-   "pct": -0.5817028027498758,
+   "cost": 216.26,
+   "prev": 217.36,
+   "delta": -1.1,
+   "pct": -0.50680711517441,
    "new": false
   },
   {
@@ -866,36 +954,36 @@
    "name": "Bandwidth",
    "scope": "",
    "cost": 185.6,
-   "prev": 3.62,
-   "delta": 181.98,
-   "pct": 5031.5048798695025,
+   "prev": 3.63,
+   "delta": 181.97,
+   "pct": 5013.088514835119,
    "new": false
   },
   {
    "name": "Microsoft Defender for Cloud",
    "scope": "",
-   "cost": 183.22,
-   "prev": 184.15,
-   "delta": -0.93,
-   "pct": -0.5068071151743873,
+   "cost": 183.07,
+   "prev": 183.86,
+   "delta": -0.79,
+   "pct": -0.4279884542649408,
    "new": false
   },
   {
    "name": "Azure Bastion",
    "scope": "",
-   "cost": 137.78,
-   "prev": 139.31,
-   "delta": -1.53,
-   "pct": -1.0995542347696907,
+   "cost": 138.33,
+   "prev": 138.59,
+   "delta": -0.26,
+   "pct": -0.18918649805835422,
    "new": false
   },
   {
    "name": "VPN Gateway",
    "scope": "",
-   "cost": 134.84,
-   "prev": 135.8,
-   "delta": -0.96,
-   "pct": -0.7058355701362075,
+   "cost": 134.78,
+   "prev": 136.28,
+   "delta": -1.5,
+   "pct": -1.0995542347696932,
    "new": false
   },
   {
@@ -908,12 +996,21 @@
    "new": false
   },
   {
+   "name": "Foundry Tools",
+   "scope": "",
+   "cost": 119.76,
+   "prev": 120.97,
+   "delta": -1.21,
+   "pct": -0.9969644664008003,
+   "new": false
+  },
+  {
    "name": "Backup",
    "scope": "",
-   "cost": 98.64,
-   "prev": 99.98,
-   "delta": -1.34,
-   "pct": -1.336766016437258,
+   "cost": 99.0,
+   "prev": 99.82,
+   "delta": -0.82,
+   "pct": -0.8231677080234127,
    "new": false
   },
   {
@@ -928,43 +1025,43 @@
   {
    "name": "Azure DevOps",
    "scope": "",
-   "cost": 66.0,
-   "prev": 66.3,
-   "delta": -0.3,
-   "pct": -0.45068689026045716,
+   "cost": 65.97,
+   "prev": 66.24,
+   "delta": -0.27,
+   "pct": -0.4076013115704579,
    "new": false
   },
   {
    "name": "Load Balancer",
    "scope": "",
-   "cost": 65.78,
-   "prev": 66.62,
-   "delta": -0.83,
-   "pct": -1.2510245071107724,
+   "cost": 64.75,
+   "prev": 65.49,
+   "delta": -0.75,
+   "pct": -1.1405590113323225,
    "new": false
   },
   {
    "name": "Virtual Network",
    "scope": "",
-   "cost": 36.08,
-   "prev": 36.17,
-   "delta": -0.09,
-   "pct": -0.25297767161008916,
+   "cost": 35.92,
+   "prev": 36.28,
+   "delta": -0.36,
+   "pct": -0.9985392608108415,
    "new": false
   }
  ],
  "regions": [
   {
    "name": "West Europe",
-   "cost": 5740.17
+   "cost": 5810.36
   },
   {
    "name": "Global",
-   "cost": 440.91
+   "cost": 440.74
   },
   {
    "name": "Sweden Central",
-   "cost": 293.66
+   "cost": 343.98
   }
  ],
  "resources": [
@@ -992,10 +1089,10 @@
    "sub": "Contoso Shared Services",
    "type": "Azure Firewall",
    "region": "West Europe",
-   "cost": 887.29,
-   "prev": 893.95,
-   "delta": -6.66,
-   "pct": -0.7450084434290347,
+   "cost": 886.93,
+   "prev": 893.24,
+   "delta": -6.3,
+   "pct": -0.7058355701361965,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1043,9 +1140,9 @@
    "sub": "Contoso Production",
    "type": "AI services account",
    "region": "Sweden Central",
-   "cost": 293.66,
+   "cost": 293.16,
    "prev": 0.0,
-   "delta": 293.66,
+   "delta": 293.16,
    "pct": null,
    "new": true,
    "gone": false,
@@ -1066,7 +1163,7 @@
    "pct": -0.8231677080234031,
    "new": false,
    "gone": false,
-   "project_id": "p4",
+   "project_id": "p3",
    "project": "Data platform",
    "project_source": "rg"
   },
@@ -1088,38 +1185,38 @@
    "project_source": "rg"
   },
   {
-   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
-   "name": "vm-dev-app01",
-   "rg": "rg-dev-apps",
-   "sub": "Contoso Development",
-   "type": "Virtual machine",
-   "region": "West Europe",
-   "cost": 227.39,
-   "prev": 231.76,
-   "delta": -4.37,
-   "pct": -1.8857520334236089,
-   "new": false,
-   "gone": false,
-   "project_id": "p3",
-   "project": "Developer tools",
-   "project_source": "rule"
-  },
-  {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-monitoring/providers/microsoft.operationalinsights/workspaces/log-platform-weu",
    "name": "log-platform-weu",
    "rg": "rg-monitoring",
    "sub": "Contoso Shared Services",
    "type": "Log Analytics workspace",
    "region": "West Europe",
-   "cost": 203.04,
-   "prev": 204.23,
-   "delta": -1.19,
-   "pct": -0.5817028027498758,
+   "cost": 216.26,
+   "prev": 217.36,
+   "delta": -1.1,
+   "pct": -0.50680711517441,
    "new": false,
    "gone": false,
    "project_id": "p0",
    "project": "Shared platform",
    "project_source": "rg"
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
+   "name": "vm-dev-app01",
+   "rg": "rg-dev-apps",
+   "sub": "Contoso Development",
+   "type": "Virtual machine",
+   "region": "West Europe",
+   "cost": 214.66,
+   "prev": 217.0,
+   "delta": -2.34,
+   "pct": -1.0797165363910046,
+   "new": false,
+   "gone": false,
+   "project_id": "p4",
+   "project": "Developer tools",
+   "project_source": "rule"
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-web-prod/providers/microsoft.cdn/profiles/afd-web-prod",
@@ -1146,9 +1243,9 @@
    "type": "Public IP address",
    "region": "West Europe",
    "cost": 185.6,
-   "prev": 3.62,
-   "delta": 181.98,
-   "pct": 5031.5048798695025,
+   "prev": 3.63,
+   "delta": 181.97,
+   "pct": 5013.088514835119,
    "new": false,
    "gone": false,
    "project_id": "p7",
@@ -1162,10 +1259,27 @@
    "sub": "Contoso Shared Services",
    "type": "Defender plan",
    "region": "Global",
-   "cost": 183.22,
-   "prev": 184.15,
-   "delta": -0.93,
-   "pct": -0.5068071151743873,
+   "cost": 183.07,
+   "prev": 183.86,
+   "delta": -0.79,
+   "pct": -0.4279884542649408,
+   "new": false,
+   "gone": false,
+   "project_id": "p0",
+   "project": "Shared platform",
+   "project_source": "rg"
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/bastionhosts/bas-hub-weu",
+   "name": "bas-hub-weu",
+   "rg": "rg-network-hub",
+   "sub": "Contoso Shared Services",
+   "type": "Bastion",
+   "region": "West Europe",
+   "cost": 138.33,
+   "prev": 138.59,
+   "delta": -0.26,
+   "pct": -0.18918649805835422,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1185,21 +1299,21 @@
    "pct": -2.3596419853539516,
    "new": false,
    "gone": false,
-   "project_id": "p3",
+   "project_id": "p4",
    "project": "Developer tools",
    "project_source": "rule"
   },
   {
-   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/bastionhosts/bas-hub-weu",
-   "name": "bas-hub-weu",
+   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/virtualnetworkgateways/vgw-hub-weu",
+   "name": "vgw-hub-weu",
    "rg": "rg-network-hub",
    "sub": "Contoso Shared Services",
-   "type": "Bastion",
+   "type": "VPN gateway",
    "region": "West Europe",
-   "cost": 137.78,
-   "prev": 139.31,
-   "delta": -1.53,
-   "pct": -1.0995542347696907,
+   "cost": 134.78,
+   "prev": 136.28,
+   "delta": -1.5,
+   "pct": -1.0995542347696932,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1213,32 +1327,15 @@
    "sub": "Contoso Development",
    "type": "Virtual machine",
    "region": "West Europe",
-   "cost": 135.38,
-   "prev": 136.25,
-   "delta": -0.87,
-   "pct": -0.64057446201067,
+   "cost": 134.55,
+   "prev": 136.9,
+   "delta": -2.35,
+   "pct": -1.7179138428004357,
    "new": false,
    "gone": false,
    "project_id": "p8",
    "project": "Unallocated",
    "project_source": "none"
-  },
-  {
-   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/virtualnetworkgateways/vgw-hub-weu",
-   "name": "vgw-hub-weu",
-   "rg": "rg-network-hub",
-   "sub": "Contoso Shared Services",
-   "type": "VPN gateway",
-   "region": "West Europe",
-   "cost": 134.84,
-   "prev": 135.8,
-   "delta": -0.96,
-   "pct": -0.7058355701362075,
-   "new": false,
-   "gone": false,
-   "project_id": "p0",
-   "project": "Shared platform",
-   "project_source": "rg"
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-data-prod/providers/microsoft.datafactory/factories/adf-ingest-prod",
@@ -1253,7 +1350,7 @@
    "pct": -0.7841191066997506,
    "new": false,
    "gone": false,
-   "project_id": "p4",
+   "project_id": "p3",
    "project": "Data platform",
    "project_source": "rg"
   },
@@ -1264,10 +1361,10 @@
    "sub": "Contoso Shared Services",
    "type": "Recovery Services vault",
    "region": "West Europe",
-   "cost": 98.64,
-   "prev": 99.98,
-   "delta": -1.34,
-   "pct": -1.336766016437258,
+   "cost": 99.0,
+   "prev": 99.82,
+   "delta": -0.82,
+   "pct": -0.8231677080234127,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1315,14 +1412,31 @@
    "sub": "Contoso Production",
    "type": "App Service plan",
    "region": "West Europe",
-   "cost": 71.91,
-   "prev": 72.42,
-   "delta": -0.51,
-   "pct": -0.7058355701361996,
+   "cost": 71.88,
+   "prev": 72.68,
+   "delta": -0.8,
+   "pct": -1.0995542347696867,
    "new": false,
    "gone": false,
    "project_id": "p2",
    "project": "E-commerce web",
+   "project_source": "rg"
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-data-prod/providers/microsoft.cognitiveservices/accounts/di-invoices-prod",
+   "name": "di-invoices-prod",
+   "rg": "rg-data-prod",
+   "sub": "Contoso Production",
+   "type": "AI services account",
+   "region": "West Europe",
+   "cost": 68.94,
+   "prev": 69.46,
+   "delta": -0.52,
+   "pct": -0.7450084434290231,
+   "new": false,
+   "gone": false,
+   "project_id": "p3",
+   "project": "Data platform",
    "project_source": "rg"
   },
   {
@@ -1332,10 +1446,27 @@
    "sub": "Contoso Shared Services",
    "type": "Azure DevOps organization",
    "region": "Global",
-   "cost": 66.0,
-   "prev": 66.3,
-   "delta": -0.3,
-   "pct": -0.45068689026045716,
+   "cost": 65.97,
+   "prev": 66.24,
+   "delta": -0.27,
+   "pct": -0.4076013115704579,
+   "new": false,
+   "gone": false,
+   "project_id": "p0",
+   "project": "Shared platform",
+   "project_source": "rg"
+  },
+  {
+   "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-monitoring/providers/microsoft.app/agents/sre-agent-platform",
+   "name": "sre-agent-platform",
+   "rg": "rg-monitoring",
+   "sub": "Contoso Shared Services",
+   "type": "Azure SRE Agent",
+   "region": "Sweden Central",
+   "cost": 50.82,
+   "prev": 51.5,
+   "delta": -0.69,
+   "pct": -1.3367660164372666,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1366,13 +1497,13 @@
    "sub": "Contoso Development",
    "type": "Storage account",
    "region": "West Europe",
-   "cost": 33.84,
-   "prev": 34.04,
-   "delta": -0.2,
-   "pct": -0.5817028027498481,
+   "cost": 36.04,
+   "prev": 36.23,
+   "delta": -0.18,
+   "pct": -0.506807115174397,
    "new": false,
    "gone": false,
-   "project_id": "p3",
+   "project_id": "p4",
    "project": "Developer tools",
    "project_source": "rule"
   },
@@ -1383,10 +1514,10 @@
    "sub": "Contoso Shared Services",
    "type": "NAT gateway",
    "region": "West Europe",
-   "cost": 32.48,
-   "prev": 32.54,
-   "delta": -0.06,
-   "pct": -0.18930954261461846,
+   "cost": 32.32,
+   "prev": 32.66,
+   "delta": -0.33,
+   "pct": -1.0221705046545706,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1400,10 +1531,10 @@
    "sub": "Contoso Development",
    "type": "Managed disk",
    "region": "West Europe",
-   "cost": 19.73,
-   "prev": 20.0,
-   "delta": -0.27,
-   "pct": -1.3367673534706879,
+   "cost": 19.81,
+   "prev": 19.89,
+   "delta": -0.09,
+   "pct": -0.4282892058050298,
    "new": false,
    "gone": false,
    "project_id": "p8",
@@ -1417,10 +1548,10 @@
    "sub": "Contoso Shared Services",
    "type": "Load balancer",
    "region": "West Europe",
-   "cost": 17.96,
-   "prev": 18.14,
-   "delta": -0.19,
-   "pct": -1.0219267784502308,
+   "cost": 16.92,
+   "prev": 17.02,
+   "delta": -0.1,
+   "pct": -0.5817028027498481,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1434,13 +1565,13 @@
    "sub": "Contoso Development",
    "type": "Managed disk",
    "region": "West Europe",
-   "cost": 12.0,
-   "prev": 12.09,
+   "cost": 11.99,
+   "prev": 12.08,
    "delta": -0.09,
-   "pct": -0.7841191066997464,
+   "pct": -0.7450084434290244,
    "new": false,
    "gone": false,
-   "project_id": "p3",
+   "project_id": "p4",
    "project": "Developer tools",
    "project_source": "rule"
   },
@@ -1451,10 +1582,10 @@
    "sub": "Contoso Production",
    "type": "Managed disk",
    "region": "West Europe",
-   "cost": 10.78,
-   "prev": 10.9,
-   "delta": -0.12,
-   "pct": -1.0988204648432456,
+   "cost": 10.83,
+   "prev": 10.85,
+   "delta": -0.02,
+   "pct": -0.18900280277325573,
    "new": false,
    "gone": false,
    "project_id": "p1",
@@ -1469,9 +1600,9 @@
    "type": "Disk snapshot",
    "region": "West Europe",
    "cost": 6.3,
-   "prev": 6.33,
-   "delta": -0.03,
-   "pct": -0.4250007899642854,
+   "prev": 6.35,
+   "delta": -0.05,
+   "pct": -0.7830347717855481,
    "new": false,
    "gone": false,
    "project_id": "p0",
@@ -1488,7 +1619,7 @@
    "cost": 3.6,
    "prev": 3.63,
    "delta": -0.03,
-   "pct": -0.8237141519050122,
+   "pct": -0.7857733664185207,
    "new": false,
    "gone": false,
    "project_id": "p7",
@@ -1496,7 +1627,7 @@
    "project_source": "cost"
   }
  ],
- "resources_total": 31,
+ "resources_total": 33,
  "budgets": [
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourceGroups/rg-dev-apps/providers/Microsoft.Consumption/budgets/budget-rg-dev-apps",
@@ -1510,10 +1641,10 @@
    "tag": "",
    "filtered": false,
    "amount": 230.0,
-   "spent": 252.76,
-   "forecast": 431.67,
-   "used_pct": 109.89565217391304,
-   "forecast_pct": 187.6826086956522,
+   "spent": 245.75,
+   "forecast": 420.31,
+   "used_pct": 106.84782608695653,
+   "forecast_pct": 182.74347826086955,
    "grain": "Monthly",
    "period_start": "2026-12-01",
    "elapsed_pct": 58.06451612903226,
@@ -1641,8 +1772,8 @@
      "name": "vm-dev-app01",
      "service": "Virtual Machines",
      "rg": "rg-dev-apps",
-     "cost": 142.46,
-     "share": 56.362790443737865,
+     "cost": 134.01,
+     "share": 54.5305388987636,
      "growth": null,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01"
@@ -1652,7 +1783,7 @@
      "service": "Virtual Machines",
      "rg": "rg-dev-apps",
      "cost": 82.8,
-     "share": 32.75781647789381,
+     "share": 33.69338047151199,
      "growth": null,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01"
@@ -1661,8 +1792,8 @@
      "name": "stdevapps01",
      "service": "Storage",
      "rg": "rg-dev-apps",
-     "cost": 20.3,
-     "share": 8.0327863015357,
+     "cost": 21.7,
+     "share": 8.830595542707583,
      "growth": null,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.storage/storageaccounts/stdevapps01"
@@ -1672,9 +1803,9 @@
     "vm-dev-app01",
     "vm-dev-build01"
    ],
-   "candidates_cost": 225.26,
+   "candidates_cost": 216.81,
    "environment": {
-    "nonprod": 252.76
+    "nonprod": 245.75
    },
    "raised": "2026-12-18",
    "new_alert": true,
@@ -1682,7 +1813,11 @@
    "drivers_note": "",
    "who": "Department head and Finance",
    "do": "Escalate formally and agree how the period closes.",
-   "auto": "Only outside production and with an approved runbook: stop or scale down 2 non-production resources (225 USD this period). Production is never stopped."
+   "auto": "Only outside production and with an approved runbook: stop or scale down 2 non-production resources (217 USD this period). Production is never stopped.",
+   "owner": {
+    "name": "dev-team",
+    "source": "tag Owner of resource group rg-dev-apps"
+   }
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Consumption/budgets/budget-prod-monthly",
@@ -1695,11 +1830,11 @@
    "rg": "",
    "tag": "",
    "filtered": false,
-   "amount": 3700.0,
-   "spent": 2454.76,
-   "forecast": 4236.53,
-   "used_pct": 66.34486486486487,
-   "forecast_pct": 114.5008108108108,
+   "amount": 3750.0,
+   "spent": 2495.98,
+   "forecast": 4307.31,
+   "used_pct": 66.55946666666667,
+   "forecast_pct": 114.86160000000001,
    "grain": "Monthly",
    "period_start": "2026-12-01",
    "elapsed_pct": 58.06451612903226,
@@ -1897,7 +2032,7 @@
      "service": "Virtual Machines",
      "rg": "MC_rg-aks-prod_aks-prod-weu_westeurope",
      "cost": 924.45,
-     "share": 37.659700640825164,
+     "share": 37.03778594630492,
      "growth": null,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/mc_rg-aks-prod_aks-prod-weu_westeurope/providers/microsoft.compute/virtualmachinescalesets/aks-nodepool1-vmss"
@@ -1907,18 +2042,18 @@
      "service": "Azure App Service",
      "rg": "rg-web-prod",
      "cost": 346.98,
-     "share": 14.135102339461799,
+     "share": 13.901674359316651,
      "growth": null,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-web-prod/providers/microsoft.web/serverfarms/asp-web-prod"
     },
     {
      "name": "aif-assistant-prod",
-     "service": "Foundry Tools",
+     "service": "Foundry Models",
      "rg": "rg-ai-prod",
-     "cost": 253.34,
-     "share": 10.320533165626298,
-     "growth": 100.53191489361699,
+     "cost": 253.01,
+     "share": 10.136637553668393,
+     "growth": 101.60642570281126,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-ai-prod/providers/microsoft.cognitiveservices/accounts/aif-assistant-prod"
     }
@@ -1926,7 +2061,7 @@
    "candidates": [],
    "candidates_cost": 0.0,
    "environment": {
-    "prod": 2454.76
+    "prod": 2495.98
    },
    "raised": "2026-12-16",
    "new_alert": false,
@@ -1934,7 +2069,11 @@
    "drivers_note": "",
    "who": "Department head and FinOps",
    "do": "Decide now: approve more budget or reduce the spend.",
-   "auto": "A Teams message or an ITSM ticket, after a person reviews it."
+   "auto": "A Teams message or an ITSM ticket, after a person reviews it.",
+   "owner": {
+    "name": "digital-services",
+    "source": "tag BusinessOwner of subscription Contoso Production"
+   }
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourceGroups/rg-devops/providers/Microsoft.Consumption/budgets/budget-rg-devops",
@@ -1948,10 +2087,10 @@
    "tag": "",
    "filtered": false,
    "amount": 62.0,
-   "spent": 51.61,
-   "forecast": 67.24,
-   "used_pct": 83.24193548387096,
-   "forecast_pct": 108.45161290322581,
+   "spent": 51.72,
+   "forecast": 67.53,
+   "used_pct": 83.41935483870968,
+   "forecast_pct": 108.91935483870967,
    "grain": "Monthly",
    "period_start": "2026-12-01",
    "elapsed_pct": 58.06451612903226,
@@ -2111,7 +2250,7 @@
      "name": "devops-platform",
      "service": "Azure DevOps",
      "rg": "rg-devops",
-     "cost": 51.61,
+     "cost": 51.72,
      "share": 100.0,
      "growth": null,
      "new": false,
@@ -2121,7 +2260,7 @@
    "candidates": [],
    "candidates_cost": 0.0,
    "environment": {
-    "prod": 51.61
+    "prod": 51.72
    },
    "raised": "2026-12-17",
    "new_alert": true,
@@ -2129,7 +2268,11 @@
    "drivers_note": "",
    "who": "Budget owner and FinOps lead",
    "do": "Review the main cost drivers and agree an action plan.",
-   "auto": "A ticket with the plan, after a person reviews it."
+   "auto": "A ticket with the plan, after a person reviews it.",
+   "owner": {
+    "name": "platform-team",
+    "source": "tag Owner of resource group rg-devops"
+   }
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Consumption/budgets/budget-cc-2002",
@@ -2142,11 +2285,11 @@
    "rg": "",
    "tag": "CostCenter",
    "filtered": true,
-   "amount": 445.0,
-   "spent": 241.26,
-   "forecast": 415.58,
-   "used_pct": 54.21573033707865,
-   "forecast_pct": 93.38876404494381,
+   "amount": 520.0,
+   "spent": 282.88,
+   "forecast": 487.51,
+   "used_pct": 54.400000000000006,
+   "forecast_pct": 93.75192307692308,
    "grain": "Monthly",
    "period_start": "2026-12-01",
    "elapsed_pct": 58.06451612903226,
@@ -2306,7 +2449,7 @@
      "service": "Storage",
      "rg": "rg-data-prod",
      "cost": 167.51,
-     "share": 69.43129140719813,
+     "share": 59.21581769436997,
      "growth": null,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-data-prod/providers/microsoft.storage/storageaccounts/stdatalakeprod"
@@ -2316,16 +2459,26 @@
      "service": "Azure Data Factory v2",
      "rg": "rg-data-prod",
      "cost": 73.75,
-     "share": 30.568708592801862,
+     "share": 26.071113448942885,
      "growth": null,
      "new": false,
      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-data-prod/providers/microsoft.datafactory/factories/adf-ingest-prod"
+    },
+    {
+     "name": "di-invoices-prod",
+     "service": "Foundry Tools",
+     "rg": "rg-data-prod",
+     "cost": 41.62,
+     "share": 14.713068856687139,
+     "growth": null,
+     "new": false,
+     "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-data-prod/providers/microsoft.cognitiveservices/accounts/di-invoices-prod"
     }
    ],
    "candidates": [],
    "candidates_cost": 0.0,
    "environment": {
-    "prod": 241.26
+    "prod": 282.88
    },
    "raised": "2026-12-16",
    "new_alert": false,
@@ -2333,7 +2486,11 @@
    "drivers_note": "",
    "who": "Budget owner",
    "do": "Check the trend and plan the correction now, while there is time.",
-   "auto": "A short summary to the owner. No changes."
+   "auto": "A short summary to the owner. No changes.",
+   "owner": {
+    "name": "CC-2002",
+    "source": "tag CostCenter in the budget's filter"
+   }
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/providers/Microsoft.Consumption/budgets/budget-dev",
@@ -2346,11 +2503,11 @@
    "rg": "",
    "tag": "",
    "filtered": false,
-   "amount": 680.0,
-   "spent": 353.63,
-   "forecast": 604.2,
-   "used_pct": 52.004411764705885,
-   "forecast_pct": 88.8529411764706,
+   "amount": 670.0,
+   "spent": 346.47,
+   "forecast": 592.06,
+   "used_pct": 51.711940298507464,
+   "forecast_pct": 88.36716417910448,
    "grain": "Monthly",
    "period_start": "2026-12-01",
    "elapsed_pct": 58.06451612903226,
@@ -2472,7 +2629,8 @@
    "environment": {},
    "raised": null,
    "new_alert": false,
-   "active_alerts": 0
+   "active_alerts": 0,
+   "owner": null
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Consumption/budgets/budget-app-web-shop",
@@ -2486,10 +2644,10 @@
    "tag": "Application",
    "filtered": true,
    "amount": 1250.0,
-   "spent": 446.23,
-   "forecast": 770.36,
-   "used_pct": 35.6984,
-   "forecast_pct": 61.628800000000005,
+   "spent": 446.17,
+   "forecast": 770.19,
+   "used_pct": 35.6936,
+   "forecast_pct": 61.6152,
    "grain": "Monthly",
    "period_start": "2026-12-01",
    "elapsed_pct": 58.06451612903226,
@@ -2574,7 +2732,8 @@
    "environment": {},
    "raised": null,
    "new_alert": false,
-   "active_alerts": 0
+   "active_alerts": 0,
+   "owner": null
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/providers/Microsoft.Consumption/budgets/budget-load-testing",
@@ -2690,7 +2849,8 @@
    "environment": {},
    "raised": null,
    "new_alert": false,
-   "active_alerts": 0
+   "active_alerts": 0,
+   "owner": null
   },
   {
    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Consumption/budgets/budget-campaign",
@@ -2784,18 +2944,19 @@
    "environment": {},
    "raised": null,
    "new_alert": false,
-   "active_alerts": 0
+   "active_alerts": 0,
+   "owner": null
   }
  ],
  "no_budget": [
   {
    "id": "00000000-0000-0000-0000-0000000000a3",
    "name": "Contoso Shared Services",
-   "forecast": 1893.98
+   "forecast": 1965.45
   }
  ],
- "budget_total": 4380.0,
- "budget_forecast": 4821.32,
+ "budget_total": 4420.0,
+ "budget_forecast": 4880.16,
  "budget_cov": {
   "budgets": 8,
   "over": 3,
@@ -2828,7 +2989,7 @@
    "current": true,
    "created": "2026-12-18",
    "updated": "2026-12-18",
-   "spend": 252.76,
+   "spend": 245.75,
    "amount": 230.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a2",
@@ -2845,7 +3006,7 @@
    "current": true,
    "created": "2026-12-17",
    "updated": "2026-12-18",
-   "spend": 51.61,
+   "spend": 51.72,
    "amount": 62.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a3",
@@ -2862,8 +3023,8 @@
    "current": true,
    "created": "2026-12-16",
    "updated": "2026-12-18",
-   "spend": 241.26,
-   "amount": 445.0,
+   "spend": 282.88,
+   "amount": 520.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a1",
    "rg": "",
@@ -2879,8 +3040,8 @@
    "current": true,
    "created": "2026-12-16",
    "updated": "2026-12-18",
-   "spend": 2454.76,
-   "amount": 3700.0,
+   "spend": 2495.98,
+   "amount": 3750.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a1",
    "rg": "",
@@ -2896,8 +3057,8 @@
    "current": true,
    "created": "2026-12-14",
    "updated": "2026-12-18",
-   "spend": 2454.76,
-   "amount": 3700.0,
+   "spend": 2495.98,
+   "amount": 3750.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a1",
    "rg": "",
@@ -2913,7 +3074,7 @@
    "current": true,
    "created": "2026-12-14",
    "updated": "2026-12-18",
-   "spend": 252.76,
+   "spend": 245.75,
    "amount": 230.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a2",
@@ -2930,8 +3091,8 @@
    "current": true,
    "created": "2026-12-08",
    "updated": "2026-12-18",
-   "spend": 2454.76,
-   "amount": 3700.0,
+   "spend": 2495.98,
+   "amount": 3750.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a1",
    "rg": "",
@@ -2948,7 +3109,7 @@
    "created": "2026-11-24",
    "updated": "2026-11-30",
    "spend": 3486.2,
-   "amount": 3700.0,
+   "amount": 3750.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a1",
    "rg": "",
@@ -2965,7 +3126,7 @@
    "created": "2026-10-26",
    "updated": "2026-10-31",
    "spend": 603.4,
-   "amount": 680.0,
+   "amount": 670.0,
    "currency": "USD",
    "sub": "00000000-0000-0000-0000-0000000000a2",
    "rg": "",
@@ -3229,7 +3390,7 @@
     "scopes": [
      "management group Contoso landing zone"
     ],
-    "cost_pct": 62.86401059451548
+    "cost_pct": 63.56287389103904
    },
    {
     "required_rg": "none",
@@ -3239,7 +3400,7 @@
     "recommended": true,
     "noncompliant": null,
     "scopes": [],
-    "cost_pct": 70.22929686063529
+    "cost_pct": 70.78392255984916
    },
    {
     "required_rg": "none",
@@ -3251,7 +3412,7 @@
     "scopes": [
      "subscription Contoso Production"
     ],
-    "cost_pct": 72.62489033740208
+    "cost_pct": 73.12437845616128
    },
    {
     "required_rg": "none",
@@ -3261,7 +3422,7 @@
     "recommended": true,
     "noncompliant": null,
     "scopes": [],
-    "cost_pct": 61.048263775215396
+    "cost_pct": 61.93238318721055
    },
    {
     "required_rg": "none",
@@ -3271,7 +3432,7 @@
     "recommended": true,
     "noncompliant": null,
     "scopes": [],
-    "cost_pct": 63.87802098130082
+    "cost_pct": 64.7082931555933
    },
    {
     "required_rg": "not_enforced",
@@ -3283,7 +3444,7 @@
     "scopes": [
      "management group Contoso landing zone"
     ],
-    "cost_pct": 87.31697641960116
+    "cost_pct": 87.56970851165214
    }
   ],
   "states_read": true,
@@ -3300,8 +3461,8 @@
   }
  },
  "savings": {
-  "total": 668.76,
-  "idle": 312.76,
+  "total": 667.65,
+  "idle": 311.65,
   "advisor": 118.0,
   "commitments": 238.0,
   "items": [
@@ -3318,7 +3479,7 @@
     "cost": 138.0,
     "saving": 138.0,
     "also": [],
-    "project_id": "p3",
+    "project_id": "p4",
     "project": "Developer tools"
    },
    {
@@ -3334,10 +3495,10 @@
     "advisor_amount": 118.0,
     "advisor_currency": "USD",
     "list_price": false,
-    "cost": 227.39,
+    "cost": 214.66,
     "saving": 118.0,
     "also": [],
-    "project_id": "p3",
+    "project_id": "p4",
     "project": "Developer tools"
    },
    {
@@ -3350,8 +3511,8 @@
     "type": "App Service plan",
     "region": "westeurope",
     "detail": "S1 · Standard",
-    "cost": 71.91,
-    "saving": 71.91,
+    "cost": 71.88,
+    "saving": 71.88,
     "also": [],
     "project_id": "p2",
     "project": "E-commerce web"
@@ -3366,8 +3527,8 @@
     "type": "NAT gateway",
     "region": "westeurope",
     "detail": "Standard",
-    "cost": 32.48,
-    "saving": 32.48,
+    "cost": 32.32,
+    "saving": 32.32,
     "also": [],
     "project_id": "p0",
     "project": "Shared platform"
@@ -3382,8 +3543,8 @@
     "type": "Managed disk",
     "region": "westeurope",
     "detail": "128 GB · Premium_LRS",
-    "cost": 19.73,
-    "saving": 19.73,
+    "cost": 19.81,
+    "saving": 19.81,
     "also": [
      "advisor"
     ],
@@ -3400,8 +3561,8 @@
     "type": "Load balancer",
     "region": "westeurope",
     "detail": "Standard",
-    "cost": 17.96,
-    "saving": 17.96,
+    "cost": 16.92,
+    "saving": 16.92,
     "also": [],
     "project_id": "p0",
     "project": "Shared platform"
@@ -3416,10 +3577,10 @@
     "type": "Virtual machine",
     "region": "westeurope",
     "detail": "Standard_B2ms · disks only",
-    "cost": 12.0,
-    "saving": 12.0,
+    "cost": 11.99,
+    "saving": 11.99,
     "also": [],
-    "project_id": "p3",
+    "project_id": "p4",
     "project": "Developer tools"
    },
    {
@@ -3432,8 +3593,8 @@
     "type": "Managed disk",
     "region": "westeurope",
     "detail": "64 GB · Premium_LRS · Kubernetes volume",
-    "cost": 10.78,
-    "saving": 10.78,
+    "cost": 10.83,
+    "saving": 10.83,
     "also": [],
     "project_id": "p1",
     "project": "Customer API"
@@ -3498,18 +3659,18 @@
  },
  "commitment": {
   "pricing_models": {
-   "OnDemand": 5935.34,
+   "OnDemand": 6056.5,
    "Reservation": 404.03,
-   "Spot": 135.38
+   "Spot": 134.55
   },
   "eligible": {
-   "OnDemand": 2873.89,
+   "OnDemand": 2861.12,
    "Reservation": 404.03,
    "SavingsPlan": 0.0,
-   "Spot": 135.38
+   "Spot": 134.55
   },
-  "eligible_total": 3277.91,
-  "coverage_pct": 12.325768347808348,
+  "eligible_total": 3265.15,
+  "coverage_pct": 12.373952540176491,
   "best_saving": 238.0,
   "items": [
    {
@@ -3554,28 +3715,28 @@
    "Owner",
    "Environment"
   ],
-  "total": 6474.75,
-  "all_tagged": 4070.29,
-  "all_pct": 62.86401059451548,
-  "untagged_pct": 37.13598940548452,
+  "total": 6595.07,
+  "all_tagged": 4192.02,
+  "all_pct": 63.56287389103904,
+  "untagged_pct": 36.43712610896096,
   "not_resource": 0.0,
   "per_tag": [
    {
     "tag": "CostCenter",
-    "tagged": 4070.29,
-    "pct": 62.86401059451548,
-    "untagged": 2404.46
+    "tagged": 4192.02,
+    "pct": 63.56287389103904,
+    "untagged": 2403.05
    },
    {
     "tag": "Owner",
-    "tagged": 5653.55,
-    "pct": 87.31697641960116,
-    "untagged": 821.19
+    "tagged": 5775.28,
+    "pct": 87.56970851165214,
+    "untagged": 819.79
    },
    {
     "tag": "Environment",
-    "tagged": 4702.28,
-    "pct": 72.62489033740208,
+    "tagged": 4822.6,
+    "pct": 73.12437845616128,
     "untagged": 1772.47
    }
   ],
@@ -3584,34 +3745,35 @@
     "rg": "MC_rg-aks-prod_aks-prod-weu_westeurope",
     "sub": "Contoso Production",
     "untagged": 1583.27,
-    "share": 24.452965825085684
+    "share": 24.006834620613116
    },
    {
     "rg": "rg-ai-prod",
     "sub": "Contoso Production",
-    "untagged": 293.66,
-    "share": 4.535529060034367
+    "untagged": 293.16,
+    "share": 4.445138700427402
    },
    {
     "rg": "rg-test-perf",
     "sub": "Contoso Development",
     "untagged": 189.2,
-    "share": 2.922143837512212
+    "share": 2.8687869232255894
    },
    {
     "rg": "rg-security",
     "sub": "Contoso Shared Services",
-    "untagged": 183.22,
-    "share": 2.8297572060854335
+    "untagged": 183.07,
+    "share": 2.775909968382746
    },
    {
     "rg": "rg-dev-sandbox",
     "sub": "Contoso Development",
-    "untagged": 155.11,
-    "share": 2.3955934767668037
+    "untagged": 154.35,
+    "share": 2.340455896312121
    }
   ]
  },
+ "tags_unread": false,
  "projects": {
   "key": "Project",
   "keys": [
@@ -3626,7 +3788,7 @@
      "rg",
      "cost"
     ],
-    "coverage_pct": 88.3,
+    "coverage_pct": 88.7,
     "values": 6,
     "meaning": 3,
     "name_score": 3,
@@ -3638,7 +3800,7 @@
      "resource",
      "rg"
     ],
-    "coverage_pct": 85.5,
+    "coverage_pct": 85.9,
     "values": 10,
     "meaning": 2,
     "name_score": 2,
@@ -3649,7 +3811,7 @@
     "where": [
      "rg"
     ],
-    "coverage_pct": 94.7,
+    "coverage_pct": 94.8,
     "values": 4,
     "meaning": 1,
     "name_score": 1,
@@ -3662,7 +3824,7 @@
      "rg",
      "cost"
     ],
-    "coverage_pct": 87.3,
+    "coverage_pct": 87.6,
     "values": 5,
     "meaning": 1,
     "name_score": 1,
@@ -3671,79 +3833,79 @@
   ],
   "reason": {
    "meaning": 3,
-   "coverage_pct": 88.3,
+   "coverage_pct": 88.7,
    "values": 6
   },
-  "total": 6474.75,
-  "allocated": 6319.64,
-  "allocated_pct": 97.6044065232332,
-  "tagged_pct": 88.3309868063865,
+  "total": 6595.07,
+  "allocated": 6440.72,
+  "allocated_pct": 97.65954410368788,
+  "tagged_pct": 88.71512777620642,
   "by_source": {
    "resource": 191.69,
-   "rg": 3944.25,
+   "rg": 4075.86,
    "managed": 1583.27,
    "sub": 0.0,
    "cost": 189.2,
-   "rule": 411.23,
-   "none": 155.11
+   "rule": 400.69,
+   "none": 154.35
   },
   "items": [
    {
     "id": "p0",
     "name": "Shared platform",
     "unallocated": false,
-    "cost": 1767.55,
-    "prev": 1780.73,
-    "delta": -13.18,
-    "pct": -0.7401917350872109,
-    "mtd": 1077.39,
-    "share": 27.299092784531176,
-    "resources": 10,
+    "cost": 1830.71,
+    "prev": 1842.93,
+    "delta": -12.22,
+    "pct": -0.6628969726889029,
+    "mtd": 1114.51,
+    "share": 27.758753971034555,
+    "resources": 11,
     "resource_groups": 5,
     "by_rg": [
      {
       "name": "rg-network-hub",
       "scope": "Contoso Shared Services",
-      "cost": 1210.34,
-      "prev": 1219.74,
-      "delta": -9.4,
-      "pct": -0.7704355670961047,
+      "cost": 1209.29,
+      "prev": 1217.79,
+      "delta": -8.5,
+      "pct": -0.6978460409556599,
       "new": false
      },
      {
       "name": "rg-monitoring",
       "scope": "Contoso Shared Services",
-      "cost": 203.04,
-      "prev": 204.23,
-      "delta": -1.19,
-      "pct": -0.5817028027498758,
+      "cost": 267.08,
+      "prev": 268.87,
+      "delta": -1.79,
+      "pct": -0.6657970875422173,
       "new": false
      },
      {
       "name": "rg-security",
       "scope": "Contoso Shared Services",
-      "cost": 183.22,
-      "prev": 184.15,
-      "delta": -0.93,
-      "pct": -0.5068071151743873,
+      "cost": 183.07,
+      "prev": 183.86,
+      "delta": -0.79,
+      "pct": -0.4279884542649408,
       "new": false
      },
      {
       "name": "rg-backup",
       "scope": "Contoso Shared Services",
-      "cost": 104.95,
-      "prev": 106.31,
-      "delta": -1.36,
-      "pct": -1.2824818101862812,
+      "cost": 105.3,
+      "prev": 106.17,
+      "delta": -0.87,
+      "pct": -0.8207684366782033,
       "new": false
      },
      {
       "name": "rg-devops",
       "scope": "Contoso Shared Services",
-      "cost": 66.0,
-      "prev": 66.3,
-      "delta": -0.3,
-      "pct": -0.45068689026045716,
+      "cost": 65.97,
+      "prev": 66.24,
+      "delta": -0.27,
+      "pct": -0.4076013115704579,
       "new": false
      }
     ],
@@ -3751,120 +3913,133 @@
      {
       "name": "Azure Firewall",
       "scope": "",
-      "cost": 887.29,
-      "prev": 893.95,
-      "delta": -6.66,
-      "pct": -0.7450084434290347,
+      "cost": 886.93,
+      "prev": 893.24,
+      "delta": -6.3,
+      "pct": -0.7058355701361965,
       "new": false
      },
      {
       "name": "Log Analytics",
       "scope": "",
-      "cost": 203.04,
-      "prev": 204.23,
-      "delta": -1.19,
-      "pct": -0.5817028027498758,
+      "cost": 216.26,
+      "prev": 217.36,
+      "delta": -1.1,
+      "pct": -0.50680711517441,
       "new": false
      },
      {
       "name": "Microsoft Defender for Cloud",
       "scope": "",
-      "cost": 183.22,
-      "prev": 184.15,
-      "delta": -0.93,
-      "pct": -0.5068071151743873,
+      "cost": 183.07,
+      "prev": 183.86,
+      "delta": -0.79,
+      "pct": -0.4279884542649408,
       "new": false
      },
      {
       "name": "Azure Bastion",
       "scope": "",
-      "cost": 137.78,
-      "prev": 139.31,
-      "delta": -1.53,
-      "pct": -1.0995542347696907,
+      "cost": 138.33,
+      "prev": 138.59,
+      "delta": -0.26,
+      "pct": -0.18918649805835422,
       "new": false
      },
      {
       "name": "VPN Gateway",
       "scope": "",
-      "cost": 134.84,
-      "prev": 135.8,
-      "delta": -0.96,
-      "pct": -0.7058355701362075,
+      "cost": 134.78,
+      "prev": 136.28,
+      "delta": -1.5,
+      "pct": -1.0995542347696932,
       "new": false
      },
      {
       "name": "Backup",
       "scope": "",
-      "cost": 98.64,
-      "prev": 99.98,
-      "delta": -1.34,
-      "pct": -1.336766016437258,
+      "cost": 99.0,
+      "prev": 99.82,
+      "delta": -0.82,
+      "pct": -0.8231677080234127,
       "new": false
      },
      {
       "name": "Azure DevOps",
       "scope": "",
-      "cost": 66.0,
-      "prev": 66.3,
-      "delta": -0.3,
-      "pct": -0.45068689026045716,
+      "cost": 65.97,
+      "prev": 66.24,
+      "delta": -0.27,
+      "pct": -0.4076013115704579,
+      "new": false
+     },
+     {
+      "name": "Foundry Tools",
+      "scope": "",
+      "cost": 50.82,
+      "prev": 51.5,
+      "delta": -0.69,
+      "pct": -1.3367660164372666,
       "new": false
      },
      {
       "name": "Virtual Network",
       "scope": "",
-      "cost": 32.48,
-      "prev": 32.54,
-      "delta": -0.06,
-      "pct": -0.18930954261461846,
+      "cost": 32.32,
+      "prev": 32.66,
+      "delta": -0.33,
+      "pct": -1.0221705046545706,
       "new": false
      },
      {
       "name": "Load Balancer",
       "scope": "",
-      "cost": 17.96,
-      "prev": 18.14,
-      "delta": -0.19,
-      "pct": -1.0219267784502308,
+      "cost": 16.92,
+      "prev": 17.02,
+      "delta": -0.1,
+      "pct": -0.5817028027498481,
       "new": false
      },
      {
       "name": "Storage",
       "scope": "",
       "cost": 6.3,
-      "prev": 6.33,
-      "delta": -0.03,
-      "pct": -0.4250007899642854,
+      "prev": 6.35,
+      "delta": -0.05,
+      "pct": -0.7830347717855481,
       "new": false
      }
     ],
     "by_region": [
      {
       "name": "West Europe",
-      "cost": 1518.33
+      "cost": 1530.85
      },
      {
       "name": "Global",
-      "cost": 249.22
+      "cost": 249.04
+     },
+     {
+      "name": "Sweden Central",
+      "cost": 50.82
      }
     ],
     "by_sub": [
      {
       "id": "00000000-0000-0000-0000-0000000000a3",
       "name": "Contoso Shared Services",
-      "cost": 1767.55,
-      "prev": 1780.73,
-      "delta": -13.18,
-      "pct": -0.7401917350872109
+      "cost": 1830.71,
+      "prev": 1842.93,
+      "delta": -12.22,
+      "pct": -0.6628969726889029
      }
     ],
     "sources": {
-     "rg": 1767.55
+     "rg": 1830.71
     },
     "variant": true,
-    "savings": 56.74,
-    "savings_idle": 56.74,
+    "savings": 55.54,
+    "savings_idle": 55.54,
     "savings_advisor": 0.0,
     "findings": 5,
     "actions": [
@@ -3881,10 +4056,10 @@
       "sub": "Contoso Shared Services",
       "type": "Azure Firewall",
       "region": "West Europe",
-      "cost": 887.29,
-      "prev": 893.95,
-      "delta": -6.66,
-      "pct": -0.7450084434290347,
+      "cost": 886.93,
+      "prev": 893.24,
+      "delta": -6.3,
+      "pct": -0.7058355701361965,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -3898,10 +4073,10 @@
       "sub": "Contoso Shared Services",
       "type": "Log Analytics workspace",
       "region": "West Europe",
-      "cost": 203.04,
-      "prev": 204.23,
-      "delta": -1.19,
-      "pct": -0.5817028027498758,
+      "cost": 216.26,
+      "prev": 217.36,
+      "delta": -1.1,
+      "pct": -0.50680711517441,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -3915,10 +4090,10 @@
       "sub": "Contoso Shared Services",
       "type": "Defender plan",
       "region": "Global",
-      "cost": 183.22,
-      "prev": 184.15,
-      "delta": -0.93,
-      "pct": -0.5068071151743873,
+      "cost": 183.07,
+      "prev": 183.86,
+      "delta": -0.79,
+      "pct": -0.4279884542649408,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -3932,10 +4107,10 @@
       "sub": "Contoso Shared Services",
       "type": "Bastion",
       "region": "West Europe",
-      "cost": 137.78,
-      "prev": 139.31,
-      "delta": -1.53,
-      "pct": -1.0995542347696907,
+      "cost": 138.33,
+      "prev": 138.59,
+      "delta": -0.26,
+      "pct": -0.18918649805835422,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -3949,10 +4124,10 @@
       "sub": "Contoso Shared Services",
       "type": "VPN gateway",
       "region": "West Europe",
-      "cost": 134.84,
-      "prev": 135.8,
-      "delta": -0.96,
-      "pct": -0.7058355701362075,
+      "cost": 134.78,
+      "prev": 136.28,
+      "delta": -1.5,
+      "pct": -1.0995542347696932,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -3966,10 +4141,10 @@
       "sub": "Contoso Shared Services",
       "type": "Recovery Services vault",
       "region": "West Europe",
-      "cost": 98.64,
-      "prev": 99.98,
-      "delta": -1.34,
-      "pct": -1.336766016437258,
+      "cost": 99.0,
+      "prev": 99.82,
+      "delta": -0.82,
+      "pct": -0.8231677080234127,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -3983,10 +4158,27 @@
       "sub": "Contoso Shared Services",
       "type": "Azure DevOps organization",
       "region": "Global",
-      "cost": 66.0,
-      "prev": 66.3,
-      "delta": -0.3,
-      "pct": -0.45068689026045716,
+      "cost": 65.97,
+      "prev": 66.24,
+      "delta": -0.27,
+      "pct": -0.4076013115704579,
+      "new": false,
+      "gone": false,
+      "project_id": "p0",
+      "project": "Shared platform",
+      "project_source": "rg"
+     },
+     {
+      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-monitoring/providers/microsoft.app/agents/sre-agent-platform",
+      "name": "sre-agent-platform",
+      "rg": "rg-monitoring",
+      "sub": "Contoso Shared Services",
+      "type": "Azure SRE Agent",
+      "region": "Sweden Central",
+      "cost": 50.82,
+      "prev": 51.5,
+      "delta": -0.69,
+      "pct": -1.3367660164372666,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -4000,10 +4192,10 @@
       "sub": "Contoso Shared Services",
       "type": "NAT gateway",
       "region": "West Europe",
-      "cost": 32.48,
-      "prev": 32.54,
-      "delta": -0.06,
-      "pct": -0.18930954261461846,
+      "cost": 32.32,
+      "prev": 32.66,
+      "delta": -0.33,
+      "pct": -1.0221705046545706,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -4017,27 +4209,10 @@
       "sub": "Contoso Shared Services",
       "type": "Load balancer",
       "region": "West Europe",
-      "cost": 17.96,
-      "prev": 18.14,
-      "delta": -0.19,
-      "pct": -1.0219267784502308,
-      "new": false,
-      "gone": false,
-      "project_id": "p0",
-      "project": "Shared platform",
-      "project_source": "rg"
-     },
-     {
-      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-backup/providers/microsoft.compute/snapshots/snap-sql-migration-2025",
-      "name": "snap-sql-migration-2025",
-      "rg": "rg-backup",
-      "sub": "Contoso Shared Services",
-      "type": "Disk snapshot",
-      "region": "West Europe",
-      "cost": 6.3,
-      "prev": 6.33,
-      "delta": -0.03,
-      "pct": -0.4250007899642854,
+      "cost": 16.92,
+      "prev": 17.02,
+      "delta": -0.1,
+      "pct": -0.5817028027498481,
       "new": false,
       "gone": false,
       "project_id": "p0",
@@ -4050,12 +4225,12 @@
     "id": "p1",
     "name": "Customer API",
     "unallocated": false,
-    "cost": 1666.08,
-    "prev": 1218.52,
-    "delta": 447.56,
-    "pct": 36.72970706599691,
+    "cost": 1666.12,
+    "prev": 1218.46,
+    "delta": 447.66,
+    "pct": 36.73955077868528,
     "mtd": 1003.13,
-    "share": 25.731959567280647,
+    "share": 25.263147328630247,
     "resources": 4,
     "resource_groups": 2,
     "by_rg": [
@@ -4071,10 +4246,10 @@
      {
       "name": "rg-aks-prod",
       "scope": "Contoso Production",
-      "cost": 82.81,
-      "prev": 83.24,
-      "delta": -0.43,
-      "pct": -0.5158515635323782,
+      "cost": 82.85,
+      "prev": 83.18,
+      "delta": -0.33,
+      "pct": -0.3968273049883962,
       "new": false
      }
     ],
@@ -4109,36 +4284,36 @@
      {
       "name": "Storage",
       "scope": "",
-      "cost": 10.78,
-      "prev": 10.9,
-      "delta": -0.12,
-      "pct": -1.0988204648432456,
+      "cost": 10.83,
+      "prev": 10.85,
+      "delta": -0.02,
+      "pct": -0.18900280277325573,
       "new": false
      }
     ],
     "by_region": [
      {
       "name": "West Europe",
-      "cost": 1666.08
+      "cost": 1666.12
      }
     ],
     "by_sub": [
      {
       "id": "00000000-0000-0000-0000-0000000000a1",
       "name": "Contoso Production",
-      "cost": 1666.08,
-      "prev": 1218.52,
-      "delta": 447.56,
-      "pct": 36.72970706599691
+      "cost": 1666.12,
+      "prev": 1218.46,
+      "delta": 447.66,
+      "pct": 36.73955077868528
      }
     ],
     "sources": {
      "managed": 1583.27,
-     "rg": 82.81
+     "rg": 82.85
     },
     "variant": true,
-    "savings": 10.78,
-    "savings_idle": 10.78,
+    "savings": 10.83,
+    "savings_idle": 10.83,
     "savings_advisor": 0.0,
     "findings": 2,
     "actions": [
@@ -4204,10 +4379,10 @@
       "sub": "Contoso Production",
       "type": "Managed disk",
       "region": "West Europe",
-      "cost": 10.78,
-      "prev": 10.9,
-      "delta": -0.12,
-      "pct": -1.0988204648432456,
+      "cost": 10.83,
+      "prev": 10.85,
+      "delta": -0.02,
+      "pct": -0.18900280277325573,
       "new": false,
       "gone": false,
       "project_id": "p1",
@@ -4220,22 +4395,22 @@
     "id": "p2",
     "name": "E-commerce web",
     "unallocated": false,
-    "cost": 1398.27,
-    "prev": 1408.71,
-    "delta": -10.43,
-    "pct": -0.7406789031307984,
-    "mtd": 841.51,
-    "share": 21.595805228692896,
+    "cost": 1398.24,
+    "prev": 1408.97,
+    "delta": -10.72,
+    "pct": -0.7609831544646904,
+    "mtd": 841.45,
+    "share": 21.20136469215231,
     "resources": 5,
     "resource_groups": 2,
     "by_rg": [
      {
       "name": "rg-web-prod",
       "scope": "Contoso Production",
-      "cost": 740.45,
-      "prev": 745.22,
-      "delta": -4.78,
-      "pct": -0.6410831870348667,
+      "cost": 740.42,
+      "prev": 745.48,
+      "delta": -5.07,
+      "pct": -0.679492993998656,
       "new": false
      },
      {
@@ -4261,10 +4436,10 @@
      {
       "name": "Azure App Service",
       "scope": "",
-      "cost": 647.22,
-      "prev": 651.82,
-      "delta": -4.6,
-      "pct": -0.7058355701362039,
+      "cost": 647.19,
+      "prev": 652.08,
+      "delta": -4.89,
+      "pct": -0.749721200878899,
       "new": false
      },
      {
@@ -4280,25 +4455,25 @@
     "by_region": [
      {
       "name": "West Europe",
-      "cost": 1398.27
+      "cost": 1398.24
      }
     ],
     "by_sub": [
      {
       "id": "00000000-0000-0000-0000-0000000000a1",
       "name": "Contoso Production",
-      "cost": 1398.27,
-      "prev": 1408.71,
-      "delta": -10.43,
-      "pct": -0.7406789031307984
+      "cost": 1398.24,
+      "prev": 1408.97,
+      "delta": -10.72,
+      "pct": -0.7609831544646904
      }
     ],
     "sources": {
-     "rg": 1398.27
+     "rg": 1398.24
     },
     "variant": true,
-    "savings": 71.91,
-    "savings_idle": 71.91,
+    "savings": 71.88,
+    "savings_idle": 71.88,
     "savings_advisor": 0.0,
     "findings": 1,
     "actions": [
@@ -4380,10 +4555,10 @@
       "sub": "Contoso Production",
       "type": "App Service plan",
       "region": "West Europe",
-      "cost": 71.91,
-      "prev": 72.42,
-      "delta": -0.51,
-      "pct": -0.7058355701361996,
+      "cost": 71.88,
+      "prev": 72.68,
+      "delta": -0.8,
+      "pct": -1.0995542347696867,
       "new": false,
       "gone": false,
       "project_id": "p2",
@@ -4394,168 +4569,24 @@
    },
    {
     "id": "p3",
-    "name": "Developer tools",
-    "unallocated": false,
-    "cost": 411.23,
-    "prev": 419.23,
-    "delta": -8.0,
-    "pct": -1.9078671641851501,
-    "mtd": 252.76,
-    "share": 6.3512758793344535,
-    "resources": 4,
-    "resource_groups": 1,
-    "by_rg": [
-     {
-      "name": "rg-dev-apps",
-      "scope": "Contoso Development",
-      "cost": 411.23,
-      "prev": 419.23,
-      "delta": -8.0,
-      "pct": -1.9078671641851501,
-      "new": false
-     }
-    ],
-    "by_service": [
-     {
-      "name": "Virtual Machines",
-      "scope": "",
-      "cost": 365.39,
-      "prev": 373.1,
-      "delta": -7.71,
-      "pct": -2.06526787908741,
-      "new": false
-     },
-     {
-      "name": "Storage",
-      "scope": "",
-      "cost": 45.84,
-      "prev": 46.13,
-      "delta": -0.29,
-      "pct": -0.6347554630593126,
-      "new": false
-     }
-    ],
-    "by_region": [
-     {
-      "name": "West Europe",
-      "cost": 411.23
-     }
-    ],
-    "by_sub": [
-     {
-      "id": "00000000-0000-0000-0000-0000000000a2",
-      "name": "Contoso Development",
-      "cost": 411.23,
-      "prev": 419.23,
-      "delta": -8.0,
-      "pct": -1.9078671641851501
-     }
-    ],
-    "sources": {
-     "rule": 411.23
-    },
-    "variant": true,
-    "savings": 268.0,
-    "savings_idle": 150.0,
-    "savings_advisor": 118.0,
-    "findings": 4,
-    "actions": [
-     "abaa5c12",
-     "b550819a",
-     "991d55b9",
-     "c57f36e4"
-    ],
-    "top_resources": [
-     {
-      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
-      "name": "vm-dev-app01",
-      "rg": "rg-dev-apps",
-      "sub": "Contoso Development",
-      "type": "Virtual machine",
-      "region": "West Europe",
-      "cost": 227.39,
-      "prev": 231.76,
-      "delta": -4.37,
-      "pct": -1.8857520334236089,
-      "new": false,
-      "gone": false,
-      "project_id": "p3",
-      "project": "Developer tools",
-      "project_source": "rule"
-     },
-     {
-      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-      "name": "vm-dev-build01",
-      "rg": "rg-dev-apps",
-      "sub": "Contoso Development",
-      "type": "Virtual machine",
-      "region": "West Europe",
-      "cost": 138.0,
-      "prev": 141.34,
-      "delta": -3.34,
-      "pct": -2.3596419853539516,
-      "new": false,
-      "gone": false,
-      "project_id": "p3",
-      "project": "Developer tools",
-      "project_source": "rule"
-     },
-     {
-      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.storage/storageaccounts/stdevapps01",
-      "name": "stdevapps01",
-      "rg": "rg-dev-apps",
-      "sub": "Contoso Development",
-      "type": "Storage account",
-      "region": "West Europe",
-      "cost": 33.84,
-      "prev": 34.04,
-      "delta": -0.2,
-      "pct": -0.5817028027498481,
-      "new": false,
-      "gone": false,
-      "project_id": "p3",
-      "project": "Developer tools",
-      "project_source": "rule"
-     },
-     {
-      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/disks/vm-dev-old_osdisk_1",
-      "name": "vm-dev-old_osdisk_1",
-      "rg": "rg-dev-apps",
-      "sub": "Contoso Development",
-      "type": "Managed disk",
-      "region": "West Europe",
-      "cost": 12.0,
-      "prev": 12.09,
-      "delta": -0.09,
-      "pct": -0.7841191066997464,
-      "new": false,
-      "gone": false,
-      "project_id": "p3",
-      "project": "Developer tools",
-      "project_source": "rule"
-     }
-    ]
-   },
-   {
-    "id": "p4",
     "name": "Data platform",
     "unallocated": false,
-    "cost": 401.95,
-    "prev": 405.24,
-    "delta": -3.29,
-    "pct": -0.811226582291598,
-    "mtd": 241.26,
-    "share": 6.207977600604984,
-    "resources": 2,
+    "cost": 470.9,
+    "prev": 474.7,
+    "delta": -3.8,
+    "pct": -0.8015369690994586,
+    "mtd": 282.88,
+    "share": 7.140115484448701,
+    "resources": 3,
     "resource_groups": 1,
     "by_rg": [
      {
       "name": "rg-data-prod",
       "scope": "Contoso Production",
-      "cost": 401.95,
-      "prev": 405.24,
-      "delta": -3.29,
-      "pct": -0.811226582291598,
+      "cost": 470.9,
+      "prev": 474.7,
+      "delta": -3.8,
+      "pct": -0.8015369690994586,
       "new": false
      }
     ],
@@ -4577,26 +4608,35 @@
       "delta": -0.97,
       "pct": -0.7841191066997506,
       "new": false
+     },
+     {
+      "name": "Foundry Tools",
+      "scope": "",
+      "cost": 68.94,
+      "prev": 69.46,
+      "delta": -0.52,
+      "pct": -0.7450084434290231,
+      "new": false
      }
     ],
     "by_region": [
      {
       "name": "West Europe",
-      "cost": 401.95
+      "cost": 470.9
      }
     ],
     "by_sub": [
      {
       "id": "00000000-0000-0000-0000-0000000000a1",
       "name": "Contoso Production",
-      "cost": 401.95,
-      "prev": 405.24,
-      "delta": -3.29,
-      "pct": -0.811226582291598
+      "cost": 470.9,
+      "prev": 474.7,
+      "delta": -3.8,
+      "pct": -0.8015369690994586
      }
     ],
     "sources": {
-     "rg": 401.95
+     "rg": 470.9
     },
     "variant": true,
     "savings": 0.0,
@@ -4618,7 +4658,7 @@
       "pct": -0.8231677080234031,
       "new": false,
       "gone": false,
-      "project_id": "p4",
+      "project_id": "p3",
       "project": "Data platform",
       "project_source": "rg"
      },
@@ -4635,9 +4675,170 @@
       "pct": -0.7841191066997506,
       "new": false,
       "gone": false,
-      "project_id": "p4",
+      "project_id": "p3",
       "project": "Data platform",
       "project_source": "rg"
+     },
+     {
+      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-data-prod/providers/microsoft.cognitiveservices/accounts/di-invoices-prod",
+      "name": "di-invoices-prod",
+      "rg": "rg-data-prod",
+      "sub": "Contoso Production",
+      "type": "AI services account",
+      "region": "West Europe",
+      "cost": 68.94,
+      "prev": 69.46,
+      "delta": -0.52,
+      "pct": -0.7450084434290231,
+      "new": false,
+      "gone": false,
+      "project_id": "p3",
+      "project": "Data platform",
+      "project_source": "rg"
+     }
+    ]
+   },
+   {
+    "id": "p4",
+    "name": "Developer tools",
+    "unallocated": false,
+    "cost": 400.69,
+    "prev": 406.64,
+    "delta": -5.95,
+    "pct": -1.4635912135344034,
+    "mtd": 245.75,
+    "share": 6.0756294042558885,
+    "resources": 4,
+    "resource_groups": 1,
+    "by_rg": [
+     {
+      "name": "rg-dev-apps",
+      "scope": "Contoso Development",
+      "cost": 400.69,
+      "prev": 406.64,
+      "delta": -5.95,
+      "pct": -1.4635912135344034,
+      "new": false
+     }
+    ],
+    "by_service": [
+     {
+      "name": "Virtual Machines",
+      "scope": "",
+      "cost": 352.66,
+      "prev": 358.34,
+      "delta": -5.68,
+      "pct": -1.5845445787812784,
+      "new": false
+     },
+     {
+      "name": "Storage",
+      "scope": "",
+      "cost": 48.03,
+      "prev": 48.31,
+      "delta": -0.27,
+      "pct": -0.566375198728129,
+      "new": false
+     }
+    ],
+    "by_region": [
+     {
+      "name": "West Europe",
+      "cost": 400.69
+     }
+    ],
+    "by_sub": [
+     {
+      "id": "00000000-0000-0000-0000-0000000000a2",
+      "name": "Contoso Development",
+      "cost": 400.69,
+      "prev": 406.64,
+      "delta": -5.95,
+      "pct": -1.4635912135344034
+     }
+    ],
+    "sources": {
+     "rule": 400.69
+    },
+    "variant": true,
+    "savings": 267.99,
+    "savings_idle": 149.99,
+    "savings_advisor": 118.0,
+    "findings": 4,
+    "actions": [
+     "abaa5c12",
+     "b550819a",
+     "991d55b9",
+     "c57f36e4"
+    ],
+    "top_resources": [
+     {
+      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
+      "name": "vm-dev-app01",
+      "rg": "rg-dev-apps",
+      "sub": "Contoso Development",
+      "type": "Virtual machine",
+      "region": "West Europe",
+      "cost": 214.66,
+      "prev": 217.0,
+      "delta": -2.34,
+      "pct": -1.0797165363910046,
+      "new": false,
+      "gone": false,
+      "project_id": "p4",
+      "project": "Developer tools",
+      "project_source": "rule"
+     },
+     {
+      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
+      "name": "vm-dev-build01",
+      "rg": "rg-dev-apps",
+      "sub": "Contoso Development",
+      "type": "Virtual machine",
+      "region": "West Europe",
+      "cost": 138.0,
+      "prev": 141.34,
+      "delta": -3.34,
+      "pct": -2.3596419853539516,
+      "new": false,
+      "gone": false,
+      "project_id": "p4",
+      "project": "Developer tools",
+      "project_source": "rule"
+     },
+     {
+      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.storage/storageaccounts/stdevapps01",
+      "name": "stdevapps01",
+      "rg": "rg-dev-apps",
+      "sub": "Contoso Development",
+      "type": "Storage account",
+      "region": "West Europe",
+      "cost": 36.04,
+      "prev": 36.23,
+      "delta": -0.18,
+      "pct": -0.506807115174397,
+      "new": false,
+      "gone": false,
+      "project_id": "p4",
+      "project": "Developer tools",
+      "project_source": "rule"
+     },
+     {
+      "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/disks/vm-dev-old_osdisk_1",
+      "name": "vm-dev-old_osdisk_1",
+      "rg": "rg-dev-apps",
+      "sub": "Contoso Development",
+      "type": "Managed disk",
+      "region": "West Europe",
+      "cost": 11.99,
+      "prev": 12.08,
+      "delta": -0.09,
+      "pct": -0.7450084434290244,
+      "new": false,
+      "gone": false,
+      "project_id": "p4",
+      "project": "Developer tools",
+      "project_source": "rule"
      }
     ]
    },
@@ -4645,32 +4846,32 @@
     "id": "p5",
     "name": "AI assistant",
     "unallocated": false,
-    "cost": 293.66,
+    "cost": 293.16,
     "prev": 0.0,
-    "delta": 293.66,
+    "delta": 293.16,
     "pct": null,
-    "mtd": 253.34,
-    "share": 4.535529060034367,
+    "mtd": 253.01,
+    "share": 4.445138700427402,
     "resources": 1,
     "resource_groups": 1,
     "by_rg": [
      {
       "name": "rg-ai-prod",
       "scope": "Contoso Production",
-      "cost": 293.66,
+      "cost": 293.16,
       "prev": 0.0,
-      "delta": 293.66,
+      "delta": 293.16,
       "pct": null,
       "new": true
      }
     ],
     "by_service": [
      {
-      "name": "Foundry Tools",
+      "name": "Foundry Models",
       "scope": "",
-      "cost": 293.66,
+      "cost": 293.16,
       "prev": 0.0,
-      "delta": 293.66,
+      "delta": 293.16,
       "pct": null,
       "new": true
      }
@@ -4678,21 +4879,21 @@
     "by_region": [
      {
       "name": "Sweden Central",
-      "cost": 293.66
+      "cost": 293.16
      }
     ],
     "by_sub": [
      {
       "id": "00000000-0000-0000-0000-0000000000a1",
       "name": "Contoso Production",
-      "cost": 293.66,
+      "cost": 293.16,
       "prev": 0.0,
-      "delta": 293.66,
+      "delta": 293.16,
       "pct": null
      }
     ],
     "sources": {
-     "rg": 293.66
+     "rg": 293.16
     },
     "variant": true,
     "savings": 0.0,
@@ -4710,9 +4911,9 @@
       "sub": "Contoso Production",
       "type": "AI services account",
       "region": "Sweden Central",
-      "cost": 293.66,
+      "cost": 293.16,
       "prev": 0.0,
-      "delta": 293.66,
+      "delta": 293.16,
       "pct": null,
       "new": true,
       "gone": false,
@@ -4731,7 +4932,7 @@
     "delta": -2.13,
     "pct": -1.0995542347696916,
     "mtd": 115.51,
-    "share": 2.9606225652424403,
+    "share": 2.9066075995132006,
     "resources": 1,
     "resource_groups": 1,
     "by_rg": [
@@ -4806,11 +5007,11 @@
     "name": "Load testing",
     "unallocated": false,
     "cost": 189.2,
-    "prev": 7.25,
-    "delta": 181.95,
-    "pct": 2510.8268477120932,
-    "mtd": 4.33,
-    "share": 2.922143837512212,
+    "prev": 7.26,
+    "delta": 181.94,
+    "pct": 2507.153192134382,
+    "mtd": 4.32,
+    "share": 2.8687869232255894,
     "resources": 2,
     "resource_groups": 1,
     "by_rg": [
@@ -4818,9 +5019,9 @@
       "name": "rg-test-perf",
       "scope": "Contoso Development",
       "cost": 189.2,
-      "prev": 7.25,
-      "delta": 181.95,
-      "pct": 2510.8268477120932,
+      "prev": 7.26,
+      "delta": 181.94,
+      "pct": 2507.153192134382,
       "new": false
      }
     ],
@@ -4829,9 +5030,9 @@
       "name": "Bandwidth",
       "scope": "",
       "cost": 185.6,
-      "prev": 3.62,
-      "delta": 181.98,
-      "pct": 5031.5048798695025,
+      "prev": 3.63,
+      "delta": 181.97,
+      "pct": 5013.088514835119,
       "new": false
      },
      {
@@ -4840,7 +5041,7 @@
       "cost": 3.6,
       "prev": 3.63,
       "delta": -0.03,
-      "pct": -0.8237141519050122,
+      "pct": -0.7857733664185207,
       "new": false
      }
     ],
@@ -4855,9 +5056,9 @@
       "id": "00000000-0000-0000-0000-0000000000a2",
       "name": "Contoso Development",
       "cost": 189.2,
-      "prev": 7.25,
-      "delta": 181.95,
-      "pct": 2510.8268477120932
+      "prev": 7.26,
+      "delta": 181.94,
+      "pct": 2507.153192134382
      }
     ],
     "sources": {
@@ -4869,7 +5070,7 @@
     "savings_advisor": 0.0,
     "findings": 2,
     "actions": [
-     "22c0a205",
+     "f6a2096b",
      "45ee83a0"
     ],
     "top_resources": [
@@ -4881,9 +5082,9 @@
       "type": "Public IP address",
       "region": "West Europe",
       "cost": 185.6,
-      "prev": 3.62,
-      "delta": 181.98,
-      "pct": 5031.5048798695025,
+      "prev": 3.63,
+      "delta": 181.97,
+      "pct": 5013.088514835119,
       "new": false,
       "gone": false,
       "project_id": "p7",
@@ -4900,7 +5101,7 @@
       "cost": 3.6,
       "prev": 3.63,
       "delta": -0.03,
-      "pct": -0.8237141519050122,
+      "pct": -0.7857733664185207,
       "new": false,
       "gone": false,
       "project_id": "p7",
@@ -4913,22 +5114,22 @@
     "id": "p8",
     "name": "Unallocated",
     "unallocated": true,
-    "cost": 155.11,
-    "prev": 156.25,
-    "delta": -1.14,
-    "pct": -0.729670070855001,
-    "mtd": 96.54,
-    "share": 2.3955934767668037,
+    "cost": 154.35,
+    "prev": 156.79,
+    "delta": -2.44,
+    "pct": -1.5542914580299927,
+    "mtd": 96.4,
+    "share": 2.340455896312121,
     "resources": 2,
     "resource_groups": 1,
     "by_rg": [
      {
       "name": "rg-dev-sandbox",
       "scope": "Contoso Development",
-      "cost": 155.11,
-      "prev": 156.25,
-      "delta": -1.14,
-      "pct": -0.729670070855001,
+      "cost": 154.35,
+      "prev": 156.79,
+      "delta": -2.44,
+      "pct": -1.5542914580299927,
       "new": false
      }
     ],
@@ -4936,44 +5137,44 @@
      {
       "name": "Virtual Machines",
       "scope": "",
-      "cost": 135.38,
-      "prev": 136.25,
-      "delta": -0.87,
-      "pct": -0.64057446201067,
+      "cost": 134.55,
+      "prev": 136.9,
+      "delta": -2.35,
+      "pct": -1.7179138428004357,
       "new": false
      },
      {
       "name": "Storage",
       "scope": "",
-      "cost": 19.73,
-      "prev": 20.0,
-      "delta": -0.27,
-      "pct": -1.3367673534706879,
+      "cost": 19.81,
+      "prev": 19.89,
+      "delta": -0.09,
+      "pct": -0.4282892058050298,
       "new": false
      }
     ],
     "by_region": [
      {
       "name": "West Europe",
-      "cost": 155.11
+      "cost": 154.35
      }
     ],
     "by_sub": [
      {
       "id": "00000000-0000-0000-0000-0000000000a2",
       "name": "Contoso Development",
-      "cost": 155.11,
-      "prev": 156.25,
-      "delta": -1.14,
-      "pct": -0.729670070855001
+      "cost": 154.35,
+      "prev": 156.79,
+      "delta": -2.44,
+      "pct": -1.5542914580299927
      }
     ],
     "sources": {
-     "none": 155.11
+     "none": 154.35
     },
     "variant": true,
-    "savings": 19.73,
-    "savings_idle": 19.73,
+    "savings": 19.81,
+    "savings_idle": 19.81,
     "savings_advisor": 0.0,
     "findings": 1,
     "actions": [
@@ -4987,10 +5188,10 @@
       "sub": "Contoso Development",
       "type": "Virtual machine",
       "region": "West Europe",
-      "cost": 135.38,
-      "prev": 136.25,
-      "delta": -0.87,
-      "pct": -0.64057446201067,
+      "cost": 134.55,
+      "prev": 136.9,
+      "delta": -2.35,
+      "pct": -1.7179138428004357,
       "new": false,
       "gone": false,
       "project_id": "p8",
@@ -5004,10 +5205,10 @@
       "sub": "Contoso Development",
       "type": "Managed disk",
       "region": "West Europe",
-      "cost": 19.73,
-      "prev": 20.0,
-      "delta": -0.27,
-      "pct": -1.3367673534706879,
+      "cost": 19.81,
+      "prev": 19.89,
+      "delta": -0.09,
+      "pct": -0.4282892058050298,
       "new": false,
       "gone": false,
       "project_id": "p8",
@@ -5029,9 +5230,107 @@
    {
     "rg": "rg-dev-sandbox",
     "sub": "Contoso Development",
-    "cost": 155.11
+    "cost": 154.35
    }
   ]
+ },
+ "ai": {
+  "currency": "USD",
+  "cost": 362.1,
+  "prev": 69.46,
+  "delta": 292.64,
+  "pct": 421.29687614720507,
+  "new": false,
+  "month_to_date": 294.63,
+  "models": [
+   {
+    "name": "gpt-5.4-mini",
+    "resources": 1,
+    "cost": 193.49,
+    "prev": 0.0,
+    "delta": 193.49,
+    "pct": null,
+    "new": true,
+    "month_to_date": 166.99
+   },
+   {
+    "name": "gpt-5.4",
+    "resources": 1,
+    "cost": 79.15,
+    "prev": 0.0,
+    "delta": 79.15,
+    "pct": null,
+    "new": true,
+    "month_to_date": 68.31
+   },
+   {
+    "name": "Azure Document Intelligence",
+    "resources": 1,
+    "cost": 68.94,
+    "prev": 69.46,
+    "delta": -0.52,
+    "pct": -0.7450084434290231,
+    "new": false,
+    "month_to_date": 41.62
+   },
+   {
+    "name": "text-embedding-3-large",
+    "resources": 1,
+    "cost": 20.52,
+    "prev": 0.0,
+    "delta": 20.52,
+    "pct": null,
+    "new": true,
+    "month_to_date": 17.71
+   }
+  ],
+  "resources": [
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-ai-prod/providers/microsoft.cognitiveservices/accounts/aif-assistant-prod",
+    "name": "aif-assistant-prod",
+    "type": "AI services account",
+    "rg": "rg-ai-prod",
+    "sub": "Contoso Production",
+    "top": "gpt-5.4-mini",
+    "owner": {
+     "name": "digital-services",
+     "source": "tag BusinessOwner of subscription Contoso Production"
+    },
+    "cost": 293.16,
+    "prev": 0.0,
+    "delta": 293.16,
+    "pct": null,
+    "new": true,
+    "month_to_date": 253.01,
+    "project": "AI assistant"
+   },
+   {
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-data-prod/providers/microsoft.cognitiveservices/accounts/di-invoices-prod",
+    "name": "di-invoices-prod",
+    "type": "AI services account",
+    "rg": "rg-data-prod",
+    "sub": "Contoso Production",
+    "top": "Azure Document Intelligence",
+    "owner": {
+     "name": "data-team",
+     "source": "tag Owner of resource group rg-data-prod"
+    },
+    "cost": 68.94,
+    "prev": 69.46,
+    "delta": -0.52,
+    "pct": -0.7450084434290231,
+    "new": false,
+    "month_to_date": 41.62,
+    "project": "Data platform"
+   }
+  ],
+  "split": "complete"
+ },
+ "agent": {
+  "name": "sre-agent-platform",
+  "currency": "USD",
+  "cost": 50.82,
+  "month_to_date": 30.7
  },
  "findings": [
   {
@@ -5039,28 +5338,34 @@
    "severity": "critical",
    "category": "budget",
    "title": "Over budget: budget-rg-dev-apps",
-   "evidence": "252.76 USD spent and 431.67 USD forecast against 230.00 USD (Monthly). Main driver: vm-dev-app01 (56%).",
+   "evidence": "245.75 USD spent and 420.31 USD forecast against 230.00 USD (Monthly). Main driver: vm-dev-app01 (55%).",
    "action": "Department head and Finance: Escalate formally and agree how the period closes.",
    "scope": "resource group rg-dev-apps (subscription Contoso Development)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourceGroups/rg-dev-apps/providers/Microsoft.Consumption/budgets/budget-rg-dev-apps",
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourceGroups/rg-dev-apps",
-   "project_id": "p3",
-   "project": "Developer tools"
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
   },
   {
    "id": "52db4602",
    "severity": "high",
    "category": "commitment",
    "title": "Compute runs on demand: 12% covered by commitments",
-   "evidence": "2,873.89 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year). Options without a 1-year term are not counted: 64.00 USD a month.",
+   "evidence": "2,861.12 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year). Options without a 1-year term are not counted: 64.00 USD a month.",
    "action": "Review Advisor's reservation and savings plan options with finance before buying; choose one of them, not both.",
    "scope": "Azure Advisor",
    "resource_id": "",
    "saving": 238.0,
    "link": "https://portal.azure.com/#view/Microsoft_Azure_Expert/AdvisorMenuBlade/~/Cost",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "b550819a",
@@ -5073,8 +5378,11 @@
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
    "saving": 138.0,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-   "project_id": "p3",
-   "project": "Developer tools"
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
   },
   {
    "id": "991d55b9",
@@ -5087,190 +5395,232 @@
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
    "saving": 118.0,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
-   "project_id": "p3",
-   "project": "Developer tools"
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
   },
   {
    "id": "125923d8",
    "severity": "high",
    "category": "anomaly",
    "title": "Unusual cost on 17 Nov 2026",
-   "evidence": "385.29 USD against a typical 207.68 USD (+86%), driven by Bandwidth +181.99 USD.",
-   "action": "Check what started on that day for Bandwidth (deployments, scale-out, data transfer) and confirm it is expected.",
+   "evidence": "389.05 USD against a typical 210.87 USD (+84%), driven by Bandwidth +181.99 USD. Mostly pip-loadtest.",
+   "action": "No resource was changed, so check the usage of pip-loadtest: traffic, data, requests or hours.",
    "scope": "",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "No change found: probably usage.",
+   "owner_source": "No owner in the tags"
   },
   {
    "id": "c5a92dd8",
    "severity": "high",
    "category": "budget",
    "title": "Forecast over budget: budget-prod-monthly",
-   "evidence": "2,454.76 USD spent and 4,236.53 USD forecast against 3,700.00 USD (Monthly). Main driver: aks-nodepool1-vmss (38%).",
+   "evidence": "2,495.98 USD spent and 4,307.31 USD forecast against 3,750.00 USD (Monthly). Main driver: aks-nodepool1-vmss (37%).",
    "action": "Department head and FinOps: Decide now: approve more budget or reduce the spend.",
    "scope": "subscription Contoso Production",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Consumption/budgets/budget-prod-monthly",
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a1",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "digital-services",
+   "cause": "",
+   "owner_source": "tag BusinessOwner of subscription Contoso Production"
   },
   {
    "id": "62c4bcb5",
    "severity": "high",
    "category": "budget",
    "title": "Forecast over budget: budget-rg-devops",
-   "evidence": "51.61 USD spent and 67.24 USD forecast against 62.00 USD (Monthly). Main driver: devops-platform (100%).",
+   "evidence": "51.72 USD spent and 67.53 USD forecast against 62.00 USD (Monthly). Main driver: devops-platform (100%).",
    "action": "Budget owner and FinOps lead: Review the main cost drivers and agree an action plan.",
    "scope": "resource group rg-devops (subscription Contoso Shared Services)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourceGroups/rg-devops/providers/Microsoft.Consumption/budgets/budget-rg-devops",
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a3/resourceGroups/rg-devops",
    "project_id": "p0",
-   "project": "Shared platform"
+   "project": "Shared platform",
+   "owner": "platform-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-devops"
   },
   {
    "id": "97305554",
    "severity": "medium",
    "category": "savings",
    "title": "Empty App Service plan: asp-legacy-prod",
-   "evidence": "App Service plan · S1 · Standard · 71.91 USD a month",
+   "evidence": "App Service plan · S1 · Standard · 71.88 USD a month",
    "action": "Delete the empty plan or scale it to the Free tier.",
    "scope": "resource group rg-web-prod (subscription Contoso Production)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-web-prod/providers/microsoft.web/serverfarms/asp-legacy-prod",
-   "saving": 71.91,
+   "saving": 71.88,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-web-prod/providers/microsoft.web/serverfarms/asp-legacy-prod",
    "project_id": "p2",
-   "project": "E-commerce web"
+   "project": "E-commerce web",
+   "owner": "web-platform",
+   "cause": "",
+   "owner_source": "tag owner of asp-legacy-prod"
   },
   {
    "id": "05ccb8b5",
    "severity": "medium",
    "category": "savings",
    "title": "NAT gateway without subnets: nat-hub-unused",
-   "evidence": "NAT gateway · Standard · 32.48 USD a month",
+   "evidence": "NAT gateway · Standard · 32.32 USD a month",
    "action": "Delete the NAT gateway or associate it with the subnets that need outbound access.",
    "scope": "resource group rg-network-hub (subscription Contoso Shared Services)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/natgateways/nat-hub-unused",
-   "saving": 32.48,
+   "saving": 32.32,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/natgateways/nat-hub-unused",
    "project_id": "p0",
-   "project": "Shared platform"
+   "project": "Shared platform",
+   "owner": "network-team",
+   "cause": "",
+   "owner_source": "tag owner of nat-hub-unused"
   },
   {
-   "id": "c7695ffe",
+   "id": "02dc5949",
    "severity": "medium",
    "category": "allocation",
-   "title": "37% of the cost misses at least one allocation tag (CostCenter, Owner, Environment)",
-   "evidence": "2,404.46 USD of 6,474.75 USD in November.",
+   "title": "36% of the cost misses at least one allocation tag (CostCenter, Owner, Environment)",
+   "evidence": "2,403.05 USD of 6,595.07 USD in November.",
    "action": "Tag the resource groups listed under Allocation readiness, starting with MC_rg-aks-prod_aks-prod-weu_westeurope, or enable tag inheritance in Cost Management.",
    "scope": "",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "7598b8ef",
    "severity": "medium",
    "category": "anomaly",
    "title": "New resource group: rg-ai-prod",
-   "evidence": "293.66 USD in November, nothing in the three months before.",
+   "evidence": "293.16 USD in November, nothing in the three months before. Mostly aif-assistant-prod.",
    "action": "Confirm rg-ai-prod is a planned new workload and has an owner and a budget.",
    "scope": "Contoso Production",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "p5",
-   "project": "AI assistant"
+   "project": "AI assistant",
+   "owner": "digital-services",
+   "cause": "aif-assistant-prod was created on 10 Nov 2026, 09:05 UTC, by an application (5d2c8f7a) (high confidence). 2 more changes in those days.",
+   "owner_source": "tag BusinessOwner of subscription Contoso Production"
   },
   {
-   "id": "efde0f97",
+   "id": "b1b4115c",
    "severity": "medium",
    "category": "anomaly",
-   "title": "New service: Foundry Tools",
-   "evidence": "293.66 USD in November, nothing in the three months before.",
-   "action": "Confirm Foundry Tools is a planned new workload and has an owner and a budget.",
+   "title": "New service: Foundry Models",
+   "evidence": "293.16 USD in November, nothing in the three months before. Mostly aif-assistant-prod.",
+   "action": "Confirm Foundry Models is a planned new workload and has an owner and a budget.",
    "scope": "Whole scope",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "digital-services",
+   "cause": "aif-assistant-prod was created on 10 Nov 2026, 09:05 UTC, by an application (5d2c8f7a) (high confidence). 2 more changes in those days.",
+   "owner_source": "tag BusinessOwner of subscription Contoso Production"
   },
   {
    "id": "55b12daf",
    "severity": "medium",
    "category": "anomaly",
    "title": "Resource group MC_rg-aks-prod_aks-prod-weu_westeurope grew +39% month over month",
-   "evidence": "1,135.28 USD in October → 1,583.27 USD in November (+447.99 USD).",
-   "action": "Confirm the growth is planned with the owner of MC_rg-aks-prod_aks-prod-weu_westeurope; if not, find the resources behind it in Top resources.",
+   "evidence": "1,135.28 USD in October → 1,583.27 USD in November (+447.99 USD). Mostly aks-nodepool1-vmss.",
+   "action": "Confirm with its owner that this change and its cost were expected. If not, ask for it to be undone.",
    "scope": "Contoso Production",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "p1",
-   "project": "Customer API"
+   "project": "Customer API",
+   "owner": "web-platform",
+   "cause": "aks-prod-weu/nodepool1 was changed on 1 Nov 2026, 06:40 UTC, by platform-operations@example.com (medium confidence).",
+   "owner_source": "tag owner of aks-nodepool1-vmss"
   },
   {
-   "id": "22c0a205",
+   "id": "f6a2096b",
    "severity": "medium",
    "category": "anomaly",
-   "title": "Resource group rg-test-perf grew +2,511% month over month",
-   "evidence": "7.25 USD in October → 189.20 USD in November (+181.95 USD).",
-   "action": "Confirm the growth is planned with the owner of rg-test-perf; if not, find the resources behind it in Top resources.",
+   "title": "Resource group rg-test-perf grew +2,507% month over month",
+   "evidence": "7.26 USD in October → 189.20 USD in November (+181.94 USD). Mostly pip-loadtest.",
+   "action": "No resource was changed, so check the usage of pip-loadtest: traffic, data, requests or hours.",
    "scope": "Contoso Development",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "p7",
-   "project": "Load testing"
+   "project": "Load testing",
+   "owner": "",
+   "cause": "No change found: probably usage.",
+   "owner_source": "No owner in the tags"
   },
   {
-   "id": "1dca1fa9",
+   "id": "aa4f1f8d",
    "severity": "medium",
    "category": "anomaly",
-   "title": "Service Bandwidth grew +5,032% month over month",
-   "evidence": "3.62 USD in October → 185.60 USD in November (+181.98 USD).",
-   "action": "Confirm the growth is planned with the owner of Bandwidth; if not, find the resources behind it in Top resources.",
+   "title": "Service Bandwidth grew +5,013% month over month",
+   "evidence": "3.63 USD in October → 185.60 USD in November (+181.97 USD). Mostly pip-loadtest.",
+   "action": "No resource was changed, so check the usage of pip-loadtest: traffic, data, requests or hours.",
    "scope": "Whole scope",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "No change found: probably usage.",
+   "owner_source": "No owner in the tags"
   },
   {
    "id": "12af75dd",
    "severity": "medium",
    "category": "anomaly",
    "title": "Service Virtual Machines grew +28% month over month",
-   "evidence": "1,596.16 USD in October → 2,036.21 USD in November (+440.06 USD).",
-   "action": "Confirm the growth is planned with the owner of Virtual Machines; if not, find the resources behind it in Top resources.",
+   "evidence": "1,582.04 USD in October → 2,022.65 USD in November (+440.61 USD). Mostly aks-nodepool1-vmss.",
+   "action": "Confirm with its owner that this change and its cost were expected. If not, ask for it to be undone.",
    "scope": "Whole scope",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "web-platform",
+   "cause": "aks-prod-weu/nodepool1 was changed on 1 Nov 2026, 06:40 UTC, by platform-operations@example.com (medium confidence).",
+   "owner_source": "tag owner of aks-nodepool1-vmss"
   },
   {
    "id": "15d31284",
    "severity": "medium",
    "category": "budget",
    "title": "Close to the budget at month end: budget-cc-2002",
-   "evidence": "241.26 USD spent and 415.58 USD forecast against 445.00 USD (Monthly). Main driver: stdatalakeprod (69%).",
+   "evidence": "282.88 USD spent and 487.51 USD forecast against 520.00 USD (Monthly). Main driver: stdatalakeprod (59%).",
    "action": "Budget owner: Check the trend and plan the correction now, while there is time.",
    "scope": "tag CostCenter = CC-2002 (subscription Contoso Production)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Consumption/budgets/budget-cc-2002",
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a1",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "CC-2002",
+   "cause": "",
+   "owner_source": "tag CostCenter in the budget's filter"
   },
   {
    "id": "70cde991",
@@ -5284,7 +5634,10 @@
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "66d36177",
@@ -5298,77 +5651,95 @@
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "98c0c4a5",
    "severity": "medium",
    "category": "governance",
    "title": "No monthly budget visible: Contoso Shared Services",
-   "evidence": "This month's forecast is 1,893.98 USD.",
-   "action": "Check budget access first. If no monthly budget exists, consider 2,100 USD with the five recommended alerts: actual 50%, 80% and 100%; forecast 90% and 110%.",
+   "evidence": "This month's forecast is 1,965.45 USD.",
+   "action": "Check budget access first. If no monthly budget exists, consider 2,200 USD with the five recommended alerts: actual 50%, 80% and 100%; forecast 90% and 110%.",
    "scope": "Contoso Shared Services",
    "resource_id": "",
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a3",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": "No owner in the tags"
   },
   {
    "id": "478db944",
    "severity": "low",
    "category": "savings",
    "title": "Unattached disk: disk-sandbox-old",
-   "evidence": "Managed disk · 128 GB · Premium_LRS · 19.73 USD a month",
+   "evidence": "Managed disk · 128 GB · Premium_LRS · 19.81 USD a month",
    "action": "Snapshot it if the data matters, then delete the disk.",
    "scope": "resource group rg-dev-sandbox (subscription Contoso Development)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-sandbox/providers/microsoft.compute/disks/disk-sandbox-old",
-   "saving": 19.73,
+   "saving": 19.81,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-sandbox/providers/microsoft.compute/disks/disk-sandbox-old",
    "project_id": "p8",
-   "project": "Unallocated"
+   "project": "Unallocated",
+   "owner": "",
+   "cause": "",
+   "owner_source": "No owner in the tags"
   },
   {
    "id": "ebaf6128",
    "severity": "low",
    "category": "savings",
    "title": "Load balancer without backends: lb-hub-legacy",
-   "evidence": "Load balancer · Standard · 17.96 USD a month",
+   "evidence": "Load balancer · Standard · 16.92 USD a month",
    "action": "Delete the load balancer or add the backends it should serve.",
    "scope": "resource group rg-network-hub (subscription Contoso Shared Services)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/loadbalancers/lb-hub-legacy",
-   "saving": 17.96,
+   "saving": 16.92,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/loadbalancers/lb-hub-legacy",
    "project_id": "p0",
-   "project": "Shared platform"
+   "project": "Shared platform",
+   "owner": "network-team",
+   "cause": "",
+   "owner_source": "tag owner of lb-hub-legacy"
   },
   {
    "id": "c57f36e4",
    "severity": "low",
    "category": "savings",
    "title": "Deallocated VM: vm-dev-old",
-   "evidence": "Virtual machine · Standard_B2ms · disks only · 12.00 USD a month",
+   "evidence": "Virtual machine · Standard_B2ms · disks only · 11.99 USD a month",
    "action": "Confirm it is still needed; if not, delete the VM and its disks. Its disks keep billing while it is deallocated.",
    "scope": "resource group rg-dev-apps (subscription Contoso Development)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-old",
-   "saving": 12.0,
+   "saving": 11.99,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-old",
-   "project_id": "p3",
-   "project": "Developer tools"
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
   },
   {
    "id": "0215894c",
    "severity": "low",
    "category": "savings",
    "title": "Unattached disk: pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a",
-   "evidence": "Managed disk · 64 GB · Premium_LRS · Kubernetes volume · 10.78 USD a month",
+   "evidence": "Managed disk · 64 GB · Premium_LRS · Kubernetes volume · 10.83 USD a month",
    "action": "Snapshot it if the data matters, then delete the disk.",
    "scope": "resource group rg-aks-prod (subscription Contoso Production)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-aks-prod/providers/microsoft.compute/disks/pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a",
-   "saving": 10.78,
+   "saving": 10.83,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-aks-prod/providers/microsoft.compute/disks/pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a",
    "project_id": "p1",
-   "project": "Customer API"
+   "project": "Customer API",
+   "owner": "web-platform",
+   "cause": "",
+   "owner_source": "tag owner of pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a"
   },
   {
    "id": "67ef581a",
@@ -5382,7 +5753,10 @@
    "saving": 6.3,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-backup/providers/microsoft.compute/snapshots/snap-sql-migration-2025",
    "project_id": "p0",
-   "project": "Shared platform"
+   "project": "Shared platform",
+   "owner": "platform-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-backup"
   },
   {
    "id": "45ee83a0",
@@ -5396,7 +5770,10 @@
    "saving": 3.6,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-test-perf/providers/microsoft.network/publicipaddresses/pip-loadtest-02",
    "project_id": "p7",
-   "project": "Load testing"
+   "project": "Load testing",
+   "owner": "",
+   "cause": "",
+   "owner_source": "No owner in the tags"
   },
   {
    "id": "b40205d6",
@@ -5410,7 +5787,10 @@
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "f648d7ec",
@@ -5424,7 +5804,10 @@
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "4e8c761d",
@@ -5438,7 +5821,10 @@
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "1651ef7e",
@@ -5452,7 +5838,10 @@
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/networkinterfaces/nic-old-jumpbox",
    "project_id": "p0",
-   "project": "Shared platform"
+   "project": "Shared platform",
+   "owner": "CC-9000",
+   "cause": "",
+   "owner_source": "tag CostCenter of resource group rg-network-hub"
   }
  ],
  "actions": [
@@ -5461,28 +5850,34 @@
    "severity": "critical",
    "category": "budget",
    "title": "Over budget: budget-rg-dev-apps",
-   "evidence": "252.76 USD spent and 431.67 USD forecast against 230.00 USD (Monthly). Main driver: vm-dev-app01 (56%).",
+   "evidence": "245.75 USD spent and 420.31 USD forecast against 230.00 USD (Monthly). Main driver: vm-dev-app01 (55%).",
    "action": "Department head and Finance: Escalate formally and agree how the period closes.",
    "scope": "resource group rg-dev-apps (subscription Contoso Development)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourceGroups/rg-dev-apps/providers/Microsoft.Consumption/budgets/budget-rg-dev-apps",
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourceGroups/rg-dev-apps",
-   "project_id": "p3",
-   "project": "Developer tools"
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
   },
   {
    "id": "52db4602",
    "severity": "high",
    "category": "commitment",
    "title": "Compute runs on demand: 12% covered by commitments",
-   "evidence": "2,873.89 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year). Options without a 1-year term are not counted: 64.00 USD a month.",
+   "evidence": "2,861.12 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year). Options without a 1-year term are not counted: 64.00 USD a month.",
    "action": "Review Advisor's reservation and savings plan options with finance before buying; choose one of them, not both.",
    "scope": "Azure Advisor",
    "resource_id": "",
    "saving": 238.0,
    "link": "https://portal.azure.com/#view/Microsoft_Azure_Expert/AdvisorMenuBlade/~/Cost",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   },
   {
    "id": "b550819a",
@@ -5495,8 +5890,11 @@
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
    "saving": 138.0,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-   "project_id": "p3",
-   "project": "Developer tools"
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
   },
   {
    "id": "991d55b9",
@@ -5509,64 +5907,79 @@
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
    "saving": 118.0,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-app01",
-   "project_id": "p3",
-   "project": "Developer tools"
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
   },
   {
    "id": "125923d8",
    "severity": "high",
    "category": "anomaly",
    "title": "Unusual cost on 17 Nov 2026",
-   "evidence": "385.29 USD against a typical 207.68 USD (+86%), driven by Bandwidth +181.99 USD.",
-   "action": "Check what started on that day for Bandwidth (deployments, scale-out, data transfer) and confirm it is expected.",
+   "evidence": "389.05 USD against a typical 210.87 USD (+84%), driven by Bandwidth +181.99 USD. Mostly pip-loadtest.",
+   "action": "No resource was changed, so check the usage of pip-loadtest: traffic, data, requests or hours.",
    "scope": "",
    "resource_id": "",
    "saving": null,
    "link": "",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "",
+   "cause": "No change found: probably usage.",
+   "owner_source": "No owner in the tags"
   },
   {
    "id": "c5a92dd8",
    "severity": "high",
    "category": "budget",
    "title": "Forecast over budget: budget-prod-monthly",
-   "evidence": "2,454.76 USD spent and 4,236.53 USD forecast against 3,700.00 USD (Monthly). Main driver: aks-nodepool1-vmss (38%).",
+   "evidence": "2,495.98 USD spent and 4,307.31 USD forecast against 3,750.00 USD (Monthly). Main driver: aks-nodepool1-vmss (37%).",
    "action": "Department head and FinOps: Decide now: approve more budget or reduce the spend.",
    "scope": "subscription Contoso Production",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/providers/Microsoft.Consumption/budgets/budget-prod-monthly",
    "saving": null,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a1",
    "project_id": "",
-   "project": ""
+   "project": "",
+   "owner": "digital-services",
+   "cause": "",
+   "owner_source": "tag BusinessOwner of subscription Contoso Production"
   },
   {
    "id": "97305554",
    "severity": "medium",
    "category": "savings",
    "title": "Empty App Service plan: asp-legacy-prod",
-   "evidence": "App Service plan · S1 · Standard · 71.91 USD a month",
+   "evidence": "App Service plan · S1 · Standard · 71.88 USD a month",
    "action": "Delete the empty plan or scale it to the Free tier.",
    "scope": "resource group rg-web-prod (subscription Contoso Production)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-web-prod/providers/microsoft.web/serverfarms/asp-legacy-prod",
-   "saving": 71.91,
+   "saving": 71.88,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-web-prod/providers/microsoft.web/serverfarms/asp-legacy-prod",
    "project_id": "p2",
-   "project": "E-commerce web"
+   "project": "E-commerce web",
+   "owner": "web-platform",
+   "cause": "",
+   "owner_source": "tag owner of asp-legacy-prod"
   },
   {
    "id": "05ccb8b5",
    "severity": "medium",
    "category": "savings",
    "title": "NAT gateway without subnets: nat-hub-unused",
-   "evidence": "NAT gateway · Standard · 32.48 USD a month",
+   "evidence": "NAT gateway · Standard · 32.32 USD a month",
    "action": "Delete the NAT gateway or associate it with the subnets that need outbound access.",
    "scope": "resource group rg-network-hub (subscription Contoso Shared Services)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/natgateways/nat-hub-unused",
-   "saving": 32.48,
+   "saving": 32.32,
    "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a3/resourcegroups/rg-network-hub/providers/microsoft.network/natgateways/nat-hub-unused",
    "project_id": "p0",
-   "project": "Shared platform"
+   "project": "Shared platform",
+   "owner": "network-team",
+   "cause": "",
+   "owner_source": "tag owner of nat-hub-unused"
   }
  ],
  "verdict": {
@@ -5582,13 +5995,13 @@
   "partial": false,
   "detail": [
    "3 budgets over or forecast over",
-   "669 USD/month to recover",
+   "668 USD/month to recover",
    "7 anomalies"
   ]
  },
  "headline": {
-  "html": "November cost <b>6,475 USD</b>, up <b>16%</b> on October. December is heading for <b>6,715 USD</b>; 3 of 8 budgets are over or forecast to go over. <b>11</b> savings opportunities add up to about <b>669 USD</b> a month.",
-  "text": "November cost 6,475 USD, up 16% on October. December is heading for 6,715 USD; 3 of 8 budgets are over or forecast to go over. 11 savings opportunities add up to about 669 USD a month."
+  "html": "November cost <b>6,595 USD</b>, up <b>16%</b> on October. December is heading for <b>6,846 USD</b>; 3 of 8 budgets are over or forecast to go over. <b>11</b> savings opportunities add up to about <b>668 USD</b> a month.",
+  "text": "November cost 6,595 USD, up 16% on October. December is heading for 6,846 USD; 3 of 8 budgets are over or forecast to go over. 11 savings opportunities add up to about 668 USD a month."
  },
  "coverage": {
   "status": "ok",
@@ -5610,7 +6023,7 @@
     "scope": "",
     "status": "simulated",
     "pages": 1,
-    "records": 23,
+    "records": 24,
     "seconds": 0.0,
     "notes": "",
     "errors": []
@@ -5723,7 +6136,7 @@
     "scope": "",
     "status": "simulated",
     "pages": 3,
-    "records": 184,
+    "records": 198,
     "seconds": 0.0,
     "notes": "",
     "errors": []
@@ -5734,7 +6147,7 @@
     "scope": "",
     "status": "simulated",
     "pages": 3,
-    "records": 1527,
+    "records": 1651,
     "seconds": 0.0,
     "notes": "",
     "errors": []
@@ -5745,7 +6158,7 @@
     "scope": "",
     "status": "simulated",
     "pages": 3,
-    "records": 92,
+    "records": 98,
     "seconds": 0.0,
     "notes": "",
     "errors": []
@@ -5756,7 +6169,7 @@
     "scope": "",
     "status": "simulated",
     "pages": 4,
-    "records": 360,
+    "records": 396,
     "seconds": 0.0,
     "notes": "",
     "errors": [],
@@ -5768,14 +6181,62 @@
     "scope": "",
     "status": "simulated",
     "pages": 3,
-    "records": 92,
+    "records": 98,
+    "seconds": 0.0,
+    "notes": "",
+    "errors": [],
+    "optional": true
+   },
+   {
+    "id": "agent",
+    "label": "src_agent",
+    "scope": "",
+    "status": "simulated",
+    "pages": 1,
+    "records": 1,
+    "seconds": 0.0,
+    "notes": "",
+    "errors": [],
+    "optional": true
+   },
+   {
+    "id": "cost_ai",
+    "label": "src_cost_ai",
+    "scope": "",
+    "status": "simulated",
+    "pages": 1,
+    "records": 15,
+    "seconds": 0.0,
+    "notes": "",
+    "errors": [],
+    "optional": true
+   },
+   {
+    "id": "cost_days",
+    "label": "src_cost_days",
+    "scope": "",
+    "status": "simulated",
+    "pages": 1,
+    "records": 8,
+    "seconds": 0.0,
+    "notes": "",
+    "errors": [],
+    "optional": true
+   },
+   {
+    "id": "activity_log",
+    "label": "src_activity_log",
+    "scope": "",
+    "status": "simulated",
+    "pages": 4,
+    "records": 10,
     "seconds": 0.0,
     "notes": "",
     "errors": [],
     "optional": true
    }
   ],
-  "requests": 37,
+  "requests": 44,
   "throttled": 0,
   "waited": 0.0,
   "seconds": 0.0,
@@ -5792,6 +6253,7 @@
   ],
   "inheritance": true,
   "anomaly_min_daily_delta": 20.0,
+  "show_change_authors": true,
   "mom_min_delta": 100.0,
   "trend_months": 6,
   "snapshot_max_age_days": 90,

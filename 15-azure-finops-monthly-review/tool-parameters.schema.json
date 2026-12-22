@@ -13,9 +13,9 @@
     },
     "view": {
       "type": "string",
-      "enum": ["summary", "actions", "alerts", "guardrails", "anomalies", "budgets", "savings", "resources", "projects", "allocation", "coverage"],
+      "enum": ["summary", "actions", "alerts", "guardrails", "anomalies", "budgets", "savings", "resources", "projects", "ai", "allocation", "coverage"],
       "default": "summary",
-      "description": "Chat view for operation=query (or self_test). alerts gives the budgets that crossed a threshold with who acts, what is expected, the cost drivers, who was notified and the missing alerts; guardrails gives the state, scope, non-compliant resources and next step of the cost and tag policies. Those two read only what they need; every other view runs the whole review. projects lists the cost per project (or, with project, that project's top services, resource groups and resources)."
+      "description": "Chat view for operation=query (or self_test). alerts gives the budgets that crossed a threshold with who acts, what is expected, the cost drivers, who was notified and the missing alerts; guardrails gives the state, scope, non-compliant resources and next step of the cost and tag policies; ai gives the AI spend by model and by resource, and what this agent costs. Those three read only what they need; every other view runs the whole review. anomalies gives each rise with the resource behind it, its likely cause and its owner. projects lists the cost per project (or, with project, that project's top services, resource groups and resources)."
     },
     "limit": {
       "type": "integer",

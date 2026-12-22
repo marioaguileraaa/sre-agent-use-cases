@@ -41,6 +41,22 @@ class AssetTests(unittest.TestCase):
         self.assertIn("  - " + spec["tool"]["name"] + "\n", skill)
         self.assertEqual(spec["tool"]["name"], self.t.TOOL_NAME)
 
+    def test_the_subagent_can_save_the_report_in_the_portal_by_every_route(self):
+        platform = self.case["agents"][0]["platformTools"]
+        self.assertEqual(platform, self.spec["agent"]["platformTools"])
+        instructions = (ROOT / "subagent-instructions.txt").read_text(encoding="utf-8")
+        for name in platform:
+            self.assertIn(name, instructions)
+            self.assertIn(name, self.readme)
+        # it never replaces the report of somebody else: a name that only this case uses, and a check of who made the one that is there
+        self.assertIn(self.spec["agent"]["name"], self.t.TEXT["live_name"])
+        self.assertIn("reuse its reportId only if generate-azure-finops-review made it", instructions)
+        self.assertIn("{tool}", self.t.TEXT["footer"])
+        shared = ROOT.parent / "shared" / "live-report" / "live_report.py"
+        if shared.is_file():  # only the whole repository has it
+            block = lambda path: re.search(r"(?s)# @@LIVE-REPORT-BEGIN@@.*?# @@LIVE-REPORT-END@@", path.read_text(encoding="utf-8")).group(0)
+            self.assertEqual(block(TOOL), block(shared))
+
     def test_every_deployment_route_registers_the_same_texts(self):
         spec, case = self.spec, self.case
         self.assertEqual(case["tools"][0]["description"], spec["tool"]["description"])

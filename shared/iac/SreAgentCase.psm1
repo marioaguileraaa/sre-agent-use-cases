@@ -627,20 +627,28 @@ function Invoke-SreCaseDeployment {
     }
     foreach ($agent in $agents) {
         $spec = $agent.Spec
-        $uploaded += Set-SreAgentItem $endpoint 'agents' $spec.name 'ExtendedAgent' ([ordered]@{
-                instructions             = $agent.Instructions
-                handoffDescription       = [string]$spec.handoffDescription
-                handoffs                 = @()
-                tools                    = @($spec.tools)
-                mcpTools                 = @()
-                allowParallelToolCalls   = [bool]$spec.allowParallelToolCalls
-                allowAsTopLevelAgent     = $true
-                allowAsSubagent          = $true
-                enableSkills             = $true
-                addSystemSkills          = $false
-                disableDocumentRetrieval = $(if ($spec.ContainsKey('disableDocumentRetrieval')) { [bool]$spec.disableDocumentRetrieval } else { $true })
-                allowedSkills            = @($spec.skills)
-            })
+        $properties = [ordered]@{
+            instructions             = $agent.Instructions
+            handoffDescription       = [string]$spec.handoffDescription
+            handoffs                 = @()
+            tools                    = @($spec.tools) + @($spec.platformTools | Where-Object { $_ })
+            mcpTools                 = @()
+            allowParallelToolCalls   = [bool]$spec.allowParallelToolCalls
+            allowAsTopLevelAgent     = $true
+            allowAsSubagent          = $true
+            enableSkills             = $true
+            addSystemSkills          = $false
+            disableDocumentRetrieval = $(if ($spec.ContainsKey('disableDocumentRetrieval')) { [bool]$spec.disableDocumentRetrieval } else { $true })
+            allowedSkills            = @($spec.skills)
+        }
+        $saved = Set-SreAgentItem $endpoint 'agents' $spec.name 'ExtendedAgent' $properties
+        if (-not $saved -and $spec.platformTools) {
+            # The case works without them: an agent that does not have these tools still gets everything else.
+            $properties.tools = @($spec.tools)
+            $saved = Set-SreAgentItem $endpoint 'agents' $spec.name 'ExtendedAgent' $properties
+            if ($saved) { Write-SreNote "agents/$($spec.name) was saved without the platform tools $($spec.platformTools -join ', '): this agent does not have them." }
+        }
+        $uploaded += $saved
     }
     if (-not $SkipScheduledTask) {
         foreach ($task in $tasks) {

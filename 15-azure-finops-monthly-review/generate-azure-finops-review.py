@@ -1,14 +1,14 @@
 # generate-azure-finops-review
 # Python tool for Azure SRE Agent: cost control and the classic monthly FinOps review of the whole Azure environment.
-# Sources (all read-only): Cost Management Query API (3 queries per subscription, 1 for the project tag and up to 2 per
-# budget that needs action), Consumption budgets and tag keys, cost alerts, Azure Resource Graph (resource groups and tags,
-# idle and orphaned resources, Azure Advisor cost recommendations, Azure Policy assignments and compliance).
+# Sources (all read-only): Cost Management Query API (3 queries per subscription, 1 for the project tag, 1 for the AI spend
+# and up to 2 per budget that needs action), budgets, tag keys and cost alerts, Azure Resource Graph (groups and tags, idle
+# resources, Azure Advisor, Azure Policy, changes of size) and the Activity Log of the days before a cost rise.
 # READ ONLY. The SRE Agent managed identity needs Reader on the configured subscriptions (or management group);
 # Reader includes the cost, budget, cost alert and policy reads (Cost Management Reader alone reads only the cost part).
 # It never creates, modifies or deletes anything, and adds no Azure cost (no exports, storage or Log Analytics).
 # BEFORE PASTING IT into the Builder, replace <YOUR_MANAGED_IDENTITY_CLIENT_ID> and <YOUR_SUBSCRIPTION_ID> in the
 # CONFIGURE block. A Client ID or a Subscription ID is not a secret. operation=self_test needs no configuration.
-# Version 2.1 - December 2026
+# Version 2.2 - December 2026
 
 import base64
 import calendar
@@ -52,15 +52,17 @@ MAX_SUBSCRIPTIONS = 25
 MAX_COLLECTION_SECONDS = 420
 OUTPUT_DIRECTORY = "finops-review-reports"            # fixed child folder of the working directory
 FILE_PREFIX = "finops-review"                         # report file names: <prefix>-<month>-<timestamp>-<id>
+SHOW_CHANGE_AUTHORS = True                            # False hides who made the changes found behind a cost rise
 # =======================================================================
 
 TOOL_NAME = "generate-azure-finops-review"
-TOOL_VERSION = "2.1"
+TOOL_VERSION = "2.2"
 ARM = "https://management.azure.com"
 ARG_API_VERSION = "2024-04-01"
 COST_API_VERSION = "2025-03-01"
 BUDGET_API_VERSION = "2023-05-01"
 ALERT_API_VERSION = "2025-03-01"
+ACTIVITY_API_VERSION = "2015-04-01"
 SIDECAR_TOKEN_ISSUER = "adc-msi-sidecar"
 TRANSPORT_BYTES = 3500
 ARTIFACT_BYTES = 4_800_000
@@ -77,8 +79,8 @@ ANOMALY_DAY_PCT = 25
 UNSETTLED_DAY_PCT = 60             # an unsettled day this far above the typical one is likely to be corrected by Azure
 MOM_MIN_PCT = 20
 OPERATIONS = ("report", "query", "self_test")
-VIEWS = ("summary", "actions", "alerts", "guardrails", "anomalies", "budgets", "savings", "resources", "projects", "allocation", "coverage")
-LIGHT_VIEWS = ("alerts", "guardrails")  # these read only what they need
+VIEWS = ("summary", "actions", "alerts", "guardrails", "anomalies", "budgets", "savings", "resources", "projects", "ai", "allocation", "coverage")
+LIGHT_VIEWS = ("alerts", "guardrails", "ai")  # these read only what they need
 PROJECT_VARIANTS = 25
 SEV_RANK = {"critical": 5, "high": 4, "medium": 3, "low": 2, "info": 1}
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -101,6 +103,35 @@ MAX_ALERTS_PER_TYPE = 5
 MAX_DRIVER_BUDGETS = 8
 COST_TAGS = ("CostCenter", "Department", "Environment", "Application", "Project", "Owner")
 ENVIRONMENT_TAGS = ("environment", "env")
+# Tags that say who answers for a resource, best first: its owner, its team, its cost center, its department. Compared without accents, case or separators.
+OWNER_WORDS = (frozenset({"owner", "owners", "propietario", "propietaria", "propietari", "responsable", "responsible"}), frozenset({"team", "equipo", "equip", "squad"}),
+               frozenset({"costcenter", "costcentre", "centrocoste", "centrocostes", "centrodecoste", "centrodecostes", "centredecost", "ceco", "cc"}),
+               frozenset({"department", "departamento", "departament", "dept", "businessunit", "unidaddenegocio", "bu"}))
+OWNER_RANKS = {}
+NO_OWNER = frozenset({"", "-", ".", "n/a", "na", "no", "none", "null", "unknown", "tbd", "todo", "unassigned", "pending", "pendiente", "ninguno"})
+# Why a cost rose: the changes from two days before, for the rises with most money. Few reads and little time, and never an error for the review.
+CHANGE_DAYS_BEFORE = 2
+CHANGE_DETAIL_DAYS = 14            # Resource Graph keeps the old and the new value of a change for 14 days
+MAX_EXPLAINED = 5
+MAX_ACTIVITY_PAGES = 5
+MAX_EXPLAIN_SECONDS = 45
+CHANGE_RANK = {"created": 6, "resized": 5, "scaled": 4, "started": 3, "deployed": 2, "changed": 1}  # from 3 on, the change raises a cost by itself
+IGNORED_CHANGES = re.compile(r"^microsoft\.(?:authorization|insights/(?!components/)|advisor|security|policyinsights|costmanagement|consumption|resourcehealth|alertsmanagement|support|management|managedidentity)"
+                             r"|/(?:diagnosticsettings|locks|tags|roleassignments|privateendpointconnections|configurationassignments|guestconfigurationassignments)/")
+SIZE_KEYS = ("sku.name", "vmsize", "sku.size", "sku.tier", "requestedserviceobjectivename", "disksizegb", "sku.capacity", "capacity", "numberofworkers",
+             "count", "nodecount", "minreplicas", "maxreplicas")  # what Resource Graph calls the size of a resource, most telling first
+HOW_MANY = SIZE_KEYS.index("sku.capacity")  # from here on, the value is a number of instances
+# AI spend: the services and the resource types behind it. Azure bills Azure SRE Agent as Foundry Tools, so its own cost is told apart.
+AGENT_TYPE = "microsoft.app/agents"
+AI_TYPES = ("microsoft.cognitiveservices/accounts", "microsoft.machinelearningservices/workspaces")
+AI_SERVICES = ("Foundry Models", "Foundry Tools", "Azure OpenAI", "Azure OpenAI Service", "Cognitive Services", "Azure Cognitive Services", "Azure AI services",
+               "Azure Applied AI Services", "Azure Machine Learning")
+# What a meter says about how the tokens are billed, not about the model
+METER_WORDS = frozenset("""inp inpt input in out outp outpt opt output cd cchd cached cache wr write batch pp std glbl gl glb global dz dzn dzone datazone data zone usdz eudz regnl rgnl rgn
+regional reg token tokens 1m 1k unit units ft sft rft finetuned hosting hostng training trng dev shortco longco shco loco lgco 12hr 24hr second seconds page pages character characters hour
+hours deployment provisioned managed images""".split())
+AI_TOOLS = re.compile(r"(?i)speech|language|vision|document|content|translat|video|face|anomaly|agent|observab|safety|tools|recogni|search|learning service")
+AI_FAMILIES = re.compile(r"^(?:gpt|o[1-9]|codex|sora|dall|whisper|image|text|embedding|kimi|glm|deepseek|llama|phi|grok|mistral|codestral|qwen|minimax|mai|cohere|flux)")
 PROD_WORDS = frozenset({"prod", "production", "prd", "pro", "live"})
 NONPROD_WORDS = frozenset({"dev", "develop", "development", "test", "testing", "tst", "qa", "uat", "staging", "stage", "stg", "pre", "preprod",
                            "preproduction", "acc", "acceptance", "sandbox", "sbx", "lab", "demo", "poc", "nonprod", "nonproduction", "int", "integration"})
@@ -143,6 +174,8 @@ LEARN_TITLES = {
     "https://learn.microsoft.com/azure/governance/policy/samples/built-in-policies": "Azure Policy built-in definitions",
     "https://learn.microsoft.com/azure/advisor/advisor-cost-recommendations": "Azure Advisor cost recommendations",
     "https://learn.microsoft.com/azure/governance/resource-graph/overview": "Azure Resource Graph",
+    "https://learn.microsoft.com/azure/azure-monitor/fundamentals/activity-log": "Activity Log",
+    "https://learn.microsoft.com/azure/governance/resource-graph/changes/resource-graph-changes": "Resource changes in Azure Resource Graph",
     "https://learn.microsoft.com/azure/cost-management-billing/costs/enable-tag-inheritance": "Tag inheritance in Cost Management",
     "https://learn.microsoft.com/azure/azure-resource-manager/management/tag-resources": "Tags to organize Azure resources",
     "https://learn.microsoft.com/azure/sre-agent/overview": "Azure SRE Agent",
@@ -157,6 +190,8 @@ LEARN_SOURCES = [
     "https://learn.microsoft.com/azure/governance/policy/samples/built-in-policies",
     "https://learn.microsoft.com/azure/advisor/advisor-cost-recommendations",
     "https://learn.microsoft.com/azure/governance/resource-graph/overview",
+    "https://learn.microsoft.com/azure/azure-monitor/fundamentals/activity-log",
+    "https://learn.microsoft.com/azure/governance/resource-graph/changes/resource-graph-changes",
     "https://learn.microsoft.com/azure/cost-management-billing/costs/enable-tag-inheritance",
     "https://learn.microsoft.com/azure/azure-resource-manager/management/tag-resources",
     "https://learn.microsoft.com/azure/sre-agent/overview",
@@ -287,12 +322,16 @@ TEXT = {
         "Savings are monthly estimates and are not added twice: reservations and savings plans are alternatives, so only the best 1-year option counts, and each resource counts once. What Advisor offers only at 3 years is listed, not added.",
         "Azure Advisor: only open recommendations, with the exclusions and the CPU threshold of its configuration. If it gives no estimate, the report uses its daily saving at your prices or, last, at list price, and says so.",
         "Allocation: cost of {month} by resource, joined with the resource's tags in Azure Resource Graph today.",
+        "Owners: from the tags that name an owner, a team, a cost center or a department, on the resource, its resource group (or the resource that manages the group) or its subscription. The report says which tag it used.",
+        "Likely causes: for the {causes} rises with most money, the changes in the Activity Log from {before} days before, and the old and new sizes that Resource Graph keeps for {detail} days. A cause is a lead to check, not a proof.",
+        "AI spend: the services and resources that Azure bills as Foundry or Machine Learning, by meter. The name of a model comes from its meter, and its input, output and cached tokens count together.",
         "Projects: each resource takes the first project found in its own tag, its resource group's tag (or the tag of the resource that manages the group), its subscription's tag, its cost records' tag and the resource group name rules; the rest is Unallocated. Today's tags apply to every month.",
     ],
     "notcov_h": "Not covered", "notcov_items": [
         "Reservation and savings plan utilization (needs tenant-level Reservations Reader and Savings plan Reader).",
         "Marketplace invoices outside Azure Cost Management, and credits or refunds applied at billing-account level.",
         "Usage inside resources (for example idle databases or oversized clusters) beyond what Azure Advisor reports.",
+        "Azure AI Search and GPU virtual machines in the AI spend: their cost is under Where the money goes.",
     ],
     "throttle_note": "Cost Management limited the request rate {n} times; the tool waited and retried ({s} s in total).",
     "learn_h": "Microsoft Learn", "footer": "Generated by Azure SRE Agent \u00b7 {tool} {ver} \u00b7 read-only \u00b7 {gen}",
@@ -476,6 +515,36 @@ TEXT = {
     "src_cost_alerts": "Cost alerts (Cost Management)", "src_budget_costs": "Cost behind the budgets that crossed a threshold",
     "src_policy_assignments": "Policy assignments (Resource Graph)", "src_policy_states": "Policy compliance (Resource Graph)",
     "src_policy_resources": "Resources that do not comply (Resource Graph)", "src_guardrail_types": "Services the guardrails protect (Resource Graph)",
+    # who answers for it
+    "own_l": "Owner: {v}", "own_none": "No owner in the tags", "own_resource": "tag {tag} of {v}", "own_rg": "tag {tag} of resource group {v}",
+    "own_sub": "tag {tag} of subscription {v}", "own_filter": "tag {tag} in the budget's filter", "col_owner": "Owner", "col_owner_source": "Owner from",
+    # why it rose
+    "src_cost_days": "Cost by resource of the unusual days", "src_activity_log": "Changes before the rises (Activity Log)", "src_resource_changes": "Sizes before and after a change (Resource Graph)",
+    "why_h": "Likely cause", "why_note": "Likely causes come from the Activity Log, for the {n} rises with most money. They are a lead to check, not a proof.",
+    "why_driver": "Mostly {name}.", "why_driver_l": "Mostly {name}",
+    "why_created": "{name} was created on {when}", "why_resized": "{name} went from {old} to {new} on {when}", "why_scaled": "{name} went from {old} to {new} instances on {when}",
+    "why_auto": "{name} scaled by itself from {old} to {new} instances on {when}", "why_started": "{name} was started on {when}", "why_deployed": "Deployment {name} ran on {when}", "why_changed": "{name} was changed on {when}", "why_pending": "a change of {name} was requested on {when}, but the log does not say that it finished", "why_by": ", by {v}", "why_same": "the same as for {v}",
+    "why_others": "{n} more changes in those days.", "why_others_one": "1 more change in those days.",
+    "why_none": "No change found: probably usage", "why_partial": "No change found, but the Activity Log was only partly read", "why_unread": "The Activity Log could not be read, so the cause is unknown",
+    "conf_high": "high confidence", "conf_medium": "medium confidence", "conf_low": "low confidence", "who_app": "an application ({v})", "who_azure": "Azure",
+    "a_change": "Confirm with its owner that this change and its cost were expected. If not, ask for it to be undone.",
+    "a_auto": "Nobody decided it: the service scaled with the load. Check the usage of {name} and the limits of its autoscaling.",
+    "a_usage": "No resource was changed, so check the usage of {name}: traffic, data, requests or hours.",
+    # AI spend and the cost of this agent
+    "src_cost_ai": "AI cost by resource and meter", "src_agent": "This agent (Resource Graph)", "nav_ai": "AI", "s_ai": "AI spend",
+    "s_ai_sub": "What the AI services cost in {month} and so far in {current}, by model and by resource.", "ai_cost": "{month} cost", "ai_mtd": "{month} so far", "ai_share": "of {month}'s total cost", "ai_top": "of the AI spend is {v}",
+    "ai_models_h": "By model or service", "ai_models_sub": "Input, output and cached tokens of a model count together.", "ai_resources_h": "By resource", "ai_resources_sub": "With the model or service that costs most in each one.",
+    "ai_split_unread": "The split by model could not be read. See Coverage.", "ai_split_partial": "The split by model is incomplete. See Coverage.", "ai_split_complete": "Azure gives no split by model for this cost.", "col_model": "Model or service", "col_resources": "Resources", "ai_provisioned": "{v} provisioned throughput", "ai_compute": "Machine Learning compute",
+    "ai_agent": "Azure SRE Agent is also billed as Foundry Tools, but it is not in this section: see Coverage.",
+    "agent_cost": "This agent ({name}) cost {a} in {month} and {b} so far in {current}. It is only the agent: not its Log Analytics or Application Insights.",
+    "agent_new": "This agent ({name}) has cost {b} so far in {current}. It is only the agent: not its Log Analytics or Application Insights.", "agent_none": "This agent ({name}) has no recorded cost yet.",
+    "ch_ai": "AI services cost {cost} in {month}, {change} {prev}, and {mtd} so far in {current}.", "ch_ai_first": "AI services cost {cost} in {month}, with no AI cost in {prev}, and {mtd} so far in {current}.",
+    "ch_ai_top": "The most expensive: {top}.", "ch_ai_unread": "The AI cost could not be read, so it is unknown.", "ch_ai_partial": "Some subscriptions are missing: see the coverage.",
+    "ch_ai_none": "No AI cost in {month} or so far in {current}.",
+    # the report in the portal
+    "live_name": "Azure FinOps review (finops-reviewer)", "live_name_sim": "Azure FinOps review (finops-reviewer, simulated data)",
+    # unread tags and budgets
+    "alloc_unread": "The resource tags could not be read, so this is unknown. See Coverage.",
     "_types": {"microsoft.compute/virtualmachines": "Virtual machine", "microsoft.compute/disks": "Managed disk",
         "microsoft.compute/snapshots": "Disk snapshot", "microsoft.network/publicipaddresses": "Public IP address",
         "microsoft.network/azurefirewalls": "Azure Firewall", "microsoft.network/bastionhosts": "Bastion",
@@ -486,7 +555,8 @@ TEXT = {
         "microsoft.containerservice/managedclusters": "AKS cluster", "microsoft.containerregistry/registries": "Container registry",
         "microsoft.compute/virtualmachinescalesets": "VM scale set", "microsoft.operationalinsights/workspaces": "Log Analytics workspace",
         "microsoft.sql/servers/databases": "SQL database", "microsoft.sql/managedinstances": "SQL managed instance",
-        "microsoft.cognitiveservices/accounts": "AI services account", "microsoft.app/containerapps": "Container app",
+        "microsoft.cognitiveservices/accounts": "AI services account", "microsoft.app/containerapps": "Container app", "microsoft.app/agents": "Azure SRE Agent",
+        "microsoft.machinelearningservices/workspaces": "Machine Learning workspace",
         "microsoft.dashboard/grafana": "Managed Grafana", "microsoft.recoveryservices/vaults": "Recovery Services vault",
         "microsoft.keyvault/vaults": "Key Vault", "microsoft.documentdb/databaseaccounts": "Cosmos DB account",
         "microsoft.hybridcompute/machines": "Arc-enabled server", "microsoft.security/pricings": "Defender plan",
@@ -596,6 +666,12 @@ def kql_text(value):
     return "'" + value + "'"
 
 
+def full_name(resource_id):
+    """Name of a resource with the ones that contain it: aks-prod/nodepool1. The name of the group for a resource group."""
+    low, parts = resource_id.lower().split("/"), resource_id.split("/")
+    return "/".join(parts[len(low) - low[::-1].index("providers"):][2::2]) if "providers" in low else parts[-1]
+
+
 def split_id(resource_id):
     """(subscription, resource group, provider type, name) from an ARM ID, all lower case except the name."""
     parts = [p for p in (resource_id or "").split("/") if p]
@@ -655,7 +731,8 @@ def validate_config(self_test=False):
                 "client_name": CLIENT_NAME.strip() if isinstance(CLIENT_NAME, str) else "", "metric": COST_METRIC if COST_METRIC in ("AmortizedCost", "ActualCost") else "AmortizedCost",
                 "tags": [t_.strip() for t_ in ALLOCATION_TAGS if isinstance(t_, str) and TAG_RX.match(t_)][:5] if isinstance(ALLOCATION_TAGS, (list, tuple)) else [],
                 "inheritance": bool(TAG_INHERITANCE), "rg_patterns": [], "logo": LOGO_DATA_URI if isinstance(LOGO_DATA_URI, str) and LOGO_RX.match(LOGO_DATA_URI or "") else "",
-                "project_keys": [], "project_source": "", "project_rules": [(re.compile("(?i)" + p_), n_) for p_, n_ in SELF_TEST_RULES]}
+                "project_keys": [], "project_source": "", "project_rules": [(re.compile("(?i)" + p_), n_) for p_, n_ in SELF_TEST_RULES],
+                "show_authors": SHOW_CHANGE_AUTHORS is not False}
     client = MANAGED_IDENTITY_CLIENT_ID
     if not isinstance(client, str) or PLACEHOLDER_RX.match(client) or not is_guid(client):
         raise FinOpsError("configuration_required", "Configuration required: set MANAGED_IDENTITY_CLIENT_ID in the CONFIGURE block to the Client ID "
@@ -706,11 +783,13 @@ def validate_config(self_test=False):
         raise FinOpsError("configuration_required", "LOGO_DATA_URI must be empty or a data:image/...;base64 URI under 400 KB.", "configuration")
     if not isinstance(OUTPUT_DIRECTORY, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", OUTPUT_DIRECTORY):
         raise FinOpsError("configuration_required", "OUTPUT_DIRECTORY must be a single lowercase folder name.", "configuration")
+    if not isinstance(SHOW_CHANGE_AUTHORS, bool):
+        raise FinOpsError("configuration_required", "SHOW_CHANGE_AUTHORS must be True or False.", "configuration")
     project_keys, project_rules = project_settings()
     return {"client_id": client.strip().lower(), "subscriptions": subscriptions, "management_group": mg, "client_name": CLIENT_NAME.strip(),
             "metric": COST_METRIC, "tags": list({x.strip().casefold(): x.strip() for x in reversed(ALLOCATION_TAGS)}.values())[::-1], "inheritance": bool(TAG_INHERITANCE),
             "rg_patterns": rg_patterns, "logo": LOGO_DATA_URI, "project_keys": project_keys, "project_source": "configured" if project_keys else "",
-            "project_rules": project_rules}
+            "project_rules": project_rules, "show_authors": SHOW_CHANGE_AUTHORS}
 
 
 def validate_parameters(operation="report", view="summary", limit=15, project="", project_tag=""):
@@ -827,6 +906,7 @@ ARM_POST_PATHS = (re.compile(r"^/providers/microsoft\.resourcegraph/resources$")
 ARM_GET_PATHS = (re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.consumption/budgets$"),
                  re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.costmanagement/alerts$"),
                  re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.consumption/tags$"),
+                 re.compile(r"^/subscriptions/[0-9a-f-]{36}/providers/microsoft\.insights/eventtypes/management/values$"),
                  re.compile(r"^/providers/microsoft\.management/managementgroups/[a-z0-9_().\-]{1,90}/providers/microsoft\.consumption/budgets$"))
 RETRYABLE = (429, 500, 502, 503, 504)
 
@@ -862,7 +942,7 @@ class Reader:
     def remaining(self):
         return self.deadline - time.monotonic()
 
-    def request(self, method, url, source, body=None, attempts=5):
+    def request(self, method, url, source, body=None, attempts=5, timeout=60.0):
         self.check_url(method, url)
         payload = None if body is None else json.dumps(body).encode("utf-8")
         retried_transport = False
@@ -876,7 +956,7 @@ class Reader:
             if payload is not None:
                 headers["Content-Type"] = "application/json"
             try:
-                with self.opener.open(Request(url, data=payload, method=method, headers=headers), timeout=max(5.0, min(60.0, self.remaining()))) as response:
+                with self.opener.open(Request(url, data=payload, method=method, headers=headers), timeout=max(5.0, min(timeout, self.remaining()))) as response:
                     raw = response.read(HTTP_BYTES + 1)
             except HTTPError as exc:
                 hdrs = exc.headers or {}
@@ -972,7 +1052,7 @@ def arg_query(reader, scope, query, rec, key="id", inherited=False):
     return rows
 
 
-def cost_query(reader, sub, body, rec, rg=""):
+def cost_query(reader, sub, body, rec, rg="", attempts=6):
     """POST the Cost Management Query API for one subscription or resource group, following properties.nextLink."""
     scope = f"/subscriptions/{sub}" + (f"/resourceGroups/{quote(rg, safe='')}" if rg else "")
     url = f"{ARM}{scope}/providers/Microsoft.CostManagement/query?api-version={COST_API_VERSION}"
@@ -980,7 +1060,7 @@ def cost_query(reader, sub, body, rec, rg=""):
     started = time.monotonic()
     try:
         for _ in range(MAX_COST_PAGES):
-            payload = reader.request("POST", url, rec["id"], body=body, attempts=6)
+            payload = reader.request("POST", url, rec["id"], body=body, attempts=attempts)
             rec["pages"] += 1
             props = payload.get("properties") or {}
             cols = [str(c.get("name") or "") for c in props.get("columns") or [] if isinstance(c, dict)]
@@ -1096,6 +1176,18 @@ Q_GUARDRAIL_TYPES = ("resources | where type in~ (" + ",".join("'" + g["type"] +
                      "| summarize found=count() by id=tolower(type)")
 
 
+Q_AGENTS = f"resources | where type =~ '{AGENT_TYPE}' | project id=tolower(id), name, identities=tolower(tostring(identity.userAssignedIdentities))"
+
+
+def q_size_changes(scopes, start):
+    """Changes of size inside some resource groups or subscriptions, with the old and the new value."""
+    where = " or ".join("rid startswith " + kql_text(x + "/") for x in scopes)
+    return ("resourcechanges | extend happened=todatetime(properties.changeAttributes.timestamp), rid=tolower(tostring(properties.targetResourceId)) "
+            f"| where happened >= datetime({start.isoformat()}) and ({where}) and tostring(properties.changeType) =~ 'Update' "
+            "and tostring(properties.changes) has_any ('sku', 'vmSize', 'diskSizeGB', 'capacity', 'numberOfWorkers', 'count', 'nodeCount', 'minReplicas', 'maxReplicas', 'requestedServiceObjectiveName') "
+            "| project id=tolower(id), happened=tostring(happened), rid, who=tostring(properties.changeAttributes.changedBy), changes=properties.changes | order by happened desc | limit 1000")
+
+
 def q_tags_of(ids):
     return "resources | where id in~ (" + ",".join(kql_text(i) for i in ids) + ") | project id=tolower(id), tags"
 
@@ -1139,7 +1231,7 @@ def read_containers(reader, config):
     """Names, tags and management groups of the subscriptions and resource groups, and the subscriptions this run covers."""
     raw = {"subs": [], "sub_names": {}, "sub_tags": {}, "sub_mgs": {}, "rgs": {}, "cost": {}, "budgets": [], "tags": {}, "idle": [], "advisor": [],
            "alerts": [], "policies": None, "budget_costs": {}, "receipts": [], "skipped_subs": [], "invisible_subs": [], "cost_tag_keys": [],
-           "project_detection": None}
+           "project_detection": None, "agents": [], "budgets_unread": []}
     rec = receipt("containers", "src_containers")
     rows = arg_query(reader, arg_scope(config), Q_CONTAINERS, rec)
     raw["receipts"].append(rec)
@@ -1180,6 +1272,8 @@ def read_budgets(reader, config, raw):
             part = receipt(source_id, "src_" + source_id)
             for item in get_list(reader, path, part, version):
                 raw[key].append(dict(item, _scope=path.rsplit("/providers/Microsoft.", 1)[0]))
+            if key == "budgets" and part["status"] != "complete":
+                raw["budgets_unread"].append(path.split("/")[2].lower() if path.lower().startswith("/subscriptions/") else "")
             statuses.append(part["status"])
             r["pages"] += part["pages"]
             r["seconds"] = round(r["seconds"] + part["seconds"], 1)
@@ -1243,12 +1337,123 @@ def read_budget_costs(reader, config, raw, periods, min_seconds=20):
         raw["receipts"].append(tags)
 
 
+def read_agent(reader, config, raw):
+    """This agent: the one that has the identity of the tool."""
+    r = dict(receipt("agent", "src_agent"), optional=True)
+    raw["agents"] = [{"id": x["id"], "name": clean(x.get("name"), 80)} for x in arg_query(reader, arg_scope(config, raw["subs"]), Q_AGENTS, r)
+                     if config["client_id"] in str(x.get("identities") or "")]
+    raw["receipts"].append(r)
+
+
+def read_ai_costs(reader, config, raw, subs, periods, optional=True):
+    """The AI cost of some subscriptions by resource and meter: one query for each."""
+    either = [{"dimensions": {"name": name, "operator": "In", "values": list(values)}} for name, values in (("ServiceName", AI_SERVICES), ("ResourceType", AI_TYPES + (AGENT_TYPE,)))]
+    collect_cost(reader, config, raw, subs, "ai", "src_cost_ai", periods["prev_start"], periods["today"], "Monthly", ("ResourceId", "MeterSubCategory", "Meter"), optional=optional,
+                 min_seconds=60 if optional else 15, only={"or": either})
+
+
+def read_activity(reader, sub, rg, provider, begin, end, rec):
+    """Activity Log of a few days, of one resource group or one resource provider of a subscription. The API accepts no other filter."""
+    place_filter = f" and resourceGroupName eq '{rg}'" if rg else f" and resourceProvider eq '{provider}'" if provider else ""
+    where = f"eventTimestamp ge '{begin.isoformat()}T00:00:00Z' and eventTimestamp le '{end.isoformat()}T23:59:59Z'{place_filter}"
+    url = f"{ARM}/subscriptions/{sub}/providers/Microsoft.Insights/eventtypes/management/values?api-version={ACTIVITY_API_VERSION}&$filter={quote(where, safe='')}"
+    rows, started = [], time.monotonic()
+    try:
+        for _ in range(MAX_ACTIVITY_PAGES):
+            payload = reader.request("GET", url, rec["id"], attempts=2, timeout=20.0)
+            rec["pages"] += 1
+            rows += [x for x in payload.get("value") or [] if isinstance(x, dict)]
+            if not payload.get("nextLink"):
+                break
+            url = quote(payload["nextLink"], safe="%:/?&=$'()*+,;@!~")  # it can come with spaces
+        else:
+            rec["status"] = "partial"
+    except FinOpsError as exc:
+        fail_receipt(rec, exc, rec["pages"] > 0)
+    rec["records"] += len(rows)
+    rec["seconds"] = round(rec["seconds"] + time.monotonic() - started, 1)
+    return rows
+
+
+def read_day_costs(reader, config, raw, rises):
+    """The resource behind each unusual day, by the cost of that day. The cost of the month cannot say it: what grew most may have grown on other days."""
+    r, statuses, started = dict(receipt("cost_days", "src_cost_days"), optional=True), [], time.monotonic()
+    for x in rises:
+        day, part, rows = x["start"], receipt("cost_days", "src_cost_days", x["sub"]), None
+        if reader.remaining() < 60 or time.monotonic() - started > MAX_EXPLAIN_SECONDS:
+            fail_receipt(part, FinOpsError("collection_deadline", "Skipped: no time left for this read.", part["id"]))
+        else:
+            only = {"dimensions": {"name": "ServiceName", "operator": "In", "values": [x["service"]]}}
+            rows = cost_query(reader, x["sub"], cost_body(config["metric"], day - timedelta(days=7), day, "Daily", ("ResourceId",), only), part, attempts=2)
+        costs = defaultdict(lambda: defaultdict(float))
+        for row in rows or []:
+            rid = str(row.get("ResourceId") or "").lower()
+            if split_id(rid)[2]:
+                costs[rid][parse_day(row.get("UsageDate"))] += num(row.get("Cost"))
+        locate(x, {rid: series.get(day, 0.0) - median([series.get(day - timedelta(days=i), 0.0) for i in range(1, 8)]) for rid, series in costs.items()}, raw)
+        statuses.append(part["status"])
+        r["pages"] += part["pages"]
+        r["records"] += part["records"]
+        r["seconds"] = round(r["seconds"] + part["seconds"], 1)
+        r["errors"] += part["errors"][:1]
+    if statuses:
+        r["status"] = combined_status(statuses)
+        raw["receipts"].append(r)
+
+
+def read_causes(reader, config, raw, rises, periods):
+    """What changed just before the rises with most money: the Activity Log of each place and, for the last days, the sizes before and after."""
+    read_day_costs(reader, config, raw, [x for x in rises[:MAX_EXPLAINED] if x["service"]])
+    places = {}
+    for x in rises:
+        key = (x["sub"], x["rg"].lower(), "" if x["rg"] else x["provider"])
+        if key in places or len(places) < MAX_EXPLAINED:
+            places.setdefault(key, []).append(x)
+    if not places:
+        return
+    log, statuses, started = dict(receipt("activity_log", "src_activity_log"), optional=True), [], time.monotonic()
+    for (sub, rg, provider), items in places.items():
+        begin, end = min(x["start"] for x in items) - timedelta(days=CHANGE_DAYS_BEFORE), max(x["end"] for x in items)
+        manager = str((raw["rgs"].get(sub, {}).get(rg) or {}).get("managed_by") or "").lower()  # who changes an AKS cluster does it in the group of the cluster
+        part, events = receipt("activity_log", "src_activity_log", sub), []
+        for where in [(sub, rg, provider)] + ([(*split_id(manager)[:2], "")] if manager else []):
+            if reader.remaining() < 30 or time.monotonic() - started > MAX_EXPLAIN_SECONDS:
+                fail_receipt(part, FinOpsError("collection_deadline", "Skipped: no time left for this read.", part["id"]), part["pages"] > 0)
+                break
+            events += read_activity(reader, *where, begin, end, part)
+        for x in items:
+            x.update(manager=manager, events=activity_changes(events), status=part["status"])
+        statuses.append(part["status"])
+        log["pages"] += part["pages"]
+        log["records"] += part["records"]
+        log["seconds"] = round(log["seconds"] + part["seconds"], 1)
+        log["errors"] += part["errors"][:1]
+    log["status"] = combined_status(statuses)
+    raw["receipts"].append(log)
+    read = [x for items in places.values() for x in items]
+    since = periods["today"] - timedelta(days=CHANGE_DETAIL_DAYS)
+    recent = [x for x in read if x["end"] >= since]
+    scopes = {f"/subscriptions/{x['sub']}" + (f"/resourcegroups/{x['rg'].lower()}" if x["rg"] else "") for x in recent}
+    scopes = {x for x in scopes | {"/subscriptions/{}/resourcegroups/{}".format(*split_id(x["manager"])[:2]) for x in recent if x["manager"]} if not re.search(r"['\"\\\r\n]", x)}
+    if scopes and reader.remaining() > 30:
+        details = dict(receipt("resource_changes", "src_resource_changes"), optional=True)
+        sizes = size_changes(arg_query(reader, arg_scope(config, sorted({x["sub"] for x in recent})), q_size_changes(sorted(scopes), since), details))
+        raw["receipts"].append(details)
+        for x in recent:
+            x["events"] = x["events"] + sizes
+    for x in read:
+        x["item"]["why"] = explain(x, config["show_authors"])
+
+
 def collect_light(reader, config, periods, view):
-    """Only what the alerts or guardrails view needs."""
+    """Only what the alerts, guardrails or ai view needs."""
     raw = read_containers(reader, config)
     if raw["subs"] and view == "alerts":
         read_budgets(reader, config, raw)
         read_budget_costs(reader, config, raw, periods)
+    elif raw["subs"] and view == "ai":
+        read_agent(reader, config, raw)
+        read_ai_costs(reader, config, raw, raw["subs"], periods, optional=False)
     elif raw["subs"]:
         read_policies(reader, config, raw)
     return raw
@@ -1298,10 +1503,14 @@ def collect(reader, config, periods):
         tag_key = raw["project_detection"]["keys"][0]
         collect_cost(reader, config, raw, subs, "project_tags", "src_cost_project", periods["prev_start"], periods["today"], "Monthly",
                      ("ResourceId", ("TagKey", tag_key)), optional=True, min_seconds=60)
+    read_agent(reader, config, raw)
+    with_ai = [sub for sub in subs if any(is_ai(x.get("ServiceName"), x.get("ResourceId")) for x in raw["cost"].get(sub, {}).get("resources") or [])]
+    if with_ai:
+        read_ai_costs(reader, config, raw, with_ai, periods)
     return raw
 
 
-def collect_cost(reader, config, raw, subs, key, label, start, end, gran, grouping, optional=False, min_seconds=15):
+def collect_cost(reader, config, raw, subs, key, label, start, end, gran, grouping, optional=False, min_seconds=15, only=None):
     agg = receipt("cost_" + key, label)
     if optional:
         agg["optional"] = True
@@ -1313,7 +1522,7 @@ def collect_cost(reader, config, raw, subs, key, label, start, end, gran, groupi
             part["errors"].append(FinOpsError("collection_deadline", "Skipped: collection budget nearly used.", part["id"]).public())
             result = None
         else:
-            result = cost_query(reader, sub, cost_body(config["metric"], start, end, gran, grouping), part)
+            result = cost_query(reader, sub, cost_body(config["metric"], start, end, gran, grouping, only), part)
         raw["cost"].setdefault(sub, {})[key] = result
         raw["cost"][sub][key + "_status"] = part["status"]
         statuses.append(part["status"])
@@ -1658,6 +1867,7 @@ def cost_control(raw, config, periods, currency=""):
                 env = b["environment"]
                 suffix = "_np" if b["candidates"] else "_prod" if env.get("prod", 0) > 0.5 * sum(env.values()) > 0 else "_none"
             b["auto"] = tn(f"pb_{b['step']}_auto{suffix}", len(b["candidates"]), v=money_short(b["candidates_cost"], b["currency"]))
+        b["owner"] = budget_owner(raw, b)
     current = [a for a in alerts if a["current"]]
     levels = defaultdict(int)
     for b in budgets:
@@ -2135,7 +2345,7 @@ def analyze(raw, config, periods, now):
     # ---- daily (Q2)
     days = [p["daily_start"] + timedelta(days=k) for k in range((p["today"] - p["daily_start"]).days + 1)]
     d_total, d_sub = defaultdict(float), defaultdict(lambda: defaultdict(float))
-    d_svc = defaultdict(lambda: defaultdict(float))
+    d_svc, d_pair = defaultdict(lambda: defaultdict(float)), defaultdict(lambda: defaultdict(float))
     pm_review, pm_svc_review = defaultdict(float), defaultdict(lambda: defaultdict(float))
     daily_ok = [s for s in subs if ok(s, "daily")]
     for sub in daily_ok:
@@ -2148,6 +2358,7 @@ def analyze(raw, config, periods, now):
             d_total[d] += c
             d_sub[sub][d] += c
             d_svc[svc][d] += c
+            d_pair[(sub, svc)][d] += c
             if p["review_start"] <= d <= p["review_end"]:
                 model = clean(row.get("PricingModel"), 40) or "OnDemand"
                 pm_review[model] += c
@@ -2272,6 +2483,7 @@ def analyze(raw, config, periods, now):
             consider("rg", rg_names.get((sub, rg), rg), series, names.get(sub, sub), (sub, rg))
     jumps.sort(key=lambda j: -j["delta"])
     new_items.sort(key=lambda j: -j["cost"])
+    rises = rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items)
 
     # ---- breakdowns for the review month
     ranked = ranked_rows
@@ -2307,7 +2519,7 @@ def analyze(raw, config, periods, now):
         for sub in budget_subs:
             budget_total += max(b["amount"] for b in whole if b["sub"] == sub)
             budget_fc += next((r["forecast"] or 0.0 for r in sub_rows if r["id"] == sub), 0.0)
-    no_budget = [] if mg_budget else [r for r in sub_rows if r["id"] not in budget_subs and r["cost"] is not None]
+    no_budget = [] if mg_budget or "" in raw.get("budgets_unread", ()) else [r for r in sub_rows if r["id"] not in budget_subs and r["cost"] is not None and r["id"] not in raw.get("budgets_unread", ())]
     with_cost = [r for r in sub_rows if r["cost"] is not None]
     budget_cov = {"budgets": len(budgets), "over": sum(1 for b in budgets if b["status"] in ("over", "forecast_over")),
                   "subs": len(with_cost), "budgeted": len(with_cost) if mg_budget else sum(1 for r in with_cost if r["id"] in budget_subs)}
@@ -2425,7 +2637,8 @@ def analyze(raw, config, periods, now):
     savings_total = idle_saving + advisor_saved + commit_best
     # ---- allocation readiness
     allocation = None
-    if config["tags"]:
+    tags_unread = any(r["id"] == "tags" and r["status"] in ("partial", "denied", "error", "skipped") for r in raw["receipts"])
+    if config["tags"] and not tags_unread:
         req = config["tags"]
         per_tag = {tg: 0.0 for tg in req}
         all_cost, total_alloc, not_res = 0.0, 0.0, 0.0
@@ -2457,7 +2670,7 @@ def analyze(raw, config, periods, now):
                       "per_tag": [{"tag": tg, "tagged": r2(per_tag[tg]), "pct": pct(per_tag[tg], total_alloc), "untagged": r2(total_alloc - per_tag[tg])} for tg in req],
                       "rgs": [{"rg": (raw["rgs"].get(s, {}).get(g) or {}).get("name") or g or t("sub_level"), "sub": names.get(s, s), "untagged": r2(v),
                                "share": pct(v, total_alloc)} for v, s, g in rgs_top]}
-    if guard and review_total:
+    if guard and review_total and not tags_unread:
         carried, base = defaultdict(float), 0.0
         for rid, v in res_cost.items():
             c = v.get(review, 0.0)
@@ -2478,6 +2691,9 @@ def analyze(raw, config, periods, now):
         item = by_pid.get(r["project_id"])
         if item is not None and len(item["top_resources"]) < 10:
             item["top_resources"].append(r)
+    ai = ai_spend(raw, p, currency, res_svc)
+    for r in (ai or {}).get("resources", ()):
+        r["project"] = project_of(r["id"])[1]
     for s in savings.values():
         s["project_id"], s["project"], _ = project_of(s["id"])
         item = by_pid.get(s["project_id"])
@@ -2489,7 +2705,7 @@ def analyze(raw, config, periods, now):
             "resources": res_rows, "budgets": budgets, "no_budget": no_budget, "budget_total": r2(budget_total), "budget_forecast": r2(budget_fc),
             "budget_subs": sorted(budget_subs), "mg_budget": bool(mg_budget), "budget_cov": budget_cov, "control": control, "guardrails": guard, "savings": sorted(savings.values(), key=lambda x: -x["saving"]),
             "advisor": advisor, "commitment": commitment, "savings_total": r2(savings_total), "idle_saving": r2(idle_saving),
-            "advisor_saving": r2(advisor_saved), "advisor_left_out": advisor_left_out, "savings_gap": savings_gap(raw), "allocation": allocation, "projects": projects, "rg_project": rg_project,
+            "advisor_saving": r2(advisor_saved), "advisor_left_out": advisor_left_out, "savings_gap": savings_gap(raw), "rises": rises, "ai": ai, "agent": agent_cost(raw, p), "tags_unread": tags_unread, "allocation": allocation, "projects": projects, "rg_project": rg_project,
             "totals": {"review": r2(review_total) if review_total is not None else None, "prev": r2(prev_total) if prev_total is not None else None,
                        "delta": r2(review_total - prev_total) if review_total is not None and prev_total is not None else None,
                        "pct": pct(review_total - prev_total, prev_total) if review_total is not None and prev_total else None,
@@ -2498,6 +2714,357 @@ def analyze(raw, config, periods, now):
                        "unsettled_high": max(unsettled, key=lambda x: x["cost"] - x["typical"], default=None)},
             "have_cost": have_cost, "have_daily": have_daily,
             "data_through": max((d for d, v in d_total.items() if v > 0), default=None)}
+
+
+# ------------------------- who answers for it, why it rose, AI spend and the cost of the agent -------------------------
+def owner_rank(key):
+    """(place in OWNER_WORDS or None, number of words) of a tag name. There are few names and many resources, so each one is worked out once."""
+    if key not in OWNER_RANKS:
+        words = key_tokens(key)
+        spans = {"".join(words[i:j]) for i in range(len(words)) for j in range(i + 1, len(words) + 1)}
+        OWNER_RANKS[key] = next((i for i, names in enumerate(OWNER_WORDS) if spans & names), None), len(words)
+    return OWNER_RANKS[key]
+
+
+def owner_tags(tags):
+    """{rank: (tag, value)} of the tags that say who answers for something. The simplest name wins: Owner before OwnerEmail."""
+    best = {}
+    for key, value in (tags.items() if isinstance(tags, dict) else ()):
+        rank, words = owner_rank(str(key))
+        value = re.sub(r"\s+", " ", str(value if value is not None else "")).strip()
+        if rank is not None and value.casefold() not in NO_OWNER and (rank not in best or words < best[rank][2]):
+            best[rank] = (clean(key, 64), clean(value, 80), words)
+    return best
+
+
+def owner_of(raw, sub, rg="", rid=""):
+    """Who answers for a resource, a resource group or a subscription, by its own tags or, without them, by the level above. None when no tag says it."""
+    def group(sub_id, name):
+        row = raw["rgs"].get(sub_id, {}).get(name.lower()) or {}
+        return "own_rg", row.get("tags"), row.get("name") or name
+
+    places = [("own_resource", raw["tags"].get(rid.lower()), split_id(rid)[3])] if rid else []
+    if rg:
+        places.append(group(sub, rg))
+        manager = str((raw["rgs"].get(sub, {}).get(rg.lower()) or {}).get("managed_by") or "")
+        if manager:  # a group that Azure creates for another resource, such as the nodes of an AKS cluster
+            places += [("own_resource", raw["tags"].get(manager.lower()), split_id(manager)[3]), group(*split_id(manager)[:2])]
+    places.append(("own_sub", raw["sub_tags"].get(sub), raw["sub_names"].get(sub, sub)))
+    found = [(label, owner_tags(tags), where) for label, tags, where in places]
+    return next(({"name": tags[rank][1], "source": t(label, tag=tags[rank][0], v=where)} for rank in range(len(OWNER_WORDS)) for label, tags, where in found if rank in tags), None)
+
+
+def budget_owner(raw, b):
+    """Who answers for a budget: what its tag filter names or, without it, the main resource behind a filtered budget, its resource group or its subscription."""
+    for part in (b["query"] or {}).get("and") or [b["query"] or {}]:
+        rule = part.get("tags") or {}
+        named = owner_tags({rule["name"]: ", ".join(rule["values"])}) if rule.get("values") else {}
+        if named:
+            tag, value, _ = next(iter(named.values()))
+            return {"name": value, "source": t("own_filter", tag=tag)}
+    if b["filtered"] and not b["rg"]:
+        first = next((d["id"] for d in b["drivers"] if d["id"]), "")
+        return owner_of(raw, *split_id(first)[:2], first) if first else None
+    return owner_of(raw, b["sub"], b["rg"]) if b["sub"] else None
+
+
+def rise_days(series, amount, p):
+    """(first, last) day on which a month-over-month rise may have begun: one day, a few or, when it grew little by little, the whole month."""
+    first, start, end = p["daily_start"], p["review_start"], p["review_end"]
+
+    def level(day, offsets):
+        return median([series.get(day + timedelta(days=i), 0.0) for i in offsets if first <= day + timedelta(days=i) <= p["complete"]])
+
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    peak = max(days, key=lambda d: series.get(d, 0.0) - level(d, range(-14, 0)))
+    if series.get(peak, 0.0) - level(peak, range(-14, 0)) >= amount / 2:
+        return peak, peak
+    rises = {}
+    for day in [first + timedelta(days=i) for i in range(4, (end - first).days + 1)]:
+        counted = (end - max(day, start)).days + 1 - max(0, (start - day).days)  # days of a new level that this month has and the one before had not
+        rise = level(day, range(7)) - level(day, range(-7, 0))
+        if rise * counted >= amount / 2:
+            rises[day] = rise
+    if not rises:
+        return start, end
+    top = max(rises, key=rises.get)
+    near = [d for d, rise in rises.items() if abs((d - top).days) <= 4 and rise >= 0.9 * rises[top]]
+    return min(near), max(near)
+
+
+def rise_target(item, amount, sub="", rg="", new=False):
+    """A rise whose cause has to be found. service is only for an unusual day: its resource comes from the cost of that day."""
+    item.update(driver="", owner=False)
+    return {"item": item, "amount": amount, "sub": sub, "rg": rg, "rid": "", "provider": "", "service": "", "start": None, "end": None, "new": new, "manager": "", "events": [], "status": ""}
+
+
+def locate(x, grew, raw):
+    """Names the resource behind at least half of a rise or, when it is spread, its group. grew: {resource ID: rise}."""
+    top = max(grew, key=grew.get, default="")
+    if top and grew[top] >= x["amount"] / 2:
+        x["rid"], x["item"]["driver"] = top, split_id(top)[3]
+        x["sub"], x["rg"] = split_id(top)[:2]
+    elif top and not x["rg"]:
+        groups = sum_by((split_id(rid)[:2], value) for rid, value in grew.items())
+        best = max(groups, key=groups.get)
+        x["sub"], x["rg"] = best if groups[best] >= x["amount"] / 2 else (x["sub"] or split_id(top)[0], "")
+    x["provider"] = split_id(top)[2].partition("/")[0] or x["provider"]
+    x["item"]["owner"] = owner_of(raw, x["sub"], x["rg"], x["rid"]) if x["rg"] else False
+
+
+def rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items):
+    """Behind each rise, by money: the resource, the group or at least the subscription that grew most, and the days to look at in the Activity Log."""
+    review, prev = p["review_month"], p["prev_month"]
+    inside = defaultdict(list)  # the resources of each service, of each service of a subscription and of each group
+    for rid, services in res_svc.items():
+        sub, rg, rtype, _ = split_id(rid)
+        if rtype:
+            for svc, months in services.items():
+                for key in (("service", svc), ("service", sub, svc), ("rg", sub, rg)):
+                    inside[key].append((svc, rid, months))
+    targets = []
+
+    def add(item, amount, key, measure, where=("", ""), new=False):
+        """where: the subscription and the group, when the rise already says them."""
+        grew, services = defaultdict(float), {}
+        for svc, rid, months in inside.get(key, ()):
+            value = measure(months)
+            grew[rid] += value
+            if value > services.get(rid, ("", 0.0))[1]:
+                services[rid] = (svc, value)
+        x = rise_target(item, amount, *where, new=new)
+        locate(x, grew, raw)
+        if not x["sub"]:
+            return
+        top = max(grew, key=grew.get, default="")
+        series = d_pair.get((x["sub"], services.get(top, ("",))[0]), {})
+        if new:
+            begun = min((d for d, value in series.items() if value > 0.004), default=None)
+            x["start"], x["end"] = p["review_start"], begun if begun and begun >= p["review_start"] else p["review_end"]
+        else:
+            x["start"], x["end"] = rise_days(series, min(amount, grew[top]) if x["rid"] else amount, p)
+        targets.append(x)
+
+    for u in unusual:
+        day = parse_day(u["date"])
+        rise = {pair: series.get(day, 0.0) - median([series.get(day - timedelta(days=i), 0.0) for i in range(1, BASELINE_DAYS + 1) if day - timedelta(days=i) >= p["daily_start"]])
+                for pair, series in d_pair.items()}
+        if rise:
+            sub, svc = max(rise, key=rise.get)
+            providers = sum_by((split_id(rid)[2].partition("/")[0], 1) for _, rid, _ in inside.get(("service", sub, svc), ()))
+            targets.append(dict(rise_target(u, rise[(sub, svc)], sub), service=svc, provider=max(providers, key=providers.get, default=""), start=day, end=day))
+    for items, key, measure, new in ((jumps, "delta", lambda m: m.get(review, 0.0) - m.get(prev, 0.0), False), (new_items, "cost", lambda m: m.get(review, 0.0), True)):
+        for x in items:
+            if x["kind"] == "rg":
+                add(x, x[key], ("rg", x["sub_id"], x["rg_key"]), measure, where=(x["sub_id"], x["rg_key"]), new=new)
+            else:
+                add(x, x[key], ("service", x["name"]), measure, new=new)
+    return sorted(targets, key=lambda x: -x["amount"])
+
+
+def activity_changes(rows):
+    """The changes in the Activity Log that can raise a cost, one for each operation, with its first moment. The ones that failed do not count."""
+    joined = {}
+    for row in rows:
+        value = lambda key: str((row[key].get("value") if isinstance(row.get(key), dict) else row.get(key)) or "").lower()
+        operation, rid, when = value("operationName"), str(row.get("resourceId") or "").lower(), clean(row.get("eventTimestamp"), 40)
+        props, detail = row.get("properties") if isinstance(row.get("properties"), dict) else {}, None
+        if not rid or not parse_day(when):
+            continue
+        if value("category") == "autoscale":
+            old, new = num(props.get("OldInstancesCount")), num(props.get("NewInstancesCount"))
+            if new <= old:
+                continue
+            rid, kind, detail = str(props.get("ResourceName") or rid).lower(), "scaled", (f"{old:g}", f"{new:g}")
+        elif operation.endswith(("/start/action", "/resume/action")):
+            kind = "started"
+        elif operation == "microsoft.resources/deployments/write":
+            kind = "deployed"
+        elif operation.endswith("/write") and not IGNORED_CHANGES.search(operation):
+            kind = "changed"
+        else:
+            continue
+        x = joined.setdefault((row.get("correlationId") or when, operation, rid), {"at": when, "kind": kind, "rid": rid, "who": "", "detail": detail, "states": set()})
+        x["at"], x["who"] = min(x["at"], when), x["who"] or clean(row.get("caller"), 120)
+        x["states"].add(value("status"))
+        if kind == "changed" and value("subStatus") == "created":
+            x["kind"] = "created"
+    for x in joined.values():
+        x["pending"] = "succeeded" not in x["states"]
+    return [x for x in joined.values() if not x["pending"] or not x["states"] & {"failed", "canceled", "cancelled"}]
+
+
+TIERS = ("free", "shared", "basic", "standard", "premium")
+
+
+def grows(old, new):
+    """Whether a size is bigger than the one before: True, False or None when their names do not say it."""
+    sizes = [re.fullmatch(r"([a-z_ ]*)(\d+(?:\.\d+)?)(.*)", v.lower()) for v in (old, new)]
+    if all(sizes) and sizes[0].group(1, 3) == sizes[1].group(1, 3):  # the same family: Standard_D2s_v5 and Standard_D8s_v5
+        return float(sizes[1].group(2)) > float(sizes[0].group(2))
+    tiers = [next((i for i, name in enumerate(TIERS) if v.lower().startswith(name)), None) for v in (old, new)]
+    return tiers[1] > tiers[0] if None not in tiers and tiers[0] != tiers[1] else None
+
+
+def size_changes(rows):
+    """The changes of size in Resource Graph, with the old and the new value. A smaller size is not a cause."""
+    out = []
+    for row in rows:
+        found = {}
+        for path, change in (row.get("changes") if isinstance(row.get("changes"), dict) else {}).items():
+            if isinstance(change, dict):
+                key = next((k for k in SIZE_KEYS if ("." + str(path).lower()).endswith("." + k)), None)
+                old, new = clean(change.get("previousValue"), 60), clean(change.get("newValue"), 60)
+                if key and old and new and old != new:
+                    found[SIZE_KEYS.index(key)] = (old, new)
+        if found and parse_day(row.get("happened")) and grows(*found[min(found)]) is not False:
+            out.append({"at": clean(row["happened"], 40), "kind": "scaled" if min(found) >= HOW_MANY else "resized", "rid": str(row.get("rid") or "").lower(), "who": clean(row.get("who"), 120), "detail": found[min(found)],
+                        "sure": grows(*found[min(found)]) is True})
+    return out
+
+
+def author(value):
+    """Who made a change: an account, an application (only its ID is known) or Azure itself. Empty when Azure does not say."""
+    if is_guid(value):
+        return t("who_app", v=value[:8])
+    return "" if value.casefold() in ("unspecified", "unknown") else t("who_azure") if value.casefold() == "system" or value.casefold().startswith("microsoft.") else value
+
+
+def scaled_by_itself(event, managed):
+    """Whether the service, and not somebody, changed the number of instances: Azure signs it or, in the group that a service manages (the nodes of an
+    AKS cluster), an application does."""
+    who = event["who"].casefold()
+    return event["kind"] == "scaled" and (who in ("system", "unspecified", "unknown", "") or who.startswith("microsoft.") or bool(managed and is_guid(who)))
+
+
+def explain(x, show_authors=True):
+    """The most likely change behind a rise and how sure that is: what the change does and how close it is to the resource that costs more."""
+    begin, end = (x["start"] - timedelta(days=CHANGE_DAYS_BEFORE)).isoformat(), x["end"].isoformat() + "T24"
+
+    def close(rid):
+        if not split_id(rid)[2]:  # the resource group itself
+            return 2 if x["rg"] and split_id(rid)[:2] == (x["sub"], x["rg"].lower()) else 0
+        if any(top and (rid == top or rid.startswith(top + "/") or top.startswith(rid + "/")) for top in (x["rid"], x["manager"])):
+            return 3
+        if split_id(rid)[0] != x["sub"]:
+            return 0
+        if x["rg"]:
+            return 2 if split_id(rid)[1] == x["rg"].lower() else 0
+        return 1 if x["provider"] and split_id(rid)[2].startswith(x["provider"] + "/") else 0
+
+    def sureness(event):
+        strong, near = CHANGE_RANK[event["kind"]] >= 3 and event.get("sure", True), close(event["rid"])
+        if event.get("pending"):  # asked for, but the log does not say that it finished
+            return 1 if near else 0
+        return 3 if near and strong and (near == 3 or (x["new"] and event["kind"] == "created" and near == 2)) else 2 if near == 3 or (strong and near == 2) else 1 if near else 0
+
+    found = [e for e in x["events"] if begin <= e["at"] <= end and sureness(e)]
+    if not found:
+        state = {"complete": "none", "partial": "partial"}.get(x["status"], "unread")
+        return {"state": state, "confidence": "", "text": t("why_" + state), "more": ""}
+    peak = lambda e: num(e["detail"][1]) if e["kind"] == "scaled" else 0.0  # of several changes in the number of instances, the one that reached the most
+    cause = max(found, key=lambda e: (sureness(e), CHANGE_RANK[e["kind"]], e["rid"] == x["rid"], peak(e), e["at"]))
+    alone = scaled_by_itself(cause, x["manager"])
+    name, who, others = full_name(cause["rid"]), author(cause["who"]) if show_authors and not alone else "", len({e["rid"] for e in found} - {cause["rid"]})
+    old, new = cause["detail"] or ("", "")
+    when = fdate(cause["at"][:10]) + f", {cause['at'][11:16]} UTC"
+    return {"state": "found", "confidence": {3: "high", 2: "medium", 1: "low"}[sureness(cause)], "change": "auto" if alone else cause["kind"], "resource": name, "resource_id": cause["rid"], "when": cause["at"][:16] + "Z",
+            "who": who, "text": t("why_pending" if cause.get("pending") else "why_auto" if alone else "why_" + cause["kind"], name=name, old=old, new=new, when=when) + (t("why_by", v=who) if who else ""), "more": tn("why_others", others) if others else ""}
+
+
+def owner_text(owner):
+    return f"{owner['name']} ({owner['source']})" if owner else ""
+
+
+def why_text(item):
+    """The likely cause in one line, for the findings and the chat. Empty when this rise was not looked at."""
+    why = item.get("why")
+    return " ".join(x for x in (why["text"] + (f" ({t('conf_' + why['confidence'])})" if why["confidence"] else "") + ".", why["more"]) if x) if why else ""
+
+
+def is_ai(service, rid):
+    kind = split_id(str(rid or "").lower())[2]
+    return kind != AGENT_TYPE and (str(service or "").casefold() in {x.casefold() for x in AI_SERVICES} or kind.startswith(AI_TYPES))
+
+
+def ai_name(category, meter, rtype=""):
+    """The model or, when it is not a model, the service behind an AI meter: "5.4 mini cd Inp Gl 1M Tokens" of "Azure OpenAI GPT5" is gpt-5.4-mini."""
+    category, meter = clean(category, 80), clean(meter, 100)
+    if rtype.startswith("microsoft.machinelearningservices/") and not re.search(r"(?i)openai|model", category):
+        return t("ai_compute")
+    if AI_TOOLS.search(category) and not re.search(r"(?i)hosting", category):
+        return category
+    words = [w for w in re.split(r"[\s_\-]+", meter.lower()) if w and w not in METER_WORDS]
+    family = "".join(w for w in re.sub(r"\d\w*$", "", category.lower()).split() if w not in ("azure", "openai", "foundry", "ai", "media", "reasoning", "embedding", "oss", "compute", "models", "model", "pp", "ft", "managed"))
+    if "provisioned" in meter.lower() or not words:
+        return t("ai_provisioned", v=" ".join([category] + words)) if "provisioned" in meter.lower() else category or meter
+    return "-".join(([family] if family and not any(AI_FAMILIES.match(w) or w.startswith(family) for w in words) else []) + words)
+
+
+def ai_currencies(raw):
+    """{subscription: (currency, cost)} of the AI cost by meter."""
+    out = {}
+    for sub in raw["subs"]:
+        costs = sum_by((str(x.get("Currency") or "").upper(), num(x.get("Cost"))) for x in raw["cost"].get(sub, {}).get("ai") or [])
+        if costs:
+            out[sub] = max(costs.items(), key=lambda kv: kv[1])
+    return out
+
+
+def ai_spend(raw, p, currency="", res_svc=None):
+    """AI cost by model or service and by resource: the month before, the reviewed one and the current one. None when there is none."""
+    review, prev, cur = p["review_month"], p["prev_month"], p["current_month"]
+    meters = [(str(x.get("ResourceId") or "").lower() or f"/subscriptions/{sub}/(not-a-resource)", x) for sub in raw["subs"] for x in raw["cost"].get(sub, {}).get("ai") or []]
+    if not currency:
+        currency = max(ai_currencies(raw).values(), key=lambda kv: kv[1], default=("USD", 0))[0]
+    asked = [raw["cost"][sub]["ai_status"] for sub in raw["subs"] if "ai_status" in raw["cost"].get(sub, {})]
+    by_name, by_res, inside = (defaultdict(lambda: defaultdict(float)) for _ in range(3))
+    for rid, x in meters:
+        kind, month, cost = split_id(rid)[2], str(x.get("BillingMonth") or "")[:7], num(x.get("Cost"))
+        if kind == AGENT_TYPE or str(x.get("Currency") or currency).upper() != currency:
+            continue
+        name = ai_name(x.get("MeterSubCategory"), x.get("Meter"), kind)
+        by_name[name][month] += cost
+        inside[rid][name] += cost
+        if res_svc is None:
+            by_res[rid][month] += cost
+    for rid, services in (res_svc or {}).items():
+        for svc, months in services.items():
+            if is_ai(svc, rid):
+                for month, cost in months.items():
+                    by_res[rid][month] += cost
+
+    def line(months):
+        cost, before = months.get(review, 0.0), months.get(prev, 0.0)
+        return {"cost": r2(cost), "prev": r2(before), "delta": r2(cost - before), "pct": pct(cost - before, before), "new": before <= 0.004 < cost, "month_to_date": r2(months.get(cur, 0.0))}
+
+    def ranked(rows):
+        return sorted((x for x in rows if max(x["cost"], x["prev"], x["month_to_date"]) > 0.004), key=lambda x: (-x["cost"], -x["month_to_date"], x["name"]))
+
+    total = defaultdict(float)
+    for months in by_res.values():
+        for month, cost in months.items():
+            total[month] += cost
+    resources = ranked({"id": rid, "name": split_id(rid)[3] if "(not-a-resource)" not in rid else EMDASH, "type": type_label(split_id(rid)[2]),
+                        "rg": (raw["rgs"].get(split_id(rid)[0], {}).get(split_id(rid)[1]) or {}).get("name") or split_id(rid)[1], "sub": raw["sub_names"].get(split_id(rid)[0], ""),
+                        "top": max(inside[rid], key=inside[rid].get, default=""), "owner": owner_of(raw, *split_id(rid)[:2], rid) if split_id(rid)[2] else None, **line(months)}
+                       for rid, months in list(by_res.items()))
+    models = ranked({"name": name, "resources": sum(1 for x in inside.values() if x.get(name, 0) > 0.004), **line(months)} for name, months in by_name.items())
+    return {"currency": currency, **line(total), "models": models[:100], "resources": resources[:200], "split": "complete" if asked and all(x == "complete" for x in asked) else "partial" if models else "unread"} if resources else None
+
+
+def agent_cost(raw, p):
+    """What this agent costs, by its own resource. None when the agent, or the cost of its subscription, was not found."""
+    months, currency, known = defaultdict(float), "", False
+    for agent in raw.get("agents") or []:
+        cost = raw["cost"].get(split_id(agent["id"])[0], {})
+        rows = cost.get("resources") if cost.get("resources") is not None else cost.get("ai")
+        known = known or rows is not None
+        for x in rows or []:
+            if str(x.get("ResourceId") or "").lower() == agent["id"]:
+                months[str(x.get("BillingMonth") or "")[:7]] += num(x.get("Cost"))
+                currency = currency or str(x.get("Currency") or "").upper()
+    return {"name": ", ".join(x["name"] for x in raw["agents"][:3]), "currency": currency, "cost": r2(months[p["review_month"]]), "month_to_date": r2(months[p["current_month"]])} if known else None
 
 
 # ------------------------- formatting (locale from TEXT) -------------------------
@@ -2575,12 +3142,14 @@ def build_findings(a, raw, config, periods, coverage):
     multi = len(a["subs"]) > 1
     mom_min = float(MOM_MIN_DELTA)
 
-    def add(sev, cat, title, evidence, action, scope="", rid="", saving=None, link="", proj=("", "")):
+    def add(sev, cat, title, evidence, action, scope="", rid="", saving=None, link="", proj=("", ""), owner=False, cause=""):
+        """owner: False when the finding is not about one place, and None when no tag says who answers for it."""
         fid = hashlib.sha1("|".join((cat, title, scope, rid)).encode("utf-8")).hexdigest()[:8]
         findings.append({"id": fid, "severity": sev, "category": cat, "title": clean(title, 220), "evidence": clean(evidence, 400),
                          "action": clean(action, 300), "scope": clean(scope, 200), "resource_id": rid, "saving": r2(saving) if saving else None,
                          "link": link or (portal_link(rid) if rid and "(not-a-resource)" not in rid else ""),
-                         "project_id": proj[0], "project": proj[1]})
+                         "project_id": proj[0], "project": proj[1], "owner": owner["name"] if owner else "", "cause": clean(cause, 400),
+                         "owner_source": owner["source"] if owner else t("own_none") if owner is None and not a["tags_unread"] else ""})
 
     def rg_proj(item):
         return a["rg_project"].get((item.get("sub_id"), item.get("rg_key")), ("", ""))[:2] if item["kind"] == "rg" else ("", "")
@@ -2597,7 +3166,8 @@ def build_findings(a, raw, config, periods, coverage):
         if b["drivers"]:
             ev += " " + t("f_budget_driver", name=b["drivers"][0]["name"], pct=fpct(b["drivers"][0]["share"]))
         add(sev, "budget", t(key, name=b["name"], pct=fpct(b["used_pct"])), ev, f"{b['who']}: {b['do']}" if b["act_now"] else t("a_budget"), b["scope"], rid=b["id"],
-            link=portal_link(b["scope_id"]) if b["scope_id"] else "", proj=a["rg_project"].get((b["sub"], b["rg"].lower()), ("", ""))[:2] if b["rg"] else ("", ""))
+            link=portal_link(b["scope_id"]) if b["scope_id"] else "", proj=a["rg_project"].get((b["sub"], b["rg"].lower()), ("", ""))[:2] if b["rg"] else ("", ""),
+            owner=b["owner"])
     control = a["control"]
     summary = control["summary"]
     if summary["incomplete"]:
@@ -2622,20 +3192,33 @@ def build_findings(a, raw, config, periods, coverage):
     for s in a["no_budget"]:
         fc = s["forecast"] if s["forecast"] is not None else s["cost"] or 0
         add("medium" if fc >= mom_min else "low", "governance", t("f_nobudget", name=s["name"]), t("f_nobudget_ev", fc=money(fc, cur)),
-            t("a_nobudget", amount=money(nice_ceiling(fc * 1.1), cur, 0)), s["name"], link=portal_link("/subscriptions/" + s["id"]))
+            t("a_nobudget", amount=money(nice_ceiling(fc * 1.1), cur, 0)), s["name"], link=portal_link("/subscriptions/" + s["id"]), owner=owner_of(raw, s["id"]))
+
+    def rise(item, name, action):
+        """(what to do, more arguments) for a rise: it depends on whether something was changed."""
+        why = item.get("why") or {}
+        state = "auto" if why.get("change") == "auto" else why.get("state")
+        mostly = " " + t("why_driver", name=item["driver"]) if item.get("driver") and item["driver"].casefold() != name.casefold() else ""
+        return (t("a_change") if state == "found" else t("a_" + {"auto": "auto", "none": "usage"}[state], name=item.get("driver") or name) if state in ("auto", "none") else action), mostly, {
+            "cause": why_text(item), "owner": item.get("owner", False)}
+
     for u in a["unusual"]:
         drivers = ", ".join(f'{d["service"]} +{money(d["delta"], cur)}' for d in u["drivers"]) or "\u2014"
+        service = u["drivers"][0]["service"] if u["drivers"] else t("top_services")
+        action, mostly, more = rise(u, service, t("a_day", driver=service))
         add(u["severity"], "anomaly", t("f_day", d=fdate(u["date"])), t("f_day_ev", cost=money(u["cost"], cur), typ=money(u["typical"], cur),
-            pct=fpct(u["pct"], True), drivers=t("ud_driver_l", v=drivers)), t("a_day", driver=u["drivers"][0]["service"] if u["drivers"] else t("top_services")))
+            pct=fpct(u["pct"], True), drivers=t("ud_driver_l", v=drivers)) + mostly, action, **more)
     kind_name = {"service": t("kind_service"), "rg": t("kind_rg"), "sub": t("kind_sub")}
     for j in a["jumps"]:
+        action, mostly, more = rise(j, j["name"], t("a_jump", name=j["name"]))
         add(j["severity"], "anomaly", t("f_jump", kind=kind_name[j["kind"]], name=j["name"], pct=fpct(j["pct"], True)),
-            t("f_jump_ev", prev=money(j["prev"], cur), pm=fmonth_name(prev), cost=money(j["cost"], cur), m=fmonth_name(review), delta="+" + money(j["delta"], cur)),
-            t("a_jump", name=j["name"]), (j["scope"] if multi else "") or (t("scope_all") if j["kind"] == "service" else kind_name[j["kind"]]), proj=rg_proj(j))
+            t("f_jump_ev", prev=money(j["prev"], cur), pm=fmonth_name(prev), cost=money(j["cost"], cur), m=fmonth_name(review), delta="+" + money(j["delta"], cur)) + mostly,
+            action, (j["scope"] if multi else "") or (t("scope_all") if j["kind"] == "service" else kind_name[j["kind"]]), proj=rg_proj(j), **more)
     for n in a["new"]:
+        _, mostly, more = rise(n, n["name"], "")
         add(n["severity"], "anomaly", t("f_new", kind_l=kind_name[n["kind"]].lower(), name=n["name"]),
-            t("f_new_ev", cost=money(n["cost"], cur), m=fmonth_name(review)), t("a_new", name=n["name"]),
-            (n["scope"] if multi else "") or (t("scope_all") if n["kind"] == "service" else kind_name[n["kind"]]), proj=rg_proj(n))
+            t("f_new_ev", cost=money(n["cost"], cur), m=fmonth_name(review)) + mostly, t("a_new", name=n["name"]),
+            (n["scope"] if multi else "") or (t("scope_all") if n["kind"] == "service" else kind_name[n["kind"]]), proj=rg_proj(n), **more)
     for s in a["savings"]:
         sev = "high" if s["saving"] >= mom_min else "medium" if s["saving"] >= mom_min / 5 else "low" if s["saving"] > 0 else "info"
         where = place(s["sub"] if multi else "", s["rg"])
@@ -2649,7 +3232,7 @@ def build_findings(a, raw, config, periods, coverage):
                                              t("ev_monthly", v=money(s["advisor_amount"], s["advisor_currency"])) + (" " + t("at_list_price") if s["list_price"] else "") if s["advisor_amount"] else "") if x)
             action = t("a_advisor")
         add(sev, "savings" if s["saving"] > 0 else "hygiene", title, ev, action, where, s["id"], s["saving"] or None,
-            proj=(s.get("project_id", ""), s.get("project", "")))
+            proj=(s.get("project_id", ""), s.get("project", "")), owner=owner_of(raw, *split_id(s["id"])[:2], s["id"]))
     c = a["commitment"]
     on_demand = c["eligible"].get("OnDemand", 0.0)
     if on_demand >= mom_min and (c["coverage_pct"] or 0) < 50 and (c["best_saving"] or c["not_1_year"] or "advisor" not in a["savings_gap"]["sources"]):
@@ -2666,7 +3249,7 @@ def build_findings(a, raw, config, periods, coverage):
         add(sev, "allocation", title, t("f_alloc_ev", v=money(al["total"] - al["all_tagged"], cur), total=money(al["total"], cur), m=fmonth_name(review)),
             t("a_alloc", rg=al["rgs"][0]["rg"] if al["rgs"] else "\u2014"))
     pj = a["projects"]
-    if pj["total"] > 0:
+    if pj["total"] > 0 and not a["tags_unread"]:
         unalloc = r2(pj["total"] - pj["allocated"])
         rgs = ", ".join(g["rg"] for g in pj["unallocated_rgs"][:3]) or "\u2014"
         if pj["source"] == "none":
@@ -2775,23 +3358,30 @@ def coverage_of(raw, stats, status, names, other_currency=()):
 
 
 def light_snapshot(raw, config, periods, now, stats, view, provenance="LIVE"):
-    """The part of the snapshot behind the alerts and guardrails views, without the monthly review."""
+    """The part of the snapshot behind the alerts, guardrails and ai views, without the monthly review."""
     control, guard = cost_control(raw, config, periods), guardrails(raw)
-    main_source = {"alerts": "budgets", "guardrails": "policy_assignments"}[view]
+    main_source = {"alerts": "budgets", "guardrails": "policy_assignments", "ai": "cost_ai"}[view]
     states = {r["id"]: r["status"] for r in raw["receipts"]}
     status = ("error" if states.get(main_source) not in ("complete", "partial") else "ok" if all(r["status"] == "complete" or r.get("optional") for r in raw["receipts"])
               and not raw["skipped_subs"] and not raw["invisible_subs"] else "partial")
+    currencies = ai_currencies(raw) if view == "ai" else {}
+    main = max(currencies.values(), key=lambda kv: kv[1], default=("", 0))[0]
+    other = [sub for sub, (currency, _) in currencies.items() if currency != main]
+    status = "partial" if status == "ok" and other else status
+    unread = raw["subs"] if "" in raw.get("budgets_unread", ()) else raw.get("budgets_unread", ())
     whole = [b for b in control["budgets"] if covers_whole_scope(b)]
     covered = set(raw["subs"]) if any(b["level"] == "management_group" for b in whole) else {b["sub"] for b in whole}
     per = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in periods.items()}
     return {"tool": TOOL_NAME, "version": TOOL_VERSION, "generated_utc": iso(now), "provenance": provenance, "status": status, "periods": per,
             "scope": {"management_group": config["management_group"], "subscriptions": [{"id": s, "name": raw["sub_names"].get(s, s)} for s in raw["subs"]]},
-            "budgets": [plain_row(b) for b in control["budgets"]], "no_budget": [{"id": s, "name": raw["sub_names"].get(s, s)} for s in raw["subs"] if s not in covered],
-            "coverage": coverage_of(raw, stats, status, raw["sub_names"]), **control_snapshot(control, guard)}
+            "budgets": [plain_row(b) for b in control["budgets"]], "no_budget": [{"id": s, "name": raw["sub_names"].get(s, s)} for s in raw["subs"] if s not in covered and s not in unread],
+            "ai": ai_spend(raw, periods) if view == "ai" else None, "agent": agent_cost(raw, periods) if view == "ai" else None,
+            "coverage": coverage_of(raw, stats, status, raw["sub_names"], other), **control_snapshot(control, guard)}
 
 
-def build_snapshot(raw, config, periods, now, stats, provenance="LIVE"):
-    a = analyze(raw, config, periods, now)
+def build_snapshot(raw, config, periods, now, stats, provenance="LIVE", a=None):
+    """a: the analysis, when it was already done to know which rises to explain."""
+    a = a or analyze(raw, config, periods, now)
     sources = [s for s in raw["receipts"]]
     core_failed = not a["have_cost"]
     status = ("error" if core_failed else "ok" if all(s["status"] in ("complete", "not_configured") or s.get("optional") for s in sources) and not raw["skipped_subs"]
@@ -2817,10 +3407,10 @@ def build_snapshot(raw, config, periods, now, stats, provenance="LIVE"):
             "budgets": [plain_row(b) for b in a["budgets"]], "no_budget": [{"id": s["id"], "name": s["name"], "forecast": s["forecast"]} for s in a["no_budget"]],
             "budget_total": a["budget_total"], "budget_forecast": a["budget_forecast"], "budget_cov": a["budget_cov"], **control_snapshot(a["control"], a["guardrails"]),
             "savings": {"total": a["savings_total"], "idle": a["idle_saving"], "advisor": a["advisor_saving"], "commitments": a["commitment"]["best_saving"],
-                        "items": a["savings"], "advisor_left_out": a["advisor_left_out"], "gap": a["savings_gap"]}, "commitment": a["commitment"], "allocation": a["allocation"], "projects": projects,
+                        "items": a["savings"], "advisor_left_out": a["advisor_left_out"], "gap": a["savings_gap"]}, "commitment": a["commitment"], "allocation": a["allocation"], "tags_unread": a["tags_unread"], "projects": projects, "ai": a["ai"], "agent": a["agent"],
             "findings": findings, "actions": actions, "verdict": verdict, "headline": {"html": lead, "text": plain(lead)},
             "coverage": coverage, "config": {"tags": config["tags"], "inheritance": config["inheritance"], "anomaly_min_daily_delta": ANOMALY_MIN_DAILY_DELTA,
-                                             "mom_min_delta": MOM_MIN_DELTA, "trend_months": TREND_MONTHS, "snapshot_max_age_days": SNAPSHOT_MAX_AGE_DAYS,
+                                             "show_change_authors": config["show_authors"], "mom_min_delta": MOM_MIN_DELTA, "trend_months": TREND_MONTHS, "snapshot_max_age_days": SNAPSHOT_MAX_AGE_DAYS,
                                              "excluded_resource_groups": [p_.pattern[4:] for p_ in config["rg_patterns"]],
                                              "project_tag_keys": list(config.get("project_keys") or []),
                                              "project_rg_rules": [[rx.pattern[4:], name] for rx, name in config.get("project_rules") or []]}}
@@ -2831,12 +3421,22 @@ def response_bytes(value):
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
+def whole_sentences(text_value, limit):
+    """The sentences that fit, so that no figure is cut in the middle."""
+    end = text_value.rfind(". ", 0, limit) if len(text_value) > limit else -1
+    return text_value[:end + 1] if end > 0 else text_value[:limit]
+
+
 def compact_finding(f, evidence=180):
-    out = {"severity": f["severity"], "category": f["category"], "title": f["title"], "evidence": f["evidence"][:evidence]}
+    out = {"severity": f["severity"], "category": f["category"], "title": f["title"], "evidence": whole_sentences(f["evidence"], evidence)}
     if f["saving"]:
         out["saving_month"] = f["saving"]
     if f["scope"]:
         out["scope"] = f["scope"][:80]
+    if f["owner"]:
+        out["owner"] = f["owner"]
+    if f["cause"]:
+        out["likely_cause"] = whole_sentences(f["cause"], evidence)
     return out
 
 
@@ -2871,6 +3471,8 @@ def kpis(snapshot):
 def compact_coverage(snapshot):
     issues = [f"{s['id']}: {s['status']}" + (f" ({clean(s['errors'][0]['message'], 90)})" if s["errors"] else "")
               for s in snapshot["coverage"]["sources"] if s["status"] in ("partial", "denied", "error", "skipped") and not s.get("optional")]
+    if snapshot["coverage"]["other_currency_subscriptions"]:
+        issues.insert(0, clean(t("cov_other_cur", v=name_list(snapshot["coverage"]["other_currency_subscriptions"], 3)), 160))
     return {"status": snapshot["coverage"]["status"], "subscriptions": len(snapshot["scope"]["subscriptions"]),
             "throttled": snapshot["coverage"]["throttled"], "issues": issues[:3]}
 
@@ -2900,7 +3502,30 @@ def told_text(b):
     return t("told_at", who=recipients(fired), at=join_and([alert_label(alert_key(n["type"], n["threshold"])) for n in fired])) if fired else ""
 
 
+def ai_headline(snapshot):
+    ai, per = snapshot["ai"], snapshot["periods"]
+    months = {"month": fmonth_name(per["review_month"]), "prev": fmonth_name(per["prev_month"]), "current": fmonth_name(per["current_month"])}
+    light_gap = snapshot["status"] != "ok" and "savings" not in snapshot  # the quick view, without some subscription
+    if not ai:
+        return t("ch_ai_unread") if snapshot["status"] == "error" else t("ch_ai_none", **months) + (" " + t("ch_ai_partial") if light_gap else "")
+    change = plain(t("lead_change_up" if ai["delta"] > 0.005 * ai["prev"] else "lead_change_down" if ai["delta"] < -0.005 * ai["prev"] else "lead_change_flat", pct=fpct(abs(ai["pct"] or 0))))
+    text_value = t("ch_ai" if ai["prev"] else "ch_ai_first", cost=money_short(ai["cost"], ai["currency"]), mtd=money_short(ai["month_to_date"], ai["currency"]), change=change, **months)
+    return text_value + " " + (t("ch_ai_top", top=ai["models"][0]["name"]) if ai["split"] == "complete" and ai["models"] else t("ai_split_" + ai["split"])) + (" " + t("ch_ai_partial") if light_gap else "")
+
+
+def agent_line(snapshot):
+    """What this agent costs, in one sentence. Empty when it is not known."""
+    x, per = snapshot["agent"], snapshot["periods"]
+    if not x:
+        return ""
+    cur = x["currency"] or snapshot.get("currency") or "USD"
+    return t("agent_cost" if x["cost"] else "agent_new" if x["month_to_date"] else "agent_none", name=x["name"], a=money(x["cost"], cur), b=money(x["month_to_date"], cur),
+             month=fmonth_name(per["review_month"]), current=fmonth_name(per["current_month"]))
+
+
 def control_headline(snapshot, view):
+    if view == "ai":
+        return ai_headline(snapshot)
     if view == "guardrails":
         guard = snapshot["guardrails"]
         if guard is None:
@@ -2919,6 +3544,8 @@ def control_headline(snapshot, view):
 def budget_row(b, drivers=2):
     row = {"budget": b["name"], "scope": b["scope"][:120], "used": f"{fpct(b['used_pct'])} ({fnum(b['spent'])} of {money(b['amount'], b['currency'])})".replace("\u00a0", " "),
            "forecast": fpct(b["forecast_pct"]) if b["forecast_pct"] is not None else t("unknown")}
+    if b["owner"]:
+        row["owner"] = owner_text(b["owner"])
     if b["act_now"]:
         row.update({"crossed": ", ".join(alert_label(alert_key(k, v)) for k, v in (("actual", b["crossed_actual"]), ("forecast", b["crossed_forecast"])) if v),
                     "who_acts": b["who"], "expected": b["do"], "automation": b["auto"].replace("\u00a0", " "),
@@ -2929,7 +3556,7 @@ def budget_row(b, drivers=2):
 
 
 def control_view(snapshot, params):
-    """alerts and guardrails views: bounded, and the same for a live check and for the simulated data."""
+    """alerts, guardrails and ai views: bounded, and the same for a live check and for the simulated data."""
     view, limit = params["view"], params["limit"]
     if view == "alerts":
         rows, acting = [], snapshot["budget_control"]["act_now"]
@@ -2945,6 +3572,12 @@ def control_view(snapshot, params):
                 row["missing_alerts"] = ", ".join(alert_label(x) for x in b["missing"]) if len(b["missing"]) < len(RECOMMENDED_ALERTS) else t("all_missing")
             rows.append(row)
         facts = {"summary": {k: v for k, v in snapshot["budget_control"].items() if k != "levels"}, "no_monthly_budget": [x["name"] for x in snapshot["no_budget"]][:5], "no_monthly_budget_total": len(snapshot["no_budget"])}
+    elif view == "ai":
+        ai = snapshot["ai"] or {"models": [], "resources": []}
+        shared = lambda x: {"cost": x["cost"], "previous": x["prev"], "month_to_date": x["month_to_date"]}
+        rows = [{"model": x["name"], **shared(x), "share_pct": round(pct(x["cost"], ai["cost"]) or 0, 1)} for x in ai["models"][:max(1, limit - min(5, len(ai["resources"])))]]
+        rows += [{"resource": x["name"], "group": x["rg"], "mostly": x["top"], **shared(x), **({"owner": owner_text(x["owner"])} if x["owner"] else {})} for x in ai["resources"]]
+        facts = {"summary": {k: ai.get(k) for k in ("currency", "cost", "prev", "month_to_date")}, "split_by_model": ai.get("split", "unread" if snapshot["status"] == "error" else "complete"), "agent": agent_line(snapshot)}
     else:
         guard = snapshot["guardrails"] or {"policies": [], "tags": [], "summary": {}}
         rows = []
@@ -2964,13 +3597,14 @@ def control_view(snapshot, params):
         out["project_scope"] = "whole_environment"
     out["rows_total"] = len(rows)
     # too long: first drop the automation texts that the skill already has, then the least urgent rows, which are still named
+    out["row_count"] = len(out["rows"])
     fixed = [row for row, b in zip(out["rows"], snapshot["budgets"]) if b["act_now"] and b["step"] != "actual_100"] if view == "alerts" else []
     while fixed and response_bytes(out) > TRANSPORT_BYTES:
         fixed.pop().pop("automation")
     hidden = []
     while out["rows"] and response_bytes(out) > TRANSPORT_BYTES:
         row = out["rows"].pop()
-        hidden.insert(0, row.get("budget") or row.get("policy") or row.get("tag"))
+        hidden.insert(0, next(row[k] for k in ("budget", "policy", "tag", "model", "resource") if k in row))
         out["transport_capped"], out["not_shown"] = True, name_list(hidden, 10)
     out["row_count"] = len(out["rows"])
     return out
@@ -2990,10 +3624,11 @@ def query_view(snapshot, params):
     elif view == "actions":
         rows = [dict(compact_finding(f, 110), action=f["action"][:120]) for f in actions[:limit]]
     elif view == "anomalies":
+        more = lambda x: {k: v for k, v in (("mostly", x.get("driver")), ("owner", owner_text(x.get("owner"))), ("likely_cause", why_text(x))) if v}
         rows = ([{"kind": "unusual_day", "date": u["date"], "cost": u["cost"], "typical": u["typical"], "pct": round(u["pct"], 1),
-                  "drivers": [d["service"] for d in u["drivers"]]} for u in snapshot["unusual"]] +
-                [{"kind": "jump", "of": j["kind"], "name": j["name"], "prev": j["prev"], "cost": j["cost"], "pct": round(j["pct"], 1)} for j in snapshot["jumps"]] +
-                [{"kind": "new", "of": n["kind"], "name": n["name"], "cost": n["cost"]} for n in snapshot["new"]])[:limit]
+                  "drivers": [d["service"] for d in u["drivers"]], **more(u)} for u in snapshot["unusual"]] +
+                [{"kind": "jump", "of": j["kind"], "name": j["name"], "prev": j["prev"], "cost": j["cost"], "pct": round(j["pct"], 1), **more(j)} for j in snapshot["jumps"]] +
+                [{"kind": "new", "of": n["kind"], "name": n["name"], "cost": n["cost"], **more(n)} for n in snapshot["new"]])[:limit]
     elif view == "budgets":
         rows = ([{"budget": b["name"], "scope": b["scope"][:120], "amount": b["amount"], "spent": b["spent"], "forecast": b["forecast"], "status": b["status"]}
                  for b in snapshot["budgets"]] + [{"no_budget": s["name"], "forecast": s["forecast"]} for s in snapshot["no_budget"]])[:limit]
@@ -3021,7 +3656,8 @@ def query_view(snapshot, params):
         rows = [{"tag": p_["tag"], "tagged_pct": round(p_["pct"] or 0, 1), "untagged": p_["untagged"]} for p_ in al.get("per_tag", [])]
         rows += [{"rg": g["rg"], "sub": g["sub"], "untagged": g["untagged"]} for g in al.get("rgs", [])][:max(0, limit - len(rows))]
     else:
-        rows = [{"source": s["id"], "status": s["status"], "records": s["records"], "error": s["errors"][0]["message"][:120] if s["errors"] else ""}
+        agent = agent_line(snapshot)
+        rows = ([{"agent": agent}] if agent else []) + [{"source": s["id"], "status": s["status"], "records": s["records"], "error": s["errors"][0]["message"][:120] if s["errors"] else ""}
                 for s in snapshot["coverage"]["sources"]][:limit]
     out = {"status": snapshot["status"], "operation": params.get("operation", "query"), "view": view, "provenance": snapshot["provenance"], "kpis": kpis(snapshot),
            "headline": snapshot["headline"]["text"][:400], "rows": rows, "row_count": len(rows), "currency": cur, "coverage": compact_coverage(snapshot),
@@ -3107,7 +3743,10 @@ h1{margin:0 0 14px;font-size:clamp(30px,3.2vw,42px);line-height:1.1;font-weight:
 .tag{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:0 7px;font-size:12px;line-height:20px;color:#344054;background:var(--soft);white-space:nowrap}
 .tag.new{border-color:#A6D8E0;background:var(--accent-soft);color:var(--accent2);font-weight:700}
 ol.actions{list-style:none;margin:0;padding:0;counter-reset:a}ol.actions li{counter-increment:a;display:grid;grid-template-columns:34px minmax(0,1fr) 250px;gap:6px 16px;padding:16px 0;border-top:1px solid var(--line2)}
-ol.actions li:first-child{border-top:0;padding-top:4px}ol.actions li:before{content:counter(a);width:28px;height:28px;border-radius:50%;background:var(--soft);border:1px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:13px;color:var(--ink)}
+ol.actions li:first-child{border-top:0;padding-top:4px}.a-why{margin:4px 0 0;font-size:14px;max-width:80ch}.a-ow{display:block;margin-top:6px;font-size:13px;overflow-wrap:anywhere}.a-ow small,.ow small{display:block;color:var(--muted);font-size:12px}
+.ow{margin-top:5px;overflow-wrap:anywhere}.cf{display:inline-block;border-radius:6px;padding:0 7px;font-size:12px;font-weight:600;line-height:20px;white-space:nowrap;background:#EAECF0;color:#344054}.cf-high{background:var(--accent-soft);color:var(--accent2)}
+tr.hasw>td{border-bottom:0}tr.whyr>td{padding-top:0;font-size:13.5px}
+ol.actions li:before{content:counter(a);width:28px;height:28px;border-radius:50%;background:var(--soft);border:1px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:13px;color:var(--ink)}
 .a-t{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.a-t b{font-size:15.5px;color:var(--ink);font-weight:600}
 .a-ev{margin:4px 0 0;color:var(--muted);font-size:14px;max-width:80ch}.a-do{margin:4px 0 0;font-size:14px;max-width:80ch}
 .a-side{text-align:right}.a-sv{display:block;font-size:19px;font-weight:700;color:var(--ink);white-space:nowrap}.a-sv small{font-size:12.5px;color:var(--muted);font-weight:600}
@@ -3214,7 +3853,7 @@ table.pt td:first-child{min-width:0}.pfi{padding:11px 13px}table.stk.pt tr{displ
 .hb{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}.hb .t{grid-column:1/-1;grid-row:2}.hb .d{grid-column:2;grid-row:3;text-align:right}.mv,.mx{font-size:12px}
 .svs{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.svs .tot{grid-column:1/-1}.filters input,.filters select{min-width:0;flex:1 1 140px}.fcount{margin-left:0;width:100%}
 table.stk thead{display:none}table.stk,table.stk tbody,table.stk tr,table.stk td{display:block;width:100%}table.stk tr{border-bottom:1px solid var(--line);padding:9px 0}
-table.stk td{border:0;padding:2px 0;text-align:left!important;white-space:normal}table.stk td[data-h]:before{content:attr(data-h) ": ";color:var(--muted);font-size:12px}
+table.stk tr.hasw{border-bottom:0;padding-bottom:2px}table.stk tr.whyr{padding-top:0}table.stk td{border:0;padding:2px 0;text-align:left!important;white-space:normal}table.stk td[data-h]:before{content:attr(data-h) ": ";color:var(--muted);font-size:12px}
 #reg{min-width:0;table-layout:auto}#reg colgroup,#reg thead{display:none}#reg,#reg tbody{display:block;width:100%}#reg tr{display:flex;flex-wrap:wrap;gap:4px 8px;padding:11px 0;border-bottom:1px solid var(--line)}
 #reg td{display:block;border:0;padding:0;flex:1 1 100%}#reg td.c1,#reg td.c2{flex:0 0 auto}#reg td.n{text-align:left}#reg tr.f-hide,#reg tr.pg{display:none}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pbtn{transition:none}}
@@ -3370,6 +4009,27 @@ def render_daily(s):
             f'<span><i style="background:var(--chart-soft)"></i>{esc(t("daily_before", month=fmonth_name(review)))}</span></div></div>')
 
 
+def owner_html(name, source, cls):
+    if not name and not source:
+        return ""
+    who = f'{esc(t("own_l", v=""))}<b>{esc(name)}</b><small>{esc(source)}</small>' if name else f'<span class="muted">{esc(source)}</span>'
+    return f'<span class="{cls}">{who}</span>'
+
+
+def why_html(item, seen=None):
+    """The likely cause of a rise, with how sure it is. A cause that is already on the list is only named."""
+    why = item.get("why")
+    if not why:
+        return ""
+    label, key = f'<b>{esc(t("why_h"))}:</b> ', (why.get("resource_id"), why.get("when"))
+    if seen is not None and why["state"] == "found":
+        if key in seen:
+            return label + esc(t("why_same", v=seen[key])) + "."
+        seen[key] = item.get("name") or fdate(item.get("date"))
+    sure = f' <span class="cf cf-{why["confidence"]}">{esc(t("conf_" + why["confidence"]))}</span>' if why["confidence"] else ""
+    return f'{label}{esc(why["text"])}.{sure}{(" " + esc(why["more"])) if why["more"] else ""}'
+
+
 def render_actions(s, empty_key="act_none"):
     cur = s["currency"]
     items = []
@@ -3377,10 +4037,12 @@ def render_actions(s, empty_key="act_none"):
         saving = (f'<span class="a-sv">{esc(money(f["saving"], cur, 0 if f["saving"] >= 1000 else 2))}<small>{esc(t("per_month_unit"))}</small></span>'
                   if f["saving"] else "")
         where = f'<span class="a-wh">{esc(capital(f["scope"]))}</span>' if f["scope"] else ""
+        where += owner_html(f["owner"], f["owner_source"], "a-ow")
         if f["link"]:
             where += f'<a class="a-ln" href="{esc(f["link"])}"{NEW_TAB}>{ICON_EXT}{esc(t("open_portal"))}</a>'
+        cause = f'<p class="a-why"><b>{esc(t("why_h"))}:</b> {esc(f["cause"])}</p>' if f["cause"] else ""
         items.append(f'<li><div><div class="a-t">{sev_pill(f["severity"])}<b>{esc(f["title"])}</b></div><p class="a-ev">{esc(f["evidence"])}</p>'
-                     f'<p class="a-do">{esc(f["action"])}</p></div><div class="a-side">{saving}{where}</div></li>')
+                     f'{cause}<p class="a-do">{esc(f["action"])}</p></div><div class="a-side">{saving}{where}</div></li>')
     body = f'<ol class="actions">{"".join(items)}</ol>' if items else f'<p class="empty">{esc(t(empty_key))}</p>'
     return f'<div class="card">{body}</div>'
 
@@ -3416,12 +4078,17 @@ def render_breakdown(s):
 def render_changes(s):
     cur, per = s["currency"], s["periods"]
     multi = len(s["scope"]["subscriptions"]) > 1
-    lis = []
+    lis, seen_day, seen_jump, seen_new = [], {}, {}, {}
+
+    def mostly(item):
+        return esc(t("why_driver", name=item["driver"])) + " " if item.get("driver") and item["driver"].casefold() != str(item.get("name") or "").casefold() else ""
+
     for u in s["unusual"]:
         drivers = ", ".join(f'{d["service"]} +{money(d["delta"], cur)}' for d in u["drivers"])
         lis.append(f'<li><div>{sev_pill(u["severity"])} <b>{esc(fdate(u["date"]))}</b></div><div class="r"><b>{esc(money(u["cost"], cur))}</b> '
                    f'<span class="up">{esc(fpct(u["pct"], True))}</span></div><div class="x">{esc(t("ud_typical", v=money(u["typical"], cur)))}'
-                   f'{(SEP + esc(t("ud_driver", v=drivers))) if drivers else ""}</div></li>')
+                   f'{(SEP + esc(t("ud_driver", v=drivers))) if drivers else ""}</div>'
+                   + (f'<div class="x">{mostly(u)}{why_html(u, seen_day)}</div>' if u.get("driver") or u.get("why") else "") + "</li>")
     ud = f'<ul class="ud">{"".join(lis)}</ul>' if lis else f'<p class="empty">{esc(t("ud_none", month=fmonth_name(per["review_month"])))}</p>'
     pace = s["totals"]["pace"]
     pace_html = ""
@@ -3430,18 +4097,24 @@ def render_changes(s):
                      f'{esc(t("pace_txt", k=pace["days"], month=fmonth_name(per["current_month"]), a=money(pace["current"], cur), prev=fmonth_name(per["review_month"]), b=money(pace["previous"], cur), delta=fpct(pace["pct"], True)))}</span></div>')
     left = (f'<div class="card"><h3>{esc(t("unusual_days"))}</h3><p class="sub">{esc(t("unusual_days_sub", pct=fpct(ANOMALY_DAY_PCT, decimals=0), min=money(ANOMALY_MIN_DAILY_DELTA, cur, 0)))}</p>{ud}{pace_html}')
     kind = {"service": t("kind_service"), "rg": t("kind_rg"), "sub": t("kind_sub")}
-    jr = "".join(f'<tr><td data-h="{esc(t("col_resource"))}"><div class="rn"><b>{esc(j["name"])}</b><small>{esc(kind[j["kind"]] + (SEP + j["scope"] if j["scope"] and multi else ""))}</small></div></td>'
+    def more(j):
+        body = mostly(j) + why_html(j, seen_jump)
+        return f'<tr class="whyr"><td colspan="4">{body}</td></tr>' if body else ""
+
+    jr = "".join(f'<tr{" class=hasw" if j.get("why") or mostly(j) else ""}><td data-h="{esc(t("col_resource"))}"><div class="rn"><b>{esc(j["name"])}</b><small>{esc(kind[j["kind"]] + (SEP + j["scope"] if j["scope"] and multi else ""))}</small></div></td>'
                  f'<td class="n" data-h="{esc(fmonth_name(per["prev_month"]))}">{esc(money(j["prev"], cur))}</td><td class="n" data-h="{esc(fmonth_name(per["review_month"]))}"><b>{esc(money(j["cost"], cur))}</b></td>'
-                 f'<td class="n" data-h="{esc(t("col_change"))}"><span class="up">+{esc(money(j["delta"], cur))}</span><br><span class="small up">{esc(fpct(j["pct"], True))}</span></td></tr>' for j in s["jumps"][:12])
+                 f'<td class="n" data-h="{esc(t("col_change"))}"><span class="up">+{esc(money(j["delta"], cur))}</span><br><span class="small up">{esc(fpct(j["pct"], True))}</span></td></tr>' + more(j) for j in s["jumps"][:12])
     jumps = (f'<div class="tw"><table class="stk"><thead><tr><th scope="col">{esc(t("col_resource"))}</th><th scope="col" class="n">{esc(fmonth_name(per["prev_month"]))}</th>'
              f'<th scope="col" class="n">{esc(fmonth_name(per["review_month"]))}</th><th scope="col" class="n">{esc(t("col_change"))}</th></tr></thead><tbody>{jr}</tbody></table></div>'
              if jr else f'<p class="empty">{esc(t("jumps_none"))}</p>')
     nw = "".join(f'<li><div><b>{esc(n["name"])}</b> <span class="tag new">{esc(t("new_badge"))}</span><div class="small muted">{esc(kind[n["kind"]] + (SEP + n["scope"] if n["scope"] and multi else ""))}</div></div>'
-                 f'<div class="r"><b>{esc(money(n["cost"], cur))}</b></div></li>' for n in s["new"][:10])
+                 f'<div class="r"><b>{esc(money(n["cost"], cur))}</b></div>' + (f'<div class="x">{mostly(n)}{why_html(n, seen_new)}</div>' if n.get("driver") or n.get("why") else "") + "</li>"
+                 for n in s["new"][:10])
     new_html = f'<ul class="ud">{nw}</ul>' if nw else f'<p class="empty">{esc(t("new_none"))}</p>'
     left += (f'<h3 class="h3b">{esc(t("new_services"))}</h3><p class="sub">{esc(t("new_services_sub", month=fmonth_name(per["review_month"])))}</p>{new_html}</div>')
     right = (f'<div class="card"><h3>{esc(t("jumps"))}</h3><p class="sub">{esc(t("jumps_sub", pct=fpct(MOM_MIN_PCT, decimals=0), min=money(MOM_MIN_DELTA, cur, 0), prev=fmonth_name(per["prev_month"]), month=fmonth_name(per["review_month"])))}</p>{jumps}</div>')
-    return f'<div class="g2">{left}{right}</div>'
+    explained = any(x.get("why") for x in s["unusual"] + s["jumps"] + s["new"])
+    return f'<div class="g2">{left}{right}</div>' + (f'<div class="note">{ICON_INFO}<span>{esc(t("why_note", n=MAX_EXPLAINED))}</span></div>' if explained else "")
 
 
 STEP_TONE = {"actual_50": "low", "forecast_90": "medium", "actual_80": "medium", "forecast_110": "high", "actual_100": "critical"}
@@ -3493,7 +4166,8 @@ def budget_card(b):
     foot = (f'<p class="bc-n warn">{esc(t("bc_silent", v=alert_label(b["step"])))}</p>' if not b["fired"] else "") + (f'<p class="bc-n">{esc(note)}</p>' if note else "")
     elapsed = t("bc_elapsed", v=fpct(b["elapsed_pct"])) if b["elapsed_pct"] is not None else ""
     facts = "".join(f"<div><dt>{esc(t(label))}</dt><dd>{value}</dd></div>" for label, value in (
-        ("bc_who", f'<b>{esc(b["who"])}</b>'), ("bc_do", esc(b["do"])), ("bc_auto", esc(b["auto"]))))
+        ("bc_who", f'<b>{esc(b["who"])}</b>'), *((("col_owner", f'<b>{esc(b["owner"]["name"])}</b> <small class="muted">{esc(b["owner"]["source"])}</small>'),) if b["owner"] else ()),
+        ("bc_do", esc(b["do"])), ("bc_auto", esc(b["auto"]))))
     return (f'<li class="c-{tone}"><div class="bc-h"><span class="sev sev-{tone}">{esc(capital(alert_label(b["step"])))}</span><b>{esc(b["name"])}</b>{fresh}'
             f'<small>{esc(SEP.join(x for x in (capital(b["scope"]), grain_label(b["grain"]), elapsed) if x))}</small></div>'
             f'<div class="bc-b"><div>{lanes}</div><dl>{facts}</dl><dl class="wide"><div><dt>{esc(t("bc_drivers"))}</dt><dd>{drivers}</dd></div></dl></div>{foot}</li>')
@@ -3701,10 +4375,46 @@ def render_savings(s, variants=()):
     return strip + commit + lists
 
 
+def render_ai(s):
+    """AI spend by model or service and by resource. The section only exists when there is some."""
+    ai, per = s["ai"], s["periods"]
+    cur, month, prevm, now_ = ai["currency"], fmonth_name(per["review_month"]), fmonth_name(per["prev_month"]), fmonth_name(per["current_month"])
+    top = ai["models"][0] if ai["models"] and ai["split"] == "complete" else ai["resources"][0]
+    change = t("kpi_month_sub", delta=plain(delta_span(ai["delta"], ai["pct"], cur, new=ai["new"])), prev=prevm) if ai["prev"] else t("kpi_month_sub_none", prev=prevm)
+    strip = tiles([(money_short(ai["cost"], cur), t("ai_cost", month=month), change), (money_short(ai["month_to_date"], cur), t("ai_mtd", month=now_), ""),
+                   (fpct(pct(ai["cost"], s["totals"]["review"])), t("ai_share", month=month), ""), (fpct(pct(top["cost"], ai["cost"])), t("ai_top", v=top["name"]), "")])
+
+    def table(label, first, second, rows):
+        heads = (t(first), t(second), month, prevm, t("col_change"), t("col_mtd", month=now_))
+        body = "".join(f'<tr{" class=xr hidden" if k >= 12 else ""}><td data-h="{esc(heads[0])}">{name}</td><td data-h="{esc(heads[1])}"{cls}>{extra}</td>'
+                       f'<td class="n" data-h="{esc(heads[2])}"><b>{esc(money(x["cost"], cur))}</b></td><td class="n" data-h="{esc(heads[3])}">{esc(money(x["prev"], cur))}</td>'
+                       f'<td class="n" data-h="{esc(heads[4])}">{delta_span(x["delta"], x["pct"], cur, new=x["new"])}</td><td class="n" data-h="{esc(heads[5])}">{esc(money(x["month_to_date"], cur))}</td></tr>'
+                       for k, (x, name, extra, cls) in enumerate(rows))
+        if len(rows) > 12:
+            body += f'<tr class="morerow"><td colspan="6"><button class="btn" type="button" data-more>{esc(tn("show_more", len(rows) - 12))}</button></td></tr>'
+        ths = "".join(f'<th scope="col"{" class=n" if k > 1 else ""}>{esc(h)}</th>' for k, h in enumerate(heads))
+        return f'<div class="tw"><table class="stk" aria-label="{esc(t(label))}"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table></div>'
+
+    def share(x):
+        value = pct(x["cost"], ai["cost"]) or 0
+        return f'<div class="nw">{esc(fpct(value))}</div><div class="mtr"><i style="width:{max(0.0, min(100.0, value)):.1f}%"></i></div>'
+
+    models = (table("ai_models_h", "col_model", "col_share", [(x, f'<div class="rn"><b>{esc(x["name"])}</b></div>', share(x), "") for x in ai["models"]]) if ai["models"]
+              else f'<p class="empty">{esc(t("ai_split_" + ai["split"]))}</p>') + (
+                  f'<div class="note warn">{ICON_WARN}<span>{esc(t("ai_split_partial"))}</span></div>' if ai["models"] and ai["split"] == "partial" else "")
+    multi = len(s["scope"]["subscriptions"]) > 1
+    resources = table("ai_resources_h", "col_resource", "col_model", [
+        (x, res_cell(x["name"], SEP.join(y for y in (x["type"], x["rg"], x["sub"] if multi else "", x.get("project", "")) if y), x["id"])
+         + (owner_html(x["owner"]["name"], x["owner"]["source"], "ow small") if x["owner"] else ""), esc(x["top"] or EMDASH), ' class="small"') for x in ai["resources"]])
+    return (f'{strip}<div class="card"><h3>{esc(t("ai_models_h"))}</h3><p class="sub">{esc(t("ai_models_sub"))}</p>{models}</div>'
+            f'<div class="card mt"><h3>{esc(t("ai_resources_h"))}</h3><p class="sub">{esc(t("ai_resources_sub"))}</p>{resources}'
+            + (f'<div class="note">{ICON_INFO}<span>{esc(t("ai_agent"))}</span></div>' if s["agent"] and (s["agent"]["cost"] or s["agent"]["month_to_date"]) else "") + "</div>")
+
+
 def render_allocation(s):
     cur, al, per = s["currency"], s["allocation"], s["periods"]
     if not al:
-        return f'<div class="card"><p class="empty">{esc(t("alloc_none"))}</p></div>'
+        return f'<div class="card"><p class="empty">{esc(t("alloc_unread" if s["tags_unread"] else "alloc_none"))}</p></div>'
     rows = [{"name": p_["tag"], "pct": p_["pct"] or 0, "untagged": p_["untagged"]} for p_ in al["per_tag"]]
     if len(al["tags"]) > 1:
         rows.append({"name": t("alloc_all", n=len(al["tags"])), "pct": al["all_pct"] or 0, "untagged": r2(al["total"] - al["all_tagged"]), "all": True})
@@ -3846,15 +4556,15 @@ def render_register(s, stem):
     cats = sorted({f["category"] for f in s["findings"]})
     rows = []
     for f in s["findings"]:
-        q = " ".join((f["title"], f["evidence"], f["scope"], f["action"], t("cat_" + f["category"]), f.get("project", ""))).lower()
-        scope = esc(capital(f["scope"]) or "\u2014")
+        q = " ".join((f["title"], f["evidence"], f["cause"], f["scope"], f["owner"], f["action"], t("cat_" + f["category"]), f.get("project", ""))).lower()
+        scope = esc(capital(f["scope"]) or "\u2014") + (f'<div class="ow">{esc(t("own_l", v=f["owner"]))}<small>{esc(f["owner_source"])}</small></div>' if f["owner"] else "")
         if f["link"]:
             scope += f'<a class="pl blk" href="{esc(f["link"])}"{NEW_TAB}>{ICON_EXT}{esc(t("open_portal"))}</a>'
         rows.append(f'<tr data-sev="{f["severity"]}" data-rank="{SEV_RANK[f["severity"]]}" data-cat="{f["category"]}" data-saving="{f["saving"] or 0}" data-q="{esc(q)}"'
                     f' data-scope="{esc(f["scope"])}" data-id="{esc(f["resource_id"])}" data-url="{esc(f["link"])}" data-proj="{esc(f.get("project_id", ""))}"'
-                    f' data-pn="{esc(f.get("project", ""))}">'
+                    f' data-pn="{esc(f.get("project", ""))}" data-own="{esc(f["owner"])}" data-ows="{esc(f["owner_source"])}" data-cause="{esc(f["cause"])}">'
                     f'<td class="c1">{sev_pill(f["severity"])}</td><td class="c2 small">{esc(t("cat_" + f["category"]))}</td>'
-                    f'<td><b>{esc(f["title"])}</b><div class="ev">{esc(f["evidence"])}</div><div class="do">{esc(f["action"])}</div></td>'
+                    f'<td><b>{esc(f["title"])}</b><div class="ev">{esc(f["evidence"])}</div>{("<div class=ev>" + esc(t("why_h")) + ": " + esc(f["cause"]) + "</div>") if f["cause"] else ""}<div class="do">{esc(f["action"])}</div></td>'
                     f'<td class="small">{scope}</td><td class="n"><b>{esc(money(f["saving"], cur) if f["saving"] else t("no_saving"))}</b></td></tr>')
     sev_opts = "".join(f'<option value="{s_}">{esc(t("sev_" + s_))}</option>' for s_ in SEVERITIES)
     cat_opts = "".join(f'<option value="{c_}">{esc(t("cat_" + c_))}</option>' for c_ in cats)
@@ -3864,7 +4574,7 @@ def render_register(s, stem):
             f'<select id="fc"><option value="">{esc(t("reg_all_cat"))}</option>{cat_opts}</select><button class="btn" type="button" id="fx">{esc(t("reg_clear"))}</button>'
             f'<button class="btn" type="button" id="fe">{esc(t("reg_export"))}</button><span class="fcount" id="fn" aria-live="polite"></span></div>'
             f'<div class="tw"><table id="reg" aria-label="{esc(t("s_register"))}" data-file="{esc(stem)}-{esc(t("csv_findings"))}" data-cur="{esc(cur)}" data-count="{esc(t("reg_count"))}" '
-            f'data-countf="{esc(t("reg_count_f"))}" data-csvh="{esc("|".join((t("col_evidence"), t("col_action"), t("col_resource_id"), t("col_link"), t("filtered"), t("col_project"))))}"><colgroup><col class="w1"><col class="w2"><col><col class="w4"><col class="w5"></colgroup>'
+            f'data-countf="{esc(t("reg_count_f"))}" data-csvh="{esc("|".join((t("col_evidence"), t("col_action"), t("col_resource_id"), t("col_link"), t("filtered"), t("col_project"), t("col_owner"), t("col_owner_source"), t("why_h"))))}"><colgroup><col class="w1"><col class="w2"><col><col class="w4"><col class="w5"></colgroup>'
             f'<thead><tr><th scope="col" data-k="rank" aria-sort="descending"><button class="sb" type="button">{esc(t("col_sev"))}</button><span class="pl-only">{esc(t("col_sev"))}</span></th>'
             f'<th scope="col" data-k="cat"><button class="sb" type="button">{esc(t("col_cat"))}</button><span class="pl-only">{esc(t("col_cat"))}</span></th><th scope="col">{esc(t("col_finding"))}</th>'
             f'<th scope="col">{esc(t("col_scope"))}</th><th scope="col" class="n" data-k="saving"><button class="sb" type="button">{esc(t("col_saving"))}</button><span class="pl-only">{esc(t("col_saving"))}</span></th></tr></thead>'
@@ -3889,7 +4599,7 @@ def render_coverage(s):
     method = "".join(f"<li>{esc(m)}</li>" for m in (x.format(metric=t("metric_" + s["metric"]), metric_note=t("metric_note_" + s["metric"]), currency=cur, lat=DATA_LATENCY_DAYS,
                                                                through=fdate(per["complete"]), pct=fpct(ANOMALY_DAY_PCT, decimals=0), b=BASELINE_DAYS,
                                                                min=money(ANOMALY_MIN_DAILY_DELTA, cur, 0), mpct=fpct(MOM_MIN_PCT, decimals=0), mmin=money(MOM_MIN_DELTA, cur, 0),
-                                                               month=fmonth(per["review_month"])) for x in t("method_items")))
+                                                               month=fmonth(per["review_month"]), causes=MAX_EXPLAINED, before=CHANGE_DAYS_BEFORE, detail=CHANGE_DETAIL_DAYS) for x in t("method_items")))
     notcov = "".join(f"<li>{esc(m)}</li>" for m in t("notcov_items"))
     notes = []
     if cov["throttled"]:
@@ -3905,7 +4615,7 @@ def render_coverage(s):
     stats = t("cov_stats", n=fnum(cov["requests"], 0), s=fnum(cov["seconds"], 1)) + (SEP + t("cov_identity", v=identity_label(cov["identity"])) if cov["identity"] else "")
     return (f'<div class="card"><div class="tw"><table class="stk" aria-label="{esc(t("s_coverage"))}"><thead><tr><th scope="col">{esc(t("cov_source"))}</th><th scope="col">{esc(t("cov_status"))}</th>'
             f'<th scope="col" class="n">{esc(t("cov_records"))}</th><th scope="col" class="n">{esc(t("cov_seconds"))}</th></tr></thead><tbody>{rows}</tbody></table></div>'
-            f'{note_html}<p class="small muted">{esc(stats)}</p></div>'
+            f'{note_html}<p class="small muted">{esc(stats)}</p>{("<p class=small>" + esc(agent_line(s)) + "</p>") if s["agent"] else ""}</div>'
             f'<div class="g2 mt"><div class="card"><h3>{esc(t("method_h"))}</h3><ul class="plain">{method}</ul></div>'
             f'<div class="card"><h3>{esc(t("notcov_h"))}</h3><ul class="plain">{notcov}</ul><h3 style="margin-top:18px">{esc(t("learn_h"))}</h3><ul class="plain small">{links}</ul></div></div>')
 
@@ -3945,8 +4655,8 @@ var saved;window.addEventListener('beforeprint',function(){saved=[$('fq').value,
 window.addEventListener('afterprint',function(){if(!saved)return;$('fq').value=saved[0];$('fs').value=saved[1];$('fc').value=saved[2];limit=saved[3];saved=null;draw()});
 $('fe').addEventListener('click',function(){var q=function(s){s=String(s).replace(/\\s+/g,' ').trim();if(/^[=+\\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'},tx=function(e){return e?e.textContent:''};
 var hd=[].map.call(document.querySelectorAll('#reg thead th'),function(th){return tx(th.querySelector('.pl-only')||th)});var cu=reg.getAttribute('data-cur');
-var xh=reg.getAttribute('data-csvh').split('|'),out=[hd.slice(0,4).concat([xh[5],hd[4]+' ('+cu+')',xh[0],xh[1],xh[2],xh[3]]).map(q).join(',')];
-[].forEach.call(tb.rows,function(r){if(r.classList.contains('f-hide'))return;var c=r.cells,d=r.dataset;out.push([tx(c[0]),tx(c[1]),tx(c[2].querySelector('b')),d.scope,d.pn,(+d.saving).toFixed(2),tx(c[2].querySelector('.ev')),tx(c[2].querySelector('.do')),d.id,d.url].map(q).join(','))});
+var xh=reg.getAttribute('data-csvh').split('|'),out=[hd.slice(0,4).concat([xh[5],xh[6],xh[7],hd[4]+' ('+cu+')',xh[0],xh[8],xh[1],xh[2],xh[3]]).map(q).join(',')];
+[].forEach.call(tb.rows,function(r){if(r.classList.contains('f-hide'))return;var c=r.cells,d=r.dataset;out.push([tx(c[0]),tx(c[1]),tx(c[2].querySelector('b')),d.scope,d.pn,d.own,d.ows,(+d.saving).toFixed(2),tx(c[2].querySelector('.ev')),d.cause,tx(c[2].querySelector('.do')),d.id,d.url].map(q).join(','))});
 var fl=$('fq').value||$('fs').value||$('fc').value||pk;var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\\ufeff'+out.join('\\r\\n')],{type:'text/csv;charset=utf-8'}));a.download=reg.getAttribute('data-file')+(fl?'-'+xh[4]:'')+'.csv';
 document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},2000)});draw()}
 if(pf&&pf.value)proj(pf.value)})();
@@ -4018,7 +4728,7 @@ def render_html(s, stem="finops-review", logo=""):
     if sum(1 for it in variants if not it["unallocated"]) < 2:
         variants = []
     sec = [("actions", t("nav_actions"), len(s["actions"])), ("budgets", t("nav_budgets"), s["budget_control"]["act_now"]), ("trend", t("nav_trend"), None), ("breakdown", t("nav_breakdown"), None),
-           ("projects", t("nav_projects"), pj["named"]),
+           ("projects", t("nav_projects"), pj["named"]), *([("ai", t("nav_ai"), None)] if s["ai"] else []),
            ("changes", t("nav_changes"), len(s["unusual"]) + len(s["jumps"]) + len(s["new"])),
            ("savings", t("nav_savings"), sum(1 for x in s["savings"]["items"] if x["saving"] > 0) + len(s["commitment"]["items"])),
            ("guardrails", t("nav_guardrails"), len(s["guardrails"]["summary"]["missing"]) if s["guardrails"] else None), ("allocation", t("nav_allocation"), None), ("register", t("nav_register"), len(s["findings"])), ("coverage", t("nav_coverage"), None)]
@@ -4050,6 +4760,7 @@ def render_html(s, stem="finops-review", logo=""):
                     pv_wrap(render_breakdown(s), variants, lambda it: render_breakdown(project_view(s, it))) if have else f'<p class="empty">{esc(t("lead_nodata"))}</p>', "chip") +
             section("projects", t("s_projects"), t("s_projects_sub", month=fmonth_name(review), prev=fmonth_name(prev), pct=fpct(pj["allocated_pct"] or 0)),
                     render_projects(s, variants)) +
+            (section("ai", t("s_ai"), t("s_ai_sub", month=fmonth_name(review), current=fmonth_name(current)), render_ai(s), "env") if s["ai"] else "") +
             section("changes", t("s_changes"), t("s_changes_sub"), render_changes(s), "env") +
             section("savings", t("s_savings"), t("s_savings_sub"), render_savings(s, variants), "chip") +
             section("guardrails", t("s_guardrails"), t("s_guardrails_sub"), render_guardrails(s), "env") +
@@ -4090,13 +4801,50 @@ def _kpi_value(value):
     return esc(value)
 
 
+# ------------------------- the same report for the portal (Live Report) -------------------------
+# @@LIVE-REPORT-BEGIN@@ The same block as shared/live-report/live_report.py: change it there and copy it here (a test compares them).
+LIVE_CSP = ("default-src 'none'; script-src 'nonce-{REPORT_NONCE}'; style-src 'nonce-{REPORT_NONCE}'; img-src data:; font-src data:; "
+            "connect-src 'self'; base-uri 'none'; form-action 'none'")
+
+
+def to_live(page, hide=()):
+    """The offline HTML report as a Live Report of the Azure SRE Agent portal, with the same look.
+
+    The portal writes a nonce where the page says {REPORT_NONCE} and its viewer refuses style attributes, so each distinct one becomes a rule.
+    hide: CSS selectors of what the viewer blocks, such as the print and download buttons."""
+    rules = {}
+
+    def number(match):
+        return f' data-ls="{rules.setdefault(html.unescape(match.group(1)).strip().rstrip(";"), len(rules))}"'
+
+    def tag(match):
+        return re.sub(r'\sstyle="([^"]*)"', number, match.group(0))
+
+    parts = re.split(r"(?s)(<script\b.*?</script>|<style\b.*?</style>)", page)
+    page = "".join(part if part.startswith(("<script", "<style")) else re.sub(r'<[a-zA-Z][^<>]*\sstyle="[^<>]*>', tag, part) for part in parts)
+    css = "".join(f'[data-ls="{n}"]{{{";".join(x.strip() + "!important" for x in style.split(";") if x.strip())}}}' for style, n in rules.items())
+    css += ",".join(hide) + "{display:none!important}" if hide else ""
+    page = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', lambda _: f'<meta http-equiv="Content-Security-Policy" content="{LIVE_CSP}">', page, count=1)
+    page = re.sub(r"<(style|script)>", r'<\1 nonce="{REPORT_NONCE}">', page)
+    return page.replace("</head>", f'<style nonce="{{REPORT_NONCE}}">{css}</style></head>', 1)
+# @@LIVE-REPORT-END@@
+
+
+def live_report(s, root, stem):
+    """What the agent needs to save this review as a report of the portal: a name that does not change and its file. Only in the storage of a chat."""
+    if THREAD_ROOT_RX.fullmatch(root.as_posix()) is None:
+        return None
+    return {"name": t("live_name" if s["provenance"] == "LIVE" else "live_name_sim"), "file": f"{root.as_posix()}/{OUTPUT_DIRECTORY}/{stem}-live.html"}
+
+
 # ------------------------- files (HTML, JSON, 3 CSV) and native sharing links -------------------------
 ARTIFACT_SUFFIXES = {"report_path": ".html", "snapshot_path": "-" + TEXT["file_snapshot"] + ".json",
                      "findings_csv_path": "-" + TEXT["csv_findings"] + ".csv", "costs_csv_path": "-" + TEXT["csv_costs"] + ".csv",
                      "projects_csv_path": "-" + TEXT["csv_projects"] + ".csv"}
 STEM_RX = re.compile(re.escape(FILE_PREFIX) + r"-[0-9]{4}-[0-9]{2}-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}")
+LIVE_HIDDEN = (".pbtn", "#fe")  # the viewer of the portal blocks printing and downloads; the offline file has both
 THREAD_ROOT_RX = re.compile(r"/(?:root/sreagent|usr)/terminalRoot/tmp/ThreadFiles/([0-9a-fA-F-]{36})")
-FINDING_FIELDS = ("severity", "category", "title", "evidence", "action", "scope", "project", "saving_month", "currency", "resource_id", "link", "id")
+FINDING_FIELDS = ("severity", "category", "title", "evidence", "likely_cause", "action", "scope", "project", "owner", "owner_source", "saving_month", "currency", "resource_id", "link", "id")
 COST_FIELDS = ("resource_name", "resource_type", "resource_group", "subscription", "project", "region", "cost_review_month", "cost_previous_month", "change",
                "change_pct", "currency", "project_source", "resource_id")
 PROJECT_FIELDS = ("project", "cost_review_month", "cost_previous_month", "change", "change_pct", "share_pct", "cost_month_to_date", "savings_month",
@@ -4124,8 +4872,8 @@ def csv_document(rows, fields):
 
 
 def findings_rows(s):
-    return [{"severity": f["severity"], "category": f["category"], "title": f["title"], "evidence": f["evidence"], "action": f["action"],
-             "scope": f["scope"], "project": f.get("project", ""), "saving_month": f["saving"], "currency": s["currency"] if f["saving"] else "",
+    return [{"severity": f["severity"], "category": f["category"], "title": f["title"], "evidence": f["evidence"], "likely_cause": f["cause"], "action": f["action"],
+             "scope": f["scope"], "project": f.get("project", ""), "owner": f["owner"], "owner_source": f["owner_source"], "saving_month": f["saving"], "currency": s["currency"] if f["saving"] else "",
              "resource_id": f["resource_id"], "link": f["link"], "id": f["id"]} for f in s["findings"]]
 
 
@@ -4190,11 +4938,17 @@ def report_envelope(s, paths, root, stem):
     first = next((budget_row(b, 1) for b in s["budgets"] if b["act_now"]), None)
     if first:
         out["first_budget"] = {k: v for k, v in first.items() if k not in ("automation", "told")}
-    out.update({"guardrails": control_headline(s, "guardrails")[:300], "kpis": kpis(s),
+    out.update({"kpis": kpis(s),
                 "top_actions": [compact_finding(f, 130) for f in s["actions"] if f["category"] != "budget"][:3],
                 "actions_total": len(s["actions"]), "coverage": compact_coverage(s), "read_only": True})
+    live = live_report(s, root, stem)
+    if live:
+        out["live_report"] = live
     if response_bytes(out) > TRANSPORT_BYTES:
         out["kpis"]["projects"].pop("top", None)
+    if response_bytes(out) > TRANSPORT_BYTES:
+        for action in out["top_actions"]:
+            action["evidence"] = whole_sentences(action["evidence"], 70)
     while out["top_actions"] and response_bytes(out) > TRANSPORT_BYTES:
         out["top_actions"].pop()
     if response_bytes(out) > TRANSPORT_BYTES:
@@ -4251,6 +5005,11 @@ def write_report(s, resources, logo):
         if isinstance(exc, FinOpsError):
             raise
         raise FinOpsError("artifact_write_failed", f"Could not write the report files ({type(exc).__name__}).", "artifact_storage") from exc
+    if "live_report" in response:
+        try:  # an extra: without it, the five files are delivered all the same
+            Path(response["live_report"]["file"]).write_text(to_live(contents["report_path"].decode("utf-8"), LIVE_HIDDEN), encoding="utf-8")
+        except (OSError, ValueError):
+            del response["live_report"]
     return response
 
 
@@ -4269,7 +5028,8 @@ SELF_TEST_ESTATE = [
     (0, "rg-aks-prod", "Azure Kubernetes Service", "microsoft.containerservice/managedclusters", "aks-prod-weu", "eu west", 2.4, "OnDemand", "co", "flat"),
     (0, "rg-data-prod", "Storage", "microsoft.storage/storageaccounts", "stdatalakeprod", "eu west", 9.3, "OnDemand", "c", "flat"),
     (0, "rg-data-prod", "Azure Data Factory v2", "microsoft.datafactory/factories", "adf-ingest-prod", "eu west", 4.1, "OnDemand", "c", "flat"),
-    (0, "rg-ai-prod", "Foundry Tools", "microsoft.cognitiveservices/accounts", "aif-assistant-prod", "se central", 14.0, "OnDemand", "", "new"),
+    (0, "rg-data-prod", "Foundry Tools", "microsoft.cognitiveservices/accounts", "di-invoices-prod", "eu west", 2.3, "OnDemand", "c", "flat"),
+    (0, "rg-ai-prod", "Foundry Models", "microsoft.cognitiveservices/accounts", "aif-assistant-prod", "se central", 14.0, "OnDemand", "", "new"),
     (0, "rg-web-prod", "Azure App Service", "microsoft.web/serverfarms", "asp-legacy-prod", "eu west", 2.4, "OnDemand", "co", "flat"),
     (0, "rg-aks-prod", "Storage", "microsoft.compute/disks", "pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a", "eu west", 0.36, "OnDemand", "co", "flat"),
     (1, "rg-dev-apps", "Virtual Machines", "microsoft.compute/virtualmachines", "vm-dev-build01", "eu west", 4.6, "OnDemand", "e", "stopped"),
@@ -4286,11 +5046,17 @@ SELF_TEST_ESTATE = [
     (2, "rg-network-hub", "Virtual Network", "microsoft.network/natgateways", "nat-hub-unused", "eu west", 1.08, "OnDemand", "o", "flat"),
     (2, "rg-network-hub", "Load Balancer", "microsoft.network/loadbalancers", "lb-hub-legacy", "eu west", 0.6, "OnDemand", "o", "flat"),
     (2, "rg-monitoring", "Log Analytics", "microsoft.operationalinsights/workspaces", "log-platform-weu", "eu west", 7.2, "OnDemand", "co", "flat"),
+    (2, "rg-monitoring", "Foundry Tools", "microsoft.app/agents", "sre-agent-platform", "se central", 1.7, "OnDemand", "", "flat"),
     (2, "rg-security", "Microsoft Defender for Cloud", "microsoft.security/pricings", "VirtualMachines", "global", 6.1, "OnDemand", "", "flat"),
     (2, "rg-backup", "Backup", "microsoft.recoveryservices/vaults", "rsv-platform-weu", "eu west", 3.3, "OnDemand", "co", "flat"),
     (2, "rg-backup", "Storage", "microsoft.compute/snapshots", "snap-sql-migration-2025", "eu west", 0.21, "OnDemand", "", "flat"),
     (2, "rg-devops", "Azure DevOps", "microsoft.visualstudio/account", "devops-platform", "global", 1.2, "OnDemand", "", "licences"),
 ]
+# What the AI resources are billed for: (category of the meter, meter, share of the cost)
+SELF_TEST_METERS = {
+    "aif-assistant-prod": (("Azure OpenAI GPT5", "5.4 mini Inp Gl 1M Tokens", 0.29), ("Azure OpenAI GPT5", "5.4 mini cd Inp Gl 1M Tokens", 0.05), ("Azure OpenAI GPT5", "5.4 mini opt Gl 1M Tokens", 0.32),
+                           ("Azure OpenAI GPT5", "5.4 Inp Gl 1M Tokens", 0.12), ("Azure OpenAI GPT5", "5.4 opt Gl 1M Tokens", 0.15), ("Azure OpenAI Embedding", "text-embedding-3-large glbl Tokens", 0.07)),
+    "di-invoices-prod": (("Azure Document Intelligence", "S0 Pre-built Pages", 1.0),), "sre-agent-platform": (("Azure Agent Unit", "SRE Agent Unit", 1.0),)}
 SELF_TEST_MGS = [{"displayName": "Contoso landing zone", "name": "contoso-landing-zone"}, {"displayName": "Tenant root group", "name": "contoso-root"}]
 
 
@@ -4405,6 +5171,8 @@ class SelfTestOpener:
             return FakeResponse({"value": self.budgets(sub)})
         if path.endswith("/microsoft.costmanagement/alerts"):
             return FakeResponse({"value": self.alerts(sub)})
+        if path.endswith("/microsoft.insights/eventtypes/management/values"):
+            return FakeResponse({"value": self.activity(unquote(urlsplit(url).query))})
         if path.endswith("/microsoft.consumption/tags"):
             return FakeResponse({"id": path + "/self-test", "name": "self-test", "type": "Microsoft.Consumption/tags",
                                  "properties": {"tags": [{"key": k, "value": []} for k in ("project", "costcenter", "owner", "environment")]}})
@@ -4423,7 +5191,9 @@ class SelfTestOpener:
 
     @staticmethod
     def matches(line, only):
-        """Budget filters: one tag, one dimension or several joined with "and"."""
+        """Filters of a cost query: one tag, one dimension or several joined with "and" or "or"."""
+        if only.get("or"):
+            return any(SelfTestOpener.matches(line, part) for part in only["or"])
         for part in only.get("and") or ([only] if only else []):
             kind, rule = next(iter(part.items()))
             if kind == "tags":
@@ -4431,7 +5201,7 @@ class SelfTestOpener:
                 tags = {k.casefold(): v for k, v in {**SELF_TEST_RG_TAGS.get(group, {}), **SELF_TEST_TAGS.get(line[8], {})}.items()}
                 value = tags.get(rule["name"].casefold(), "")
             else:
-                value = {"ResourceGroupName": line[1], "ServiceName": line[2]}.get(rule["name"], "")
+                value = {"ResourceGroupName": line[1], "ServiceName": line[2], "ResourceType": split_id(line[4])[2]}.get(rule["name"], "")
             if value.casefold() not in [v.casefold() for v in rule["values"]]:
                 return False
         return True
@@ -4457,16 +5227,18 @@ class SelfTestOpener:
             (lsub, rg, svc, model, rid, loc, d, cost, _tags) = line
             if lsub != sub or not start <= d <= end or (rg_scope and rg.lower() != rg_scope) or not self.matches(line, ds.get("filter") or {}):
                 continue
-            values = {"ResourceGroupName": rg, "ServiceName": svc, "PricingModel": model, "ResourceId": rid, "ResourceLocation": loc}
             when = f"{d.year:04d}-{d.month:02d}-01T00:00:00" if ds.get("granularity") == "Monthly" else int(d.strftime("%Y%m%d"))
-            key = []
-            for gtype, gname in groups:
-                if gtype == "TagKey":
-                    value = self.cost_tag(rid, rg, gname)
-                    key += [gname.lower() if value else "", value]
-                else:
-                    key.append(values[gname])
-            agg[(when,) + tuple(key)] += cost
+            meters = SELF_TEST_METERS.get(rid.rsplit("/", 1)[-1], (("", "", 1.0),)) if ("Dimension", "Meter") in groups else (("", "", 1.0),)
+            for category, meter, part in meters:
+                values = {"ResourceGroupName": rg, "ServiceName": svc, "PricingModel": model, "ResourceId": rid, "ResourceLocation": loc, "MeterSubCategory": category, "Meter": meter}
+                key = []
+                for gtype, gname in groups:
+                    if gtype == "TagKey":
+                        value = self.cost_tag(rid, rg, gname)
+                        key += [gname.lower() if value else "", value]
+                    else:
+                        key.append(values[gname])
+                agg[(when,) + tuple(key)] += cost * part
         date_col = "BillingMonth" if ds.get("granularity") == "Monthly" else "UsageDate"
         names_ = [n for gtype, gname in groups for n in (("TagKey", "TagValue") if gtype == "TagKey" else (gname,))]
         cols = [{"name": "Cost", "type": "Number"}, {"name": date_col, "type": "Datetime"}] + [{"name": g, "type": "String"} for g in names_] + [{"name": "Currency", "type": "String"}]
@@ -4535,6 +5307,27 @@ class SelfTestOpener:
             return [alert("budget-rg-devops", "Budget", 0.8, self.spent(sub, "rg-devops")[0], day(17))]
         return []
 
+    def activity(self, query):
+        """The changes behind two of the rises; the spike of the load test has none, and what cannot raise a cost is there to be ignored."""
+        begin, end = (re.search(rf"eventTimestamp {op} '([^']+)'", query).group(1) for op in ("ge", "le"))
+        group = re.search(r"resourceGroupName eq '([^']+)'", query)
+        first, (prod, _), (dev, _) = self.periods["review_start"], *SELF_TEST_SUBS[:2]
+        cluster, account = SELF_TEST_AKS.format(sub=prod), f"/subscriptions/{prod}/resourcegroups/rg-ai-prod/providers/microsoft.cognitiveservices/accounts/aif-assistant-prod"
+        address = f"/subscriptions/{dev}/resourcegroups/rg-test-perf/providers/microsoft.network/publicipaddresses/pip-loadtest"
+        pipeline = "5d2c8f7a-3b1e-4a96-8c04-7e6b9d1f2a35"
+        plan = [(0, "06:40", "Microsoft.ContainerService/managedClusters/agentPools/write", cluster + "/agentpools/nodepool1", "", "platform-operations@example.com"),
+                (9, "09:04", "Microsoft.Resources/subscriptions/resourceGroups/write", account.split("/providers/")[0], "Created", pipeline),
+                (9, "09:05", "Microsoft.CognitiveServices/accounts/write", account, "Created", pipeline),
+                (9, "09:12", "Microsoft.CognitiveServices/accounts/deployments/write", account + "/deployments/gpt-5.4-mini", "Created", pipeline),
+                (15, "11:20", "Microsoft.Authorization/roleAssignments/write", address + "/providers/microsoft.authorization/roleassignments/1", "Created", "qa-lead@example.com")]
+        rows = []
+        for days, hour, operation, rid, sub_status, caller in plan:
+            when = (first + timedelta(days=days)).isoformat() + f"T{hour}:00Z"
+            if begin <= when <= end and (not group or split_id(rid)[1].lower() == group.group(1).lower()):
+                rows += [{"eventTimestamp": when, "operationName": {"value": operation}, "category": {"value": "Administrative"}, "status": {"value": status}, "subStatus": {"value": code},
+                          "resourceId": rid, "caller": caller, "correlationId": f"{days}-{hour}", "properties": {}} for status, code in (("Started", ""), ("Succeeded", sub_status))]
+        return rows
+
     def policies(self, query):
         """A half-built set of guardrails: in force, in Audit, assigned without enforcement, inside an initiative and missing."""
         (prod, _), (dev, _), (shared, _) = SELF_TEST_SUBS
@@ -4574,10 +5367,15 @@ class SelfTestOpener:
         subs = SELF_TEST_SUBS
         if query.startswith("policyresources"):
             return self.policies(query)
+        if query.startswith("resourcechanges"):
+            return []
+        if query == Q_AGENTS:
+            agent = f"/subscriptions/{subs[2][0]}/resourcegroups/rg-monitoring/providers/{AGENT_TYPE}/sre-agent-platform"
+            return [{"id": agent, "name": "sre-agent-platform", "identities": '{"id-sre-agent":{"clientid":"00000000-0000-0000-0000-000000000000"}}'}]
         if "summarize found=count()" in query:
             return [{"id": "microsoft.datafactory/factories", "found": 1}, {"id": "microsoft.containerservice/managedclusters", "found": 1}]
         if query.startswith("resourcecontainers"):
-            rows = [{"id": f"/subscriptions/{s}", "type": "microsoft.resources/subscriptions", "name": n, "subscriptionId": s, "tags": {}, "state": "Enabled", "mgs": SELF_TEST_MGS} for s, n in subs]
+            rows = [{"id": f"/subscriptions/{s}", "type": "microsoft.resources/subscriptions", "name": n, "subscriptionId": s, "tags": {"BusinessOwner": "digital-services"} if s == subs[0][0] else {}, "state": "Enabled", "mgs": SELF_TEST_MGS} for s, n in subs]
             seen = set()
             for (sx, rg, *_rest) in SELF_TEST_ESTATE:
                 if (sx, rg) in seen:
@@ -4655,7 +5453,7 @@ class SelfTestOpener:
 
 # ------------------------- entry point -------------------------
 def run_review(config, now, opener=None, provenance="LIVE", view="", today=None):
-    """The monthly review or, for the alerts and guardrails views, only the reads they need."""
+    """The monthly review or, for the alerts, guardrails and ai views, only the reads they need."""
     started = time.monotonic()
     periods = review_periods(today or now.date())
     identity = None
@@ -4668,10 +5466,13 @@ def run_review(config, now, opener=None, provenance="LIVE", view="", today=None)
             token_source = lambda: "self-test"
         reader = Reader(token_source, started + MAX_COLLECTION_SECONDS, opener)
         light = view in LIGHT_VIEWS
-        raw = collect_light(reader, config, periods, view) if light else collect(reader, config, periods)
+        raw, a = collect_light(reader, config, periods, view) if light else collect(reader, config, periods), None
+        if not light:
+            a = analyze(raw, config, periods, now)
+            read_causes(reader, config, raw, a["rises"], periods)
         stats = {"requests": reader.requests, "throttled": reader.throttled, "waited": reader.waited, "seconds": round(time.monotonic() - started, 1),
                  "identity": identity.check if identity else "self-test (no identity)"}
-        snapshot = light_snapshot(raw, config, periods, now, stats, view, provenance) if light else build_snapshot(raw, config, periods, now, stats, provenance)
+        snapshot = light_snapshot(raw, config, periods, now, stats, view, provenance) if light else build_snapshot(raw, config, periods, now, stats, provenance, a)
         if provenance != "LIVE":
             for src in snapshot["coverage"]["sources"]:
                 if src["status"] == "complete":
@@ -4691,8 +5492,8 @@ def main(operation: str = "report", view: str = "summary", limit: int = 15, proj
 
     operation: report (HTML + JSON snapshot + findings CSV + cost-by-resource CSV + cost-by-project CSV), query (bounded chat view, no files)
                or self_test (built-in SIMULATED data, no network, no configuration: the full report or, with a view, that chat view).
-    view: alerts (budgets, thresholds crossed, who acts, active cost alerts) and guardrails (cost and tag policies) read only what they need;
-          summary | actions | anomalies | budgets | savings | resources | projects | allocation | coverage run the whole review.
+    view: alerts (budgets, thresholds crossed, who acts, active cost alerts), guardrails (cost and tag policies) and ai (AI spend by model and
+          what this agent costs) read only what they need; summary | actions | anomalies | budgets | savings | resources | projects | allocation | coverage run the whole review.
     limit: 1-50 rows of a view.
     project (views only): one project name; summary, actions, savings, resources and projects then show that project only.
     project_tag: tag name(s) that name the project for this run, comma-separated in priority order; overrides PROJECT_TAG_KEYS and detection.

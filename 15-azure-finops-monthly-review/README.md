@@ -1,10 +1,10 @@
 # Case 15 - Monthly Azure FinOps review
 
-> **Azure SRE Agent** · Read-only Python tool · Runtime skill · Restricted subagent · Monthly task (`0 7 3 * *`) & on-demand chat questions · Cost Management Query API + budgets + cost alerts + Azure Policy + Azure Advisor + Azure Resource Graph (Reader only) · Zero secrets · No added Azure cost · Offline HTML with a project filter, JSON and three CSVs
+> **Azure SRE Agent** · Read-only Python tool · Runtime skill · Restricted subagent · Monthly task (`0 7 3 * *`) & on-demand chat questions · Cost Management Query API + budgets + cost alerts + Azure Policy + Azure Advisor + Azure Resource Graph + Activity Log (Reader only) · Zero secrets · No added Azure cost · Offline HTML with a project filter, JSON and three CSVs, and the same report in the portal
 
-**"What did Azure cost us last month and why did it change? Which budgets need action today, and who must act? What can we save, what stops the next surprise, how much of the bill can we charge back, and what should we do first?"** That is the classic monthly FinOps review. In most organizations someone builds it by hand, in Cost Management views and spreadsheets, a week after the month closes, and it covers half of those questions.
+**"What did Azure cost us last month, why did it change and who changed it? Which budgets need action today, and who must act? What can we save, what stops the next surprise, how much of the bill can we charge back, and what should we do first?"** That is the classic monthly FinOps review. In most organizations someone builds it by hand, in Cost Management views and spreadsheets, a week after the month closes, and it covers half of those questions.
 
-A restricted SRE Agent subagent builds the whole review every month, on the 3rd, when the previous month's costs have settled. It reads Cost Management, the budgets and their alerts, Azure Policy, Azure Advisor and Azure Resource Graph for every configured subscription, and writes **one complete report**: verdict, a prioritised action list with the estimated monthly saving of each action, **budget control** (the threshold each budget crossed, who should act, what is expected and what drives the cost), trend, where the money goes, **cost per project**, what changed (with simple statistics you can explain to finance), savings without double counting, **cost guardrails** in Azure Policy and allocation readiness. Between reviews, it answers *"which budgets need action today?"* in chat.
+A restricted SRE Agent subagent builds the whole review every month, on the 3rd, when the previous month's costs have settled. It reads Cost Management, the budgets and their alerts, Azure Policy, Azure Advisor, Azure Resource Graph and the Activity Log for every configured subscription, and writes **one complete report**: verdict, a prioritised action list with the owner and the estimated monthly saving of each action, **budget control** (the threshold each budget crossed, who should act, what is expected and what drives the cost), trend, where the money goes, **cost per project**, **AI spend by model**, what changed and its **likely cause**, savings without double counting, **cost guardrails** in Azure Policy and allocation readiness. Between reviews, it answers *"which budgets need action today?"* in chat.
 
 The agent **never changes anything**. It tells you where the money goes and what to do; a person decides and acts.
 
@@ -14,7 +14,7 @@ The agent **never changes anything**. It tells you where the money goes and what
 
 A real run in a Microsoft lab with version 1.1 (names and identifiers pseudonymized, costs real) found: **October 5,051 USD, up 8.9 %** on September; November heading for **4,847 USD, 129 % of the 3,750 USD budget**; **26 savings opportunities**; the `Project` tag, **detected automatically**, allocates **98.4 % of the cost to 6 projects**. Verdict: **Action required**. [All its results](#2-what-it-solves-and-business-value).
 
-> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. No new permission: Reader already covers everything. If you have version 1.1, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
+> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
 
 ## Contents
 
@@ -22,7 +22,7 @@ A real run in a Microsoft lab with version 1.1 (names and identifiers pseudonymi
 
 1. [The problem and the short answer](#1-the-problem-and-the-short-answer)
 2. [What it solves and business value](#2-what-it-solves-and-business-value)
-3. [How it works](#3-how-it-works) · [Budget control](#budget-control) · [Cost guardrails](#cost-guardrails) · [This case and the official azure-finops plugin](#this-case-and-the-official-azure-finops-plugin)
+3. [How it works](#3-how-it-works) · [Budget control](#budget-control) · [Cost guardrails](#cost-guardrails) · [Why a cost rose](#why-a-cost-rose) · [Who answers for each action](#who-answers-for-each-action) · [AI spend](#ai-spend-and-the-cost-of-this-agent) · [The report in the portal](#the-report-in-the-portal) · [This case and the official azure-finops plugin](#this-case-and-the-official-azure-finops-plugin)
 4. [Package contents](#4-package-contents)
 5. [Prerequisites](#5-prerequisites)
 6. [Step 1 - Get the SRE Agent identity](#step-1---get-the-sre-agent-identity)
@@ -45,7 +45,7 @@ and step 7 below.
 |---|---|
 | Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
 | **Reader** for the identity on the subscriptions it reviews, or on the management group ([step 3](#step-3---grant-the-read-only-permissions)) | [`grant-finops-review-permissions.ps1`](grant-finops-review-permissions.ps1), run by [`iac/deploy.ps1`](iac/deploy.ps1) |
-| The tool `generate-azure-finops-review` with the identity's client ID and your subscriptions (or management group), the skill `azure-finops-review`, the subagent `finops-reviewer`, and the monthly task `Azure FinOps - Monthly cost review` (`0 7 3 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
+| The tool `generate-azure-finops-review` with the identity's client ID and your subscriptions (or management group), the skill `azure-finops-review`, the subagent `finops-reviewer` (also with the built-in tools that save the report in the portal), and the monthly task `Azure FinOps - Monthly cost review` (`0 7 3 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
 
 **You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
 Access Administrator** on the subscriptions to review (or on the management group); and a region where Azure SRE
@@ -80,8 +80,13 @@ Checked on 22 December 2026 in a lab with version 2.0, on a new agent: deployed 
 environment ready about 3 minutes later. In the chat, `finops-reviewer` delivered the report, its data files and the
 answer with live data and coverage `ok`, for about 3 [AAU](https://learn.microsoft.com/azure/sre-agent/pricing-billing).
 The report took 136 seconds, and the budget and guardrail views together 47 seconds. The month's cost matched Cost
-Management to the cent. In Azure Cloud Shell, `-WhatIf` showed the whole plan. Version 2.1 deploys the same way, with
-the same role. With version 1.1, a second run of the script took 3 min 19 s and created no duplicates.
+Management to the cent. In Azure Cloud Shell, `-WhatIf` showed the whole plan. Updating an agent to version
+2.1 took 2 min 53 s. Version 2.2 deploys the same way, with the same role.
+
+On the same day, the reads that version 2.2 adds (the Activity Log, changes of size, the agent's own resource and AI cost by
+meter) answered without errors in the lab. **Tested only with simulated data so far:** the cost by resource of an unusual day; saving the
+report in the portal; the names of real AI models, which that subscription does not use; and the exclusions of Azure Advisor's
+configuration, which it does not have.
 
 ---
 
@@ -105,7 +110,9 @@ Azure Cost Management has every number you need, but a monthly review is not one
 | Without this use case | With this use case |
 |---|---|
 | A manual review, built in Cost Management views and spreadsheets, weeks after the month closes | The review on the 3rd of every month, in the same chat thread, with a one-line verdict |
-| "Cost went up" without the why | The change by subscription, resource group, service, region and resource, plus unusual days and month-over-month jumps with their drivers |
+| "Cost went up" without the why | The change by subscription, resource group, service, region and resource, plus unusual days and month-over-month jumps with the resource behind them and what changed just before: created, started, resized or scaled, when and by whom |
+| Actions that nobody picks up | The owner of each action, from the tags you already have, and the tag it comes from |
+| One line called *Foundry Models* on the bill | The AI spend by model and by resource, with its change on the month before |
 | Overruns discovered on the invoice | Month to date and forecast against every budget, and the subscriptions with no monthly budget (with a suggested amount) |
 | A budget email that nobody owns | The highest threshold each budget crossed, who should act, what is expected, the automation a person could approve and the resources that drive the cost |
 | Budgets with one alert, or none | Which of the five recommended alerts each budget has, and who each one notifies |
@@ -120,7 +127,7 @@ Azure Cost Management has every number you need, but a monthly review is not one
 
 - **Fewer surprises at month end.** The forecast against the budget is visible on the 3rd (and every working day with the [daily budget check](#choosing-the-cadence-monthly-weekly-or-daily)), not when the invoice arrives.
 - **A budget alert becomes a decision.** Each threshold has an owner and a next step. A forecast alert informs, an actual-cost alert decides, and production is never stopped.
-- **Savings you can act on.** Each saving has an owner location (resource group, subscription), a portal link and an action. In the lab run, the disks of 20 deallocated VMs, 2 unattached disks and an unused public IP added up to **96 USD a month**, before any commitment.
+- **Savings you can act on.** Each saving has an owner, a place (resource group, subscription), a portal link and an action. In the lab run, the disks of 20 deallocated VMs, 2 unattached disks and an unused public IP added up to **96 USD a month**, before any commitment.
 - **Explainable numbers.** Unusual days and jumps use simple statistics (median, same weekday a week before, minimum amounts), so finance and engineering can check them in Cost Management.
 - **Showback per project.** Each project sees its cost, its change, this month so far, its savings and its actions, from the tags it already has. The report says which tag it used and why, so the customer can confirm it or name another one.
 - **Chargeback readiness.** The allocation section measures the share of the cost that carries the tags you use to charge back (configurable) and lists the resource groups to fix first. It complements [case 11 - Fabric FinOps chargeback](../11-fabric-finops-chargeback/).
@@ -169,7 +176,7 @@ A pseudonymized copy of that run is in [`sample-run/`](sample-run/):
 
 Subscriptions, resource groups, resource names and every GUID were replaced with fictitious values (`Contoso Production`, `rg-network-hubs-eus`, `aks-prod-swc`). The costs are the real ones.
 
-To see everything version 2.1 writes, use [`sample-report/`](sample-report/): the same five files with **simulated data** for three invented subscriptions ([open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/15-azure-finops-monthly-review/sample-report/finops-review-simulated.html)).
+To see everything version 2.2 writes, use [`sample-report/`](sample-report/): the same five files with **simulated data** for three invented subscriptions ([open the HTML](https://marioaguileraaa.github.io/sre-agent-use-cases/15-azure-finops-monthly-review/sample-report/finops-review-simulated.html)).
 
 ## 3. How it works
 
@@ -179,20 +186,22 @@ flowchart LR
     U[Cost owner in chat<br/>/agent finops-reviewer] --> A
     A[Subagent<br/>finops-reviewer] -->|skill rules| K[Skill<br/>azure-finops-review]
     A -->|"report or query"| T[Python tool<br/>generate-azure-finops-review]
-    T -->|"Reader: 3 queries per subscription<br/>+ 1 for the project tag<br/>+ up to 2 per budget that needs action"| CM[Cost Management<br/>Query API]
+    T -->|"Reader: 3 queries per subscription<br/>+ 1 for the project tag, + 1 for AI spend<br/>+ up to 2 per budget that needs action<br/>+ 1 per unusual day"| CM[Cost Management<br/>Query API]
     T -->|"Reader"| B[Budgets, cost alerts<br/>and tag keys]
-    T -->|"Reader: 8 queries"| ARG[Azure Resource Graph<br/>resource groups and tags, idle resources,<br/>Azure Advisor cost recommendations,<br/>Azure Policy assignments and compliance]
-    T --> C[Analysis<br/>budgets and next step, trend, breakdown, projects,<br/>unusual days, jumps, savings, guardrails, allocation]
+    T -->|"Reader: 9 or 10 queries"| ARG[Azure Resource Graph<br/>resource groups and tags, idle resources,<br/>Azure Advisor cost recommendations,<br/>Azure Policy, changes of size]
+    T -->|"Reader: only the days<br/>before a cost rise"| AL[Activity Log]
+    T --> C[Analysis<br/>budgets and next step, trend, breakdown, projects,<br/>unusual days, jumps and their likely cause,<br/>owners, AI spend, savings, guardrails, allocation]
     C --> R[HTML report with a project filter<br/>+ JSON snapshot + findings CSV<br/>+ cost-by-resource CSV + cost-by-project CSV]
     R --> A
     A --> O[Answer on one screen: verdict,<br/>first budget and who acts,<br/>three actions and the links]
+    A -->|SaveReport| P[The same report<br/>on the Live Reports page<br/>of the portal]
 ```
 
 | Component | Name | What it does |
 |---|---|---|
 | Python tool | `generate-azure-finops-review` | Gets an Azure Resource Manager token with the agent managed identity, reads the sources below, analyses them and writes five files. 5 optional parameters |
 | Skill | `azure-finops-review` | Tells the agent which tool call answers which question, how to present the result, and that it must stay read only |
-| Subagent | `finops-reviewer` | Dedicated specialist with only that skill and that tool, no parallel calls |
+| Subagent | `finops-reviewer` | Dedicated specialist with only that skill and that tool, plus the three built-in tools that keep the report in the portal. No parallel calls |
 | Scheduled task | `Azure FinOps - Monthly cost review` | Runs the subagent on the 3rd of every month at 07:00 UTC, when the previous month's costs have settled |
 
 **Sources (all read-only, all with Reader):**
@@ -212,8 +221,13 @@ flowchart LR
 | 11 | Cost by resource | Same API, monthly, by resource, service and region | The month before, the review month and this month: top resources, idle savings, allocation and the cost of each project |
 | 12 | Cost behind a budget | Same API, on the subscription or resource group of the budget and with its own filter, by resource and service | What drives the budgets that need action, this period and the same days of last month (the 8 most urgent; optional) |
 | 13 | Cost by resource and project tag | Same API, monthly, by resource and the project tag (`TagKey`) | The project tag as the cost records carry it, for resources whose tag is no longer in Azure Resource Graph (optional) |
+| 14 | AI cost | Same API, monthly, by resource, meter subcategory and meter, only for the AI services and resource types | The AI spend by model, in the subscriptions that have some (optional) |
+| 15 | Cost of an unusual day | Same API, daily, by resource, only for the service that grew | The resource behind each unusual day (5 days at most; optional) |
+| 16 | This agent | Azure Resource Graph (`resources` of type `microsoft.app/agents`) | Which agent has the identity of the tool, to show what it costs (optional) |
+| 17 | Activity Log | `GET /subscriptions/{id}/providers/Microsoft.Insights/eventtypes/management/values`, for one resource group (or one resource provider) and a few days | What changed before a cost rose, for up to 5 rises and 45 seconds (optional) |
+| 18 | Changes of size | Azure Resource Graph (`resourcechanges`) | The size before and after a change, for the last 14 days (optional) |
 
-Each full review makes **8 Azure Resource Graph queries** and, per subscription, **1 budget read, 1 alert read, 1 tag-key read and 4 Cost Management queries**, plus up to 2 more for each budget that needs action. Cost Management queries run last and one at a time, because Cost Management has strict per-scope rate limits; the tool waits for `Retry-After` when it is throttled and states it in the coverage. The chat views `alerts` and `guardrails` skip everything they do not need, so they answer sooner.
+Each full review makes **9 Azure Resource Graph queries** (10 when a cost rose in the last 14 days) and, per subscription, **1 budget read, 1 alert read, 1 tag-key read and 4 Cost Management queries** (5 with AI spend), plus up to 2 more for each budget that needs action, 1 for each unusual day it explains (5 at most) and a few Activity Log reads for the causes. Cost Management queries run last and one at a time, because Cost Management has strict per-scope rate limits; the tool waits for `Retry-After` when it is throttled and states it in the coverage. The chat views `alerts`, `guardrails` and `ai` skip everything they do not need, so they answer sooner.
 
 ### Budget control
 
@@ -269,6 +283,58 @@ It also checks who requires and who inherits the cost tags `CostCenter`, `Depart
 - A guardrail for a service you do not use shows as *Not needed now* and is not a finding.
 - A policy prevents new cost. It is not a spending limit.
 
+### Why a cost rose
+
+A chart shows that the cost rose. The next question is always what changed. For the five rises with most money (unusual days, month-over-month jumps and new spend), the review looks for it:
+
+1. **Which resource.** It names the resource behind at least half of the rise, for example *Mostly aks-nodepool1-vmss*. For an unusual day it reads the cost by resource of that day, because what grew most in the month may have grown on other days. If the rise is spread over many resources, it names none.
+2. **Which days.** An unusual day has its date. For a jump, the tool finds in the daily costs the day the level changed; if the cost grew little by little, it takes the whole month. It reads the changes **from two days before**.
+3. **What changed.** It reads the [Activity Log](https://learn.microsoft.com/azure/azure-monitor/fundamentals/activity-log) of the resource group (for the nodes of an AKS cluster, also the group of the cluster): resources created, started, scaled or changed, and deployments. For the last 14 days, Azure Resource Graph also keeps [the old and the new value](https://learn.microsoft.com/azure/governance/resource-graph/changes/resource-graph-changes), so the report can say from which size to which size. A smaller size is never a cause. Failed operations do not count, nor do changes that cannot raise a cost, such as roles, tags, locks or diagnostic settings.
+4. **How sure it is**, always next to the cause:
+
+| Confidence | When |
+|---|---|
+| High | The resource behind the rise was created, started, scaled or changed to a bigger size in those days; or something was created in the group of a new cost |
+| Medium | That resource changed in another way, for example to a size that Azure's names do not let compare; or another resource of its group was created, started, resized or scaled |
+| Low | A deployment or another change in its group; or a change that was requested, but the log does not say that it finished |
+
+When the number of instances changes and it is the service that signs it, as in the nodes of an AKS cluster with autoscaling, the report says that it **scaled by itself**: it is nobody's decision, and the action is to check the usage and the limits of the autoscaling.
+
+If nothing changed, the report says **No change found: probably usage** (traffic, data, requests or hours) and proposes to check the usage. If the log could not be read, it says so. A likely cause is a lead to check with the owner, **not a proof**.
+
+The report says who made each change, as the Activity Log records it: an account, or *an application* with the start of its ID. To leave the authors out, set `SHOW_CHANGE_AUTHORS = False`.
+
+### Who answers for each action
+
+Each action that is about a place (a resource, a resource group, a subscription or a budget) names its owner when your tags say it, and **the tag it comes from**: *Owner: api-team (tag Owner of resource group rg-aks-prod)*.
+
+- The review looks for a tag that names an **owner** (`Owner`, `BusinessOwner`, `Responsable`, `Propietario`...); without one, a **team**; without it, a **cost center**; and last, a **department**. Names are compared without accents, case or separators.
+- It looks first on the resource, then on its resource group (or on the resource that manages the group, such as an AKS cluster) and last on the subscription.
+- A budget with a filter such as `CostCenter = CC-2002` answers to that value.
+- `TBD`, `none`, `unknown` and similar values do not count. Neither does `CreatedBy`: who created a resource is not always who answers for it.
+
+If no tag says it, the report shows *No owner in the tags*. It never guesses.
+
+### AI spend and the cost of this agent
+
+When a subscription has AI cost, one more query splits it by resource and meter. The section **AI spend** then shows it by **model or service**, with the input, output and cached tokens of a model together, and by resource, with its owner. Without AI cost, the section does not appear.
+
+- The name of a model comes from the meter that Azure bills: `5.4 mini cd Inp Gl 1M Tokens` is shown as *gpt-5.4-mini*. A new meter can give a name that looks odd; its cost is right.
+- It covers what Azure bills as Foundry Models, Foundry Tools, Azure OpenAI and Azure Machine Learning. Azure AI Search and GPU virtual machines stay in *Where the money goes*.
+- **Azure SRE Agent is billed as Foundry Tools too**, so the report takes it out of the AI spend and shows what this agent costs under *Coverage*. The tool recognizes the agent by its managed identity; there is nothing to configure.
+
+### The report in the portal
+
+A [Live Report](https://learn.microsoft.com/azure/sre-agent/live-reports) (preview) keeps the last review one click away, on the **Live Reports** page of the portal. After each review with live data, the subagent saves the same report there with the name *Azure FinOps review (finops-reviewer)*. The next review updates it instead of adding another one, and it never replaces a report that somebody else made.
+
+- **Who can open it:** people with the role **SRE Agent Standard User** or **SRE Agent Administrator** on the agent. *Copy link to report* gives you a link for them.
+- **It looks like the file**, without the **Print / PDF** and **Export CSV** buttons, because the viewer of the portal blocks them. Use the HTML file for both.
+- **Its data is the one of the last review.** *Reload* does not run a new one: ask for it in the chat, or wait for the scheduled task.
+- **It is an extra.** The subagent uses the built-in tools `ListReports`, `GetReport` and `SaveReport`. If one is missing or fails, you get the review as usual and the answer says that the report in the portal was not updated.
+- **A demo does not replace it.** After a `self_test` the agent saves the report only if you ask, with another name.
+
+The conversion is in [`shared/live-report`](../shared/live-report/README.md), so other cases can use it too.
+
 ### How projects are identified
 
 A project is whatever your organization tags it as. The tool finds it in three steps:
@@ -293,8 +359,8 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 | | This case | The azure-finops plugin |
 |---|---|---|
 | Made for | The monthly review: a closed month, explained, that Finance can keep | The daily look at the cost, inside the agent |
-| What you get | One offline HTML file, a JSON snapshot and three CSV files per run, and a short answer in the chat | A dashboard in the portal (a Live Report), refreshed every day, with 18 sections. Some of them need more data sources connected. Chat skills and slash commands |
-| What it covers | Cost by your own project tag, the budgets that need action and who acts, the alerts that are missing, cost guardrails in Azure Policy, savings and an action list | Cost explorer, budgets and forecasts, rightsizing, commitments, containers, AI spend, unit economics, sustainability, governance scorecards and planning |
+| What you get | One offline HTML file, a JSON snapshot and three CSV files per run, a short answer in the chat, and the last review in the portal (a Live Report) | A dashboard in the portal (a Live Report), refreshed every day, with 18 sections. Some of them need more data sources connected. Chat skills and slash commands |
+| What it covers | Cost by your own project tag, the budgets that need action and who acts, the alerts that are missing, cost guardrails in Azure Policy, the likely cause of each rise, AI spend by model, savings and an action list with owners | Cost explorer, budgets and forecasts, rightsizing, commitments, containers, AI spend, unit economics, sustainability, governance scorecards and planning |
 | Set-up | One PowerShell command creates everything | Install it from the portal, configure its connector by hand and ask *Set up FinOps for me* |
 | If the agent's outbound access is limited | Nothing to add: the tool only calls `management.azure.com` | Allow GitHub and `mcp.management.azure.com` |
 | Access | Reader | Cost Management Reader, plus Reader to see the resources |
@@ -302,7 +368,7 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 
 - **The plugin**, to follow the cost every day in the portal and explore it from many angles.
 - **This case**, for the monthly close, for decisions on budgets and guardrails, to split the cost by project, and when Finance or an auditor needs a file.
-- **Both**, for the two things. This case only adds its own tool, skill, subagent and task to the agent, and leaves the plugin's as they are.
+- **Both**, for the two things. This case only adds its own tool, skill, subagent, task and report to the agent, and leaves the plugin's as they are.
 
 ## 4. Package contents
 
@@ -318,8 +384,8 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) ([Deploy everything with one command](#deploy-everything-with-one-command-iac)) |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
-| [`tests/`](tests/) | 92 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
-| [`sample-report/`](sample-report/) | The complete output of version 2.1 with **simulated data**, written by `python tests/render_sample.py` |
+| [`tests/`](tests/) | 123 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
+| [`sample-report/`](sample-report/) | The complete output of version 2.2 with **simulated data**, written by `python tests/render_sample.py` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run (version 1.1) |
 | [`images/`](images/) | Screenshots used in this guide |
 
@@ -332,7 +398,7 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 
 | Permission the agent identity receives | Why |
 |---|---|
-| `Reader` on each subscription (or a Management Group) | Cost Management queries, budgets, cost alerts, Azure Policy, Azure Resource Graph and Azure Advisor. Reader includes the Cost Management read actions at subscription scope, [also for the alerts](https://learn.microsoft.com/azure/cost-management-billing/costs/cost-mgt-alerts-monitor-usage-spending#required-permissions-for-alerts) |
+| `Reader` on each subscription (or a Management Group) | Cost Management queries, budgets, cost alerts, Azure Policy, Azure Resource Graph, Azure Advisor and the Activity Log. Reader includes the Cost Management read actions at subscription scope, [also for the alerts](https://learn.microsoft.com/azure/cost-management-billing/costs/cost-mgt-alerts-monitor-usage-spending#required-permissions-for-alerts) |
 | Optional: `Cost Management Reader` on the same scopes | For organizations that want the cost role assigned explicitly (`-IncludeCostManagementReader`). It is not needed when the identity has Reader |
 
 Most SRE Agent identities already have **Reader** on the subscriptions they manage; the grant script checks it before assigning anything.
@@ -439,6 +505,7 @@ Optional settings (same block):
 | 48 | `SNAPSHOT_MAX_AGE_DAYS` | `90` | Disk snapshots older than this are listed for review |
 | 49 | `EXCLUDED_RESOURCE_GROUPS` | `[]` | Regexes: idle-resource and Advisor findings in these resource groups are not listed (sandboxes, disaster recovery) |
 | 50 | `LOGO_DATA_URI` | `""` | Optional `data:image/svg+xml;base64,...` logo for the report header |
+| 55 | `SHOW_CHANGE_AUTHORS` | `True` | `False` leaves out who made the changes found [behind a cost rise](#why-a-cost-rose) |
 
 Scale the two thresholds of lines 46-47 to the size of the bill: 20 and 100 suit a few thousand a month; for 100,000 a month use, for example, 200 and 2,000.
 
@@ -469,7 +536,7 @@ The screenshots show the portal on 9 December 2026 with the files of this folder
 There is no *Requirements* field and no parameter editor: the parameters come from `def main(...)`. Do not use **Generate**.
 
 ```text
-Read-only Azure cost control and monthly FinOps review of the configured subscriptions (Cost Management, budgets and cost alerts, Azure Policy, Azure Advisor and Azure Resource Graph, Reader only): the budgets that need action with who acts and the next step, cost guardrails and tag policies, last month's cost and change, month to date and forecast against the budget, where the money goes, cost per project (from a project tag it detects or you set), unusual days and month-over-month jumps, idle and orphaned resources, Advisor savings, commitment coverage and allocation readiness, with a prioritised action list. Writes an offline HTML report with a project filter, a JSON snapshot and three CSV files. Never changes anything.
+Read-only Azure cost control and monthly FinOps review of the configured subscriptions (Cost Management, budgets and cost alerts, Azure Policy, Azure Advisor, Azure Resource Graph and the Activity Log, Reader only): the budgets that need action with who acts and the next step, cost guardrails and tag policies, last month's cost and change, month to date and forecast against the budget, where the money goes, cost per project (from a project tag it detects or you set), AI spend by model, unusual days and month-over-month jumps with their likely cause, idle and orphaned resources, Advisor savings, commitment coverage and allocation readiness, with a prioritised action list and the owner of each action. Writes an offline HTML report with a project filter, a JSON snapshot and three CSV files. Never changes anything.
 ```
 
 ![Create a Python tool, Code tab: name, timeout, description and code](images/newui-code.png)
@@ -497,7 +564,7 @@ Read-only Azure cost control and monthly FinOps review of the configured subscri
 | Parameter | Values | Default | Meaning |
 |---|---|---|---|
 | `operation` | `report`, `query`, `self_test` | `report` | `report` writes the five files; `query` returns one bounded view for chat questions; `self_test` uses simulated data, with no network: the complete report or, with a view, that chat view |
-| `view` | `summary`, `actions`, `alerts`, `guardrails`, `anomalies`, `budgets`, `savings`, `resources`, `projects`, `allocation`, `coverage` | `summary` | With `query` or `self_test`. `alerts` (budgets that need action, who acts, active cost alerts) and `guardrails` (cost and tag policies) read only what they need; the others run the whole review |
+| `view` | `summary`, `actions`, `alerts`, `guardrails`, `anomalies`, `budgets`, `savings`, `resources`, `projects`, `ai`, `allocation`, `coverage` | `summary` | With `query` or `self_test`. `alerts` (budgets that need action, who acts, active cost alerts), `guardrails` (cost and tag policies) and `ai` (AI spend by model, and what this agent costs) read only what they need; the others run the whole review |
 | `limit` | 1-50 | 15 | With a view: maximum rows (answers are capped at 3,500 bytes) |
 | `project` | A project name | empty | With a view: `summary`, `actions`, `savings`, `resources` and `projects` show that project only (`Unallocated` works too) |
 | `project_tag` | A tag name, or up to 5 separated by commas | empty | The tag that names the projects for this run (for example `Proyecto` or `CostCenter`); it overrides `PROJECT_TAG_KEYS` and the detection |
@@ -545,7 +612,7 @@ Read-only Azure cost control and monthly FinOps review of the configured subscri
 - **Description:** optional. It tells the main agent when to hand work to this specialist; you can leave it empty, because this guide calls the specialist with `/agent`. If you fill it in, use the handoff description that the deploy script of Option B sets through the API:
 
 ```text
-Read-only Azure cost control and FinOps reviewer: the budgets that need action with who acts and the next step, cost guardrails in Azure Policy, and the monthly cost review of the whole environment with trend, where the money goes, cost per project, unusual days and jumps, forecast, savings (Advisor, idle and orphaned resources, commitments), allocation readiness and prioritised actions.
+Read-only Azure cost control and FinOps reviewer: the budgets that need action with who acts and the next step, cost guardrails in Azure Policy, and the monthly cost review of the whole environment with trend, where the money goes, cost per project, AI spend, unusual days and jumps with their likely cause, forecast, savings (Advisor, idle and orphaned resources, commitments), allocation readiness and prioritised actions with their owner.
 ```
 
 ![Create a custom agent: name, description and instructions](images/newui-agent.png)
@@ -564,7 +631,9 @@ Read-only Azure cost control and FinOps reviewer: the budgets that need action w
 
 **1** search · **2** expand the *PythonFunctionTool* group · **3** tick only `generate-azure-finops-review` · **4** *Close panel*.
 
-**⑮** Check the two chips and select **Create**. Choosing a skill and a tool here replaces the global defaults that the subagent would otherwise inherit.
+To keep the [report in the portal](#the-report-in-the-portal), also search and tick the built-in tools `ListReports`, `GetReport` and `SaveReport`, if your portal lists them (they are not in the picture). Without them everything else works the same; the other two ways to deploy add them for you.
+
+**⑮** Check the chips and select **Create**. Choosing a skill and a tool here replaces the global defaults that the subagent would otherwise inherit.
 
 ![Create a custom agent ready: skill and tool chips](images/newui-agent-chips.png)
 
@@ -617,7 +686,7 @@ Run the monthly Azure FinOps review and give me the report.
 
 **1** the **Agent: finops-reviewer** chip · **2** the prompt · **3** send.
 
-**⑰** When the run ends (a little over two minutes in the lab; longer with more subscriptions or more budgets that need action), the agent answers on one screen: the verdict, the budget to attend to first with who acts, the three actions that matter most and the links to the five files. Click a link to download the file.
+**⑰** When the run ends (a little over two minutes in the lab; longer with more subscriptions or more budgets that need action), the agent answers on one screen: the verdict, the budget to attend to first with who acts, the three actions that matter most with their owner, the links to the five files and where the report is in the portal. Click a link to download the file.
 
 ![Agent answer with the download links](images/17-chat-result-downloads.png)
 
@@ -631,13 +700,13 @@ For the projects, it says which tag identified them and whether it was detected 
 
 *These three pictures come from an earlier run with version 1.1, which gave all this detail in one long answer and did not have Budget control or Cost guardrails; today's portal labels may differ. Identifiers are redacted in these screenshots. The full pseudonymized answer is in [`sample-run/agent-answer.md`](sample-run/agent-answer.md).*
 
-For follow-up questions the agent calls the tool with `operation=query` and the matching view, without generating files. For example: *"Which budgets need action today, and who must act?"*, *"Which cost policies are missing?"*, *"Why did the cost go up?"*, *"Where can we save?"*, *"How much does each project cost?"*, *"What can the E-commerce web project save?"*. If your projects use a tag the tool did not pick, say so (*"our projects are in the tag Proyecto"*) and the agent runs the review again with that tag. See [Copy-ready prompts](#copy-ready-prompts).
+For follow-up questions the agent calls the tool with `operation=query` and the matching view, without generating files. For example: *"Which budgets need action today, and who must act?"*, *"Which cost policies are missing?"*, *"Why did the cost go up, and what changed?"*, *"How much do we spend on AI, by model?"*, *"Where can we save?"*, *"How much does each project cost?"*, *"What can the E-commerce web project save?"*. If your projects use a tag the tool did not pick, say so (*"our projects are in the tag Proyecto"*) and the agent runs the review again with that tag. See [Copy-ready prompts](#copy-ready-prompts).
 
 ### Reading the report
 
 The HTML is a single offline file (inline CSS, no external requests, locked down by a Content Security Policy). It opens in any browser and can be attached to the monthly cost review. The **Print / PDF** button prints it on A4 with the report colours, every hidden row expanded and a footer with the title, date and page numbers.
 
-**The pictures of this section show simulated data** (`self_test`, version 2.1). It is the report in [`sample-report/`](sample-report/); every section carries the label *Simulated data*, which a live report does not have.
+**The pictures of this section show simulated data** (`self_test`, version 2.2). It is the report in [`sample-report/`](sample-report/); every section carries the label *Simulated data*, which a live report does not have.
 
 **Overview.** The top of the report shows:
 - the headline in one sentence: last month's cost and change, the forecast for this month against the budget (or how many budgets are over or forecast to go over), and the savings found;
@@ -649,11 +718,11 @@ The HTML is a single offline file (inline CSS, no external requests, locked down
 
 ![Report overview with simulated data](images/20-report-overview.png)
 
-**What to do this month.** Up to eight actions, biggest savings and risks first. Each one has its evidence, the action in one sentence, where it is (resource group, subscription) with a portal link, and the estimated monthly saving. Budget and governance notices take two places each at most while there are other actions, so they never hide the savings.
+**What to do this month.** Up to eight actions, biggest savings and risks first. Each one has its evidence, the likely cause when it is a cost rise, the action in one sentence, where it is (resource group, subscription), its owner with the tag that says it, a portal link and the estimated monthly saving. Budget and governance notices take two places each at most while there are other actions, so they never hide the savings.
 
 ![What to do this month](images/21-report-actions.png)
 
-**Budget control.** First, **who must act now**: one card per budget that crossed a threshold, most urgent first, with actual and forecast against the recommended thresholds, who acts, what is expected, the automation a person could approve, the main cost drivers, the last alert and who was notified. A budget over 100 % in a non-production resource group names the resources that could be stopped.
+**Budget control.** First, **who must act now**: one card per budget that crossed a threshold, most urgent first, with actual and forecast against the recommended thresholds, who acts, its owner in the tags, what is expected, the automation a person could approve, the main cost drivers, the last alert and who was notified. A budget over 100 % in a non-production resource group names the resources that could be stopped.
 
 ![Budget control: who must act now](images/25-report-budgets.png)
 
@@ -677,7 +746,11 @@ Then **all the budgets** with their status, the recommended alerts that are set 
 
 ![The report filtered by one project](images/32-report-project-filter.png)
 
-**What changed.** Unusual days with their drivers, the month-to-date pace against the same days of the previous month, month-over-month jumps of services and resource groups, and services or resource groups with cost for the first time.
+**AI spend.** The cost of the AI services in the review month and so far in this one, by model or service and by resource, each with its change on the month before. It appears only when there is AI cost.
+
+![AI spend by model and by resource](images/35-report-ai.png)
+
+**What changed.** Unusual days, month-over-month jumps of services and resource groups, and services or resource groups with cost for the first time. The five with most money name the resource behind them and their [likely cause](#why-a-cost-rose), with its confidence. It also shows the month-to-date pace against the same days of the previous month.
 
 ![What changed](images/24-report-what-changed.png)
 
@@ -697,7 +770,7 @@ Then **all the budgets** with their status, the recommended alerts that are set 
 
 ![Findings register](images/28-report-register.png)
 
-**Coverage, sources and method.** Per-source status, records and seconds, the number of requests and throttling waits, the method behind every number, what is not covered, and links to the Microsoft Learn documentation. A source that could not be read is shown as a blind spot, never as a zero.
+**Coverage, sources and method.** Per-source status, records and seconds, the number of requests and throttling waits, what this agent costs, the method behind every number, what is not covered, and links to the Microsoft Learn documentation. A source that could not be read is shown as a blind spot, never as a zero.
 
 ![Coverage, sources and method](images/29-report-coverage.png)
 
@@ -706,10 +779,10 @@ The report is responsive, so it can be read on a phone: the tables become cards 
 <img src="images/30-report-mobile.png" alt="Report on a mobile phone" width="320">
 
 The other four files:
-- The **findings CSV** has one row per finding (severity, category, title, evidence, action, scope, project, monthly saving, resource ID, portal link).
+- The **findings CSV** has one row per finding (severity, category, title, evidence, likely cause, action, scope, project, owner and the tag that names it, monthly saving, resource ID, portal link).
 - The **cost-by-resource CSV** has one row per resource with the cost of the review month and the month before, the change, the type, the resource group, the subscription, the project and how it was allocated, and the region.
 - The **cost-by-project CSV** has one row per project with the cost of the review month and the month before, the change, the share, this month so far, the savings, the findings, the number of resources and resource groups, the top services and resource groups, and the tag used.
-- The **JSON snapshot** has the full result, for automation, Power BI or a comparison with the previous month. The new parts are `budget_control`, `budgets`, `cost_alerts` and `guardrails`.
+- The **JSON snapshot** has the full result, for automation, Power BI or a comparison with the previous month. Version 2 added `budget_control`, `budgets`, `cost_alerts` and `guardrails`, and version 2.2 `ai`, `agent`, and `why`, `driver` and `owner` in each rise.
 
 The budget, alert and guardrail findings are in the findings CSV too, in the categories `budget` and `governance`.
 
@@ -736,7 +809,7 @@ CSV cells are protected against formula injection.
 | Agent autonomy level | **Autonomous (Default)**: the agent only reads, there is nothing to approve |
 
 ```text
-@finops-reviewer Run the monthly Azure FinOps review (operation=report) and answer on one screen: the verdict with last month's cost and this month's forecast, the budget to attend to first with who acts and what is expected, the three actions that matter most with their estimated monthly saving, and the links to the five files once, at the end. If the data is not complete, say what is missing.
+@finops-reviewer Run the monthly Azure FinOps review (operation=report) and answer on one screen: the verdict with last month's cost and this month's forecast, the budget to attend to first with who acts and what is expected, the three actions that matter most with their owner and estimated monthly saving, and the links to the five files once, at the end. Keep the report in the portal too. If the data is not complete, say what is missing.
 ```
 
 ![Create scheduled task filled in](images/newui-task.png)
@@ -754,11 +827,11 @@ This guide schedules the review **monthly** because that is the classic FinOps c
 | Cadence | Cron (UTC) | What it gives you | Trade-off |
 |---|---|---|---|
 | **Monthly** (this guide) | `0 7 3 * *` | The authoritative review of the closed month, for finance and the monthly cost meeting | An overrun that starts on the 5th is visible on the 3rd of the next month |
-| **Weekly** (recommended for customers) | `0 7 * * 1` (Mondays) | The same report every Monday: month to date, forecast against the budget, new idle resources and jumps while you can still act this month | 4-5 runs a month instead of 1: more agent runs and Cost Management queries (4 per subscription and up to 2 per budget that needs action, each time) |
+| **Weekly** (recommended for customers) | `0 7 * * 1` (Mondays) | The same report every Monday: month to date, forecast against the budget, new idle resources and jumps while you can still act this month | 4-5 runs a month instead of 1: more agent runs and Cost Management queries (4 or 5 per subscription, up to 2 per budget that needs action and 1 per unusual day, each time) |
 | **Working days** (budget check, recommended with the monthly review) | `0 7 * * 1-5` with the prompt `@finops-reviewer Run operation=query view=alerts. Tell me only which budgets need action, who acts, what is expected and which ones are new since the last working day. If none does, answer with one line.` | The budget that crossed a threshold yesterday, with its owner and next step. On Monday it covers the weekend | About 22 short runs a month. Azure evaluates budgets once a day, so more often adds nothing |
-| **Daily** (anomaly alerts) | `0 7 * * *` with the prompt `@finops-reviewer Run operation=query view=anomalies and tell me only about unusual days of this month, with their drivers.` | Early warning of a spike two days after it happens (the time Cost Management needs to settle the day) | About 30 runs a month; the daily answer is only as fresh as Cost Management's data; keep the full report weekly or monthly |
+| **Daily** (anomaly alerts) | `0 7 * * *` with the prompt `@finops-reviewer Run operation=query view=anomalies and tell me only about unusual days of this month, with their likely cause.` | Early warning of a spike two days after it happens (the time Cost Management needs to settle the day) | About 30 runs a month; the daily answer is only as fresh as Cost Management's data; keep the full report weekly or monthly |
 
-Each full review reads Cost Management with 4 queries per subscription and up to 2 per budget that needs action, plus 8 Azure Resource Graph queries, the budgets, their alerts and the tag keys: the queries themselves are free, but every run is an agent conversation that consumes Azure SRE Agent usage, and Cost Management throttles frequent queries on the same scope. The monthly report plus the budget check on working days is a good balance to start with; add the weekly report when somebody will read it. Cost Management's own [anomaly alerts](https://learn.microsoft.com/azure/cost-management-billing/understand/analyze-unexpected-charges) are a free complement for subscription-level spikes.
+Each full review reads Cost Management with 4 queries per subscription (5 with AI spend), up to 2 per budget that needs action and 1 per unusual day (5 at most), plus 9 or 10 Azure Resource Graph queries, the budgets, their alerts, the tag keys and a few days of the Activity Log: the queries themselves are free, but every run is an agent conversation that consumes Azure SRE Agent usage, and Cost Management throttles frequent queries on the same scope. The monthly report plus the budget check on working days is a good balance to start with; add the weekly report when somebody will read it. Cost Management's own [anomaly alerts](https://learn.microsoft.com/azure/cost-management-billing/understand/analyze-unexpected-charges) are a free complement for subscription-level spikes.
 
 ## How the numbers are calculated
 
@@ -779,6 +852,10 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | Guardrail state | The strongest assignment wins: *Deny*, *Modify*, *Audit*, *Not enforced*, *Disabled*. Coverage counts the reviewed subscriptions under the assignment scope, without the excluded ones. Resources that do not comply come from the last Azure Policy evaluation; a resource that fails several policies counts once in the total |
 | Unusual day | More than 25 % above the median of the previous 14 days, at least `ANOMALY_MIN_DAILY_DELTA` higher, and at least 20 % above the same weekday a week before. The drivers are the services that grew most against their own median |
 | Month-over-month jump | A service or resource group that grew at least 20 % and `MOM_MIN_DELTA` from the previous month. *New*: cost this month and none in the three months before |
+| Likely cause | For the 5 rises with most money. The resource behind it grew at least half of the rise: in the month, or on that day for an unusual day. The changes come from the Activity Log, from 2 days before the rise began (for new spend, from the start of the month) and, for the last 14 days, from `resourcechanges`. The clearest one wins: first the confidence, then the kind of change (created, resized, scaled, started, deployed, changed), then the latest |
+| Owner | The first tag found, in this order: owner, team, cost center, department; and for each one: the resource, its resource group, the resource that manages the group, the subscription |
+| AI spend | The cost of the services Foundry Models, Foundry Tools, Azure OpenAI, Azure AI services and Azure Machine Learning, and of their resource types, without Azure SRE Agent. The total and the resources come from the cost by resource; the models, from the meters |
+| Cost of this agent | The cost of the agent that has the identity of the tool. Its Log Analytics and Application Insights are not included |
 | Idle and orphaned resources | Found in Azure Resource Graph; the saving is what the resource cost in the review month (for a deallocated VM, its disks). Disaster-recovery replica disks are not listed as unattached |
 | Advisor | Only open recommendations. The ones that are completed, postponed, dismissed or already tracked do not count, nor those that [Advisor's own configuration](https://learn.microsoft.com/azure/advisor/advisor-get-started#configure-recommendations) leaves out (excluded subscriptions and resource groups, CPU threshold); the report says how many. The amount is Advisor's monthly estimate; without one, its daily saving at your prices × 365 / 12 and, last, the one at list price, marked as such; without any, the resource's cost last month if it is idle. Microsoft says that Advisor's right-sizing and shutdown savings [use retail rates](https://learn.microsoft.com/azure/advisor/advisor-how-to-calculate-total-cost-savings#understand-cost-savings), so your discount can make them smaller. If Advisor and the idle checks flag the same resource, it counts once (the larger saving) and the row says *Advisor agrees* |
 | Commitments | Advisor's reservation and savings plan options are alternatives: per subscription only the best 1-year option counts, estimated from the last 30 days of use when Advisor has it. What it only offers at 3 years is listed apart and never added. Coverage = cost on reservations or savings plans / commitment-eligible compute |
@@ -793,9 +870,10 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 - [ ] The tool test with `operation=query`, `view=summary` returns `status: ok` and complete coverage.
 - [ ] `view=alerts` lists the same budgets you see in Cost Management > Budgets, and `view=guardrails` the cost policies you see in Azure Policy.
 - [ ] The skill has only the `generate-azure-finops-review` tool.
-- [ ] The subagent has only that skill and that tool.
+- [ ] The subagent has only that skill and that tool, plus the built-in `ListReports`, `GetReport` and `SaveReport`.
 - [ ] The chat run returns the five links and the coverage is **ok** (or partial with a clear reason).
 - [ ] *Cost by project* uses the tag your teams use for projects; if not, set `PROJECT_TAG_KEYS` (line 44) or `--project-tag`.
+- [ ] The **Live Reports** page of the portal has *Azure FinOps review (finops-reviewer)*, and a second run updates it instead of adding another one.
 - [ ] The monthly scheduled task exists (day 3, 07:00 UTC), uses the same chat thread and is enabled.
 - [ ] `ALLOCATION_TAGS` lists your real chargeback tags, and the thresholds of lines 46-47 fit the size of your bill.
 - [ ] After the first month, review the actions with the cost owners and add sandboxes or disaster-recovery resource groups to `EXCLUDED_RESOURCE_GROUPS`.
@@ -822,15 +900,19 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | The wrong tag was picked for the projects | Another tag covers more cost or has a better name | Set `PROJECT_TAG_KEYS`, or ask the agent to use your tag (`project_tag`) for one run |
 | A project's past months look low | Resources deleted before the review have no tag in Azure Resource Graph | Expected; the cost-record tag step catches them when Cost Management recorded the tag; tag inheritance in Cost Management helps |
 | HTTP 401/403 in the deploy script | Your user lacks the SRE Agent roles | Assign **SRE Agent Administrator** (or **SRE Agent Author** + **SRE Agent Standard User**) on the agent; Azure Owner does not replace them |
-| The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill and that tool |
+| The agent rewrites the report or does not show links | Subagent without the skill, or other tools selected | Check steps ⑬-⑭: only that skill, that tool and the three built-in ones for the report in the portal |
+| The answer says that the report in the portal was not updated | The subagent lacks `ListReports`, `GetReport` or `SaveReport`, or several reports have the same name | Run the one-command deployment again or add the tools in step ⑭. On **Live Reports**, delete the repeated ones (SRE Agent Administrator) |
+| *The Activity Log could not be read* | The identity has a cost role but not Reader | Step 3 |
+| *No change found: probably usage*, but something did change | The change was in another resource group, more than two days before, or inside the resource (code, data, queries) | Start with the resource that the report names |
+| *No owner in the tags* | Neither the resource, nor its group, nor its subscription has a tag that names an owner, a team, a cost center or a department | Add `Owner` to the resource group |
 
 ## Security and limits
 
 - **Read only by design.** The code has a fixed allowlist:
   - `POST` only to the Azure Resource Graph query endpoint and to the Cost Management query endpoint of each configured subscription and its resource groups;
-  - `GET` only to the Consumption budgets of the configured subscriptions and Management Group, and to the cost alerts and the Consumption tag keys of the configured subscriptions.
+  - `GET` only to the Consumption budgets of the configured subscriptions and Management Group, and to the cost alerts, the Consumption tag keys and the Activity Log of the configured subscriptions.
 
-  With Reader it cannot create, modify, stop or delete anything (budgets, alerts, policies, tags, resources, reservations, savings plans), and the instructions forbid it even if a user asks.
+  With Reader it cannot create, modify, stop or delete anything (budgets, alerts, policies, tags, resources, reservations, savings plans), and the instructions forbid it even if a user asks. The only thing the agent writes is its own report on the Live Reports page.
 - **No added Azure cost.** No exports, storage accounts, Log Analytics workspaces or other resources. The API calls are free.
 - **No secrets.** Tokens come from the agent managed identity at run time and are never printed or stored. The tool works with the Azure SRE Agent identity sidecar tokens.
 - **Estimates, not commitments.** Savings are monthly estimates. Reservations and savings plans are financial decisions for the finance team; the report presents Advisor's options and never recommends buying both.
@@ -840,7 +922,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
   - custom copies of the built-in policies, and the exemptions of each policy;
   - the cost drivers and the alerts of a budget defined on a management group (its status and next step are reviewed);
   - usage inside resources (idle databases, oversized clusters) beyond what Azure Advisor reports.
-- **Data handling.** The files contain costs, resource names and IDs, and the email addresses that your budgets notify. Treat them as internal confidential data. The chat answers count those addresses and do not list them.
+- **Data handling.** The files and the report in the portal contain costs, resource names and IDs, the owners in your tags, who made the changes behind a cost rise (unless `SHOW_CHANGE_AUTHORS = False`) and the email addresses that your budgets notify. Treat them as internal confidential data. The chat answers count those addresses and do not list them.
 - **Screenshots.** The report pictures show simulated data. The portal and chat screenshots come from a Microsoft lab tenant; subscriptions, resource names and identifiers are pseudonymized or redacted. The portal screenshots of steps 5-7 show the portal on 9 December 2026 (the CONFIGURE-lines view on 16 November 2026) and were taken without saving anything; the chat answers come from an earlier run.
 
 ## Copy-ready prompts
@@ -851,7 +933,9 @@ In the chat, select the subagent first (**New chat** → `/agent` → `finops-re
 |---|---|
 | Monthly review | `@finops-reviewer Run the monthly Azure FinOps review and give me the report.` |
 | What to do first | `@finops-reviewer What should we do first this month to reduce the Azure bill?` |
-| Why it went up | `@finops-reviewer Why did our Azure cost go up last month?` |
+| Why it went up | `@finops-reviewer Why did our Azure cost go up last month, and what changed?` |
+| AI spend | `@finops-reviewer How much do we spend on AI, by model and by resource?` |
+| Cost of the agent | `@finops-reviewer How much does this agent cost?` |
 | Unusual days | `@finops-reviewer Were there any unusual cost days this month?` |
 | Budgets that need action | `@finops-reviewer Which budgets need action today? Tell me the threshold each one crossed, who must act, what is expected and what drives the cost.` |
 | Alerts that are missing | `@finops-reviewer Which budgets lack the recommended alerts, and who is notified in each one?` |
@@ -879,7 +963,9 @@ In the chat, select the subagent first (**New chat** → `/agent` → `finops-re
 - [Create and manage budgets](https://learn.microsoft.com/azure/cost-management-billing/costs/tutorial-acm-create-budgets) and [cost alerts](https://learn.microsoft.com/azure/cost-management-billing/costs/cost-mgt-alerts-monitor-usage-spending)
 - [Azure Policy built-in definitions](https://learn.microsoft.com/azure/governance/policy/samples/built-in-policies) and [assignment structure](https://learn.microsoft.com/azure/governance/policy/concepts/assignment-structure)
 - [Azure Advisor cost recommendations](https://learn.microsoft.com/azure/advisor/advisor-cost-recommendations)
-- [Azure Resource Graph](https://learn.microsoft.com/azure/governance/resource-graph/overview)
+- [Azure Resource Graph](https://learn.microsoft.com/azure/governance/resource-graph/overview) and its [resource changes](https://learn.microsoft.com/azure/governance/resource-graph/changes/resource-graph-changes)
+- [Activity Log](https://learn.microsoft.com/azure/azure-monitor/fundamentals/activity-log)
+- [Live Reports in Azure SRE Agent](https://learn.microsoft.com/azure/sre-agent/live-reports)
 - [Tag inheritance in Cost Management](https://learn.microsoft.com/azure/cost-management-billing/costs/enable-tag-inheritance)
 - [Use tags to organize your Azure resources](https://learn.microsoft.com/azure/azure-resource-manager/management/tag-resources)
 - [Identify anomalies and unexpected changes in cost](https://learn.microsoft.com/azure/cost-management-billing/understand/analyze-unexpected-charges)
