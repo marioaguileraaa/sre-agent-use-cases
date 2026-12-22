@@ -14,7 +14,7 @@ The agent **never changes anything**. It tells you where the money goes and what
 
 A real run in a Microsoft lab with version 1.1 (names and identifiers pseudonymized, costs real) found: **October 5,051 USD, up 8.9 %** on September; November heading for **4,847 USD, 129 % of the 3,750 USD budget**; **26 savings opportunities**; the `Project` tag, **detected automatically**, allocates **98.4 % of the cost to 6 projects**. Verdict: **Action required**. [All its results](#2-what-it-solves-and-business-value).
 
-> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. **Version 2.2.1** corrects the likely cause: when Azure does not let the review read the cost by resource of a day, or a rise is spread over several resources, it names no change and nobody, and the answer says what was not read. If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
+> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. **Version 2.2.1** corrects the likely cause: when Azure does not let the review read the cost by resource of a day, or a rise is spread over several resources, it names no change and nobody, and the answer says what was not read. **Version 2.2.2** corrects the idle resources: a VM that was off when the review ran, such as one that stops every evening, counts only if it had [no compute cost](#idle-and-orphaned-resources). If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
 
 ## Contents
 
@@ -210,7 +210,7 @@ flowchart LR
 |---|---|---|---|
 | 1 | Subscriptions and resource groups | `POST .../providers/Microsoft.ResourceGraph/resources` (`resourcecontainers`) | Names, resource group and subscription tags (tag inheritance, projects), and which groups are managed by another resource (AKS node resource groups) |
 | 2 | Resource tags | Azure Resource Graph (`resources` with tags) | Allocation readiness and the project of each resource |
-| 3 | Idle and orphaned resources | Azure Resource Graph, one query | Unattached disks, unassociated public IPs, VMs stopped but not deallocated, deallocated VMs, empty App Service plans, orphaned NICs, old snapshots, load balancers without backends, NAT gateways without subnets |
+| 3 | Idle and orphaned resources | Azure Resource Graph, one query | Unattached disks and since when, unassociated public IPs, VMs stopped but not deallocated, deallocated VMs, empty App Service plans, orphaned NICs, old snapshots, load balancers without backends, NAT gateways without subnets |
 | 4 | Azure Advisor cost recommendations | Azure Resource Graph (`advisorresources`) | Right-sizing, shutdown, reservations and savings plans, with Advisor's monthly estimate |
 | 5 | Budgets | `GET .../providers/Microsoft.Consumption/budgets` (subscription and management group) | Amount, spend, Azure's forecast, filter, alert thresholds and who they notify. The list of a subscription includes the budgets of its resource groups |
 | 6 | Cost alerts | `GET /subscriptions/{id}/providers/Microsoft.CostManagement/alerts` | The alerts Azure raised and nobody dismissed, with the day they were raised |
@@ -323,6 +323,18 @@ Each action that is about a place (a resource, a resource group, a subscription 
 
 If no tag says it, the report shows *No owner in the tags*. It never guesses.
 
+### Idle and orphaned resources
+
+The review runs at one moment, and a machine that is off at 07:00 can be in use every day. So being off or loose while the review runs is not enough to count as waste:
+
+| What it finds | When it counts as a saving | Otherwise |
+|---|---|---|
+| **Deallocated VM** | Without compute cost this month. With fewer than 7 settled days in the month, without it in the month before either. The row shows the proof: *Deallocated and no compute cost since 1 Oct 2026*. The saving is only its disks, because its compute costs nothing while it is deallocated | With compute cost, the VM is in use: it is not listed, and a note says how many there are. If that cost could not be read, the row says *to check*, without an amount |
+| **VM stopped, not deallocated** | Never. It pays for compute both on and stopped, so its cost does not say since when it has been stopped | It stays in the list, with *up to* what it cost last month and the advice to deallocate it |
+| **Unattached disk** | Loose for 7 days or more. The row says since when, if Azure keeps the date | With fewer days, *to check*, with *up to* what it cost last month: a Kubernetes volume or a VM that is being rebuilt can leave a disk loose for some hours |
+
+The other checks (empty App Service plans, load balancers without backends, NAT gateways without subnets, unassociated public IPs, old snapshots and orphaned network interfaces) depend on the configuration and not on the time of day. One case to look at: when somebody [stops an Azure Firewall](https://learn.microsoft.com/azure/virtual-network/ip-services/virtual-network-public-ip-address), its public IP stays unassociated until it starts again.
+
 ### AI spend and the cost of this agent
 
 When a subscription has AI cost, one more query splits it by resource and meter. The section **AI spend** then shows it by **model or service**, with the input, output and cached tokens of a model together, and by resource, with its owner. Without AI cost, the section does not appear.
@@ -392,7 +404,7 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) ([Deploy everything with one command](#deploy-everything-with-one-command-iac)) |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
-| [`tests/`](tests/) | 129 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
+| [`tests/`](tests/) | 133 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
 | [`sample-report/`](sample-report/) | The complete output of version 2.2 with **simulated data**, written by `python tests/render_sample.py` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run (version 1.1) |
 | [`images/`](images/) | Screenshots used in this guide |
@@ -762,7 +774,7 @@ Then **all the budgets** with their status, the recommended alerts that are set 
 
 ![What changed](images/24-report-what-changed.png)
 
-**Savings.** The monthly total without double counting, split into commitments, Advisor recommendations and idle or orphaned resources. Then the commitment coverage of eligible compute and Advisor's commitment options (reservations and savings plans are alternatives, so only the best counts), the idle and orphaned resources with what they cost last month, and Advisor's other cost recommendations.
+**Savings.** The monthly total without double counting, split into commitments, Advisor recommendations and idle or orphaned resources. Then the commitment coverage of eligible compute and Advisor's commitment options (reservations and savings plans are alternatives, so only the best counts), the idle and orphaned resources with their proof and what they cost last month, and Advisor's other cost recommendations.
 
 ![Savings](images/26-report-savings.png)
 
@@ -864,7 +876,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | Owner | The first tag found, in this order: owner, team, cost center, department; and for each one: the resource, its resource group, the resource that manages the group, the subscription |
 | AI spend | The cost of the services Foundry Models, Foundry Tools, Azure OpenAI, Azure AI services and Azure Machine Learning, and of their resource types, without Azure SRE Agent. The total and the resources come from the cost by resource; the models, from the meters |
 | Cost of this agent | The cost of the agent that has the identity of the tool. Its Log Analytics and Application Insights are not included |
-| Idle and orphaned resources | Found in Azure Resource Graph; the saving is what the resource cost in the review month (for a deallocated VM, its disks). Disaster-recovery replica disks are not listed as unattached |
+| Idle and orphaned resources | Found in Azure Resource Graph; the saving is what the resource cost in the review month. A state that can change in hours is not enough proof: see [Idle and orphaned resources](#idle-and-orphaned-resources). Disaster-recovery replica disks are not listed as unattached |
 | Advisor | Only open recommendations. The ones that are completed, postponed, dismissed or already tracked do not count, nor those that [Advisor's own configuration](https://learn.microsoft.com/azure/advisor/advisor-get-started#configure-recommendations) leaves out (excluded subscriptions and resource groups, CPU threshold); the report says how many. The amount is Advisor's monthly estimate; without one, its daily saving at your prices × 365 / 12 and, last, the one at list price, marked as such; without any, the resource's cost last month if it is idle. Microsoft says that Advisor's right-sizing and shutdown savings [use retail rates](https://learn.microsoft.com/azure/advisor/advisor-how-to-calculate-total-cost-savings#understand-cost-savings), so your discount can make them smaller. If Advisor and the idle checks flag the same resource, it counts once (the larger saving) and the row says *Advisor agrees* |
 | Commitments | Advisor's reservation and savings plan options are alternatives: per subscription only the best 1-year option counts, estimated from the last 30 days of use when Advisor has it. What it only offers at 3 years is listed apart and never added. Coverage = cost on reservations or savings plans / commitment-eligible compute |
 | Allocation | Cost of the review month by resource, joined with the resource's tags in Azure Resource Graph today; resource group and subscription tags count when `TAG_INHERITANCE = True`. Cost not linked to a resource counts as untagged |

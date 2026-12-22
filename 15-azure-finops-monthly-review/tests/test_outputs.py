@@ -253,7 +253,7 @@ class ContractTests(unittest.TestCase):
                                ("bs_", ("over", "forecast_over", "risk", "ok", "ended", "not_started")),
                                ("lvl_", ("management_group", "subscription", "resource_group", "tag", "filter")), ("st_", ("complete", "partial", "denied", "error", "skipped", "not_configured", "simulated")),
                                ("cat_", ("budget", "anomaly", "savings", "commitment", "allocation", "governance", "hygiene", "data")),
-                               ("why_", tuple(self.tool.CHANGE_RANK) + ("auto", "none", "partial", "unread")), ("conf_", ("high", "medium", "low")), ("gap_", ("advisor", "idle", "none", "part")),
+                               ("why_", tuple(self.tool.CHANGE_RANK) + ("auto", "none", "partial", "unread")), ("conf_", ("high", "medium", "low")), ("gap_", ("advisor", "idle", "cost", "none", "part")), ("a_idle_check_", ("deallocated_vm", "unattached_disk")),
                                ("metric_", ("AmortizedCost", "ActualCost")), ("pm_", ("OnDemand", "Reservation", "SavingsPlan", "Spot"))):
             for value in values:
                 self.assertIn(prefix + value, self.tool.TEXT)

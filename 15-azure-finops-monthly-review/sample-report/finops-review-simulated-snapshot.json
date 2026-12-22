@@ -1,6 +1,6 @@
 {
  "tool": "generate-azure-finops-review",
- "version": "2.2.1",
+ "version": "2.2.2",
  "generated_utc": "2026-12-22T07:00:00Z",
  "provenance": "SIMULATED",
  "status": "ok",
@@ -3461,27 +3461,11 @@
   }
  },
  "savings": {
-  "total": 667.65,
-  "idle": 311.65,
+  "total": 529.65,
+  "idle": 173.65,
   "advisor": 118.0,
   "commitments": 238.0,
   "items": [
-   {
-    "source": "idle",
-    "check": "stopped_vm",
-    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-    "name": "vm-dev-build01",
-    "rg": "rg-dev-apps",
-    "sub": "Contoso Development",
-    "type": "Virtual machine",
-    "region": "westeurope",
-    "detail": "Standard_D4s_v5",
-    "cost": 138.0,
-    "saving": 138.0,
-    "also": [],
-    "project_id": "p4",
-    "project": "Developer tools"
-   },
    {
     "source": "advisor",
     "check": "advisor",
@@ -3513,6 +3497,9 @@
     "detail": "S1 · Standard",
     "cost": 71.88,
     "saving": 71.88,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p2",
     "project": "E-commerce web"
@@ -3529,6 +3516,9 @@
     "detail": "Standard",
     "cost": 32.32,
     "saving": 32.32,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p0",
     "project": "Shared platform"
@@ -3542,9 +3532,12 @@
     "sub": "Contoso Development",
     "type": "Managed disk",
     "region": "westeurope",
-    "detail": "128 GB · Premium_LRS",
+    "detail": "128 GB · Premium_LRS · unattached since 9 Aug 2026",
     "cost": 19.81,
     "saving": 19.81,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [
      "advisor"
     ],
@@ -3563,6 +3556,9 @@
     "detail": "Standard",
     "cost": 16.92,
     "saving": 16.92,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p0",
     "project": "Shared platform"
@@ -3576,9 +3572,12 @@
     "sub": "Contoso Development",
     "type": "Virtual machine",
     "region": "westeurope",
-    "detail": "Standard_B2ms · disks only",
+    "detail": "Standard_B2ms · Deallocated and no compute cost since 1 Oct 2026 · disks only",
     "cost": 11.99,
     "saving": 11.99,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p4",
     "project": "Developer tools"
@@ -3592,9 +3591,12 @@
     "sub": "Contoso Production",
     "type": "Managed disk",
     "region": "westeurope",
-    "detail": "64 GB · Premium_LRS · Kubernetes volume",
+    "detail": "64 GB · Premium_LRS · unattached since 2 Nov 2026 · Kubernetes volume",
     "cost": 10.83,
     "saving": 10.83,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p1",
     "project": "Customer API"
@@ -3611,6 +3613,9 @@
     "detail": "214 d · 256 GB",
     "cost": 6.3,
     "saving": 6.3,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p0",
     "project": "Shared platform"
@@ -3627,9 +3632,31 @@
     "detail": "Standard",
     "cost": 3.6,
     "saving": 3.6,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p7",
     "project": "Load testing"
+   },
+   {
+    "source": "idle",
+    "check": "stopped_vm",
+    "id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
+    "name": "vm-dev-build01",
+    "rg": "rg-dev-apps",
+    "sub": "Contoso Development",
+    "type": "Virtual machine",
+    "region": "westeurope",
+    "detail": "Standard_D4s_v5 · stopped when the review ran",
+    "cost": 138.0,
+    "saving": 0.0,
+    "to_check": true,
+    "up_to": 138.0,
+    "cost_known": true,
+    "also": [],
+    "project_id": "p4",
+    "project": "Developer tools"
    },
    {
     "source": "idle",
@@ -3643,11 +3670,22 @@
     "detail": "",
     "cost": 0.0,
     "saving": 0.0,
+    "to_check": false,
+    "up_to": null,
+    "cost_known": true,
     "also": [],
     "project_id": "p0",
     "project": "Shared platform"
    }
   ],
+  "vms_in_use": {
+   "names": [
+    "vm-dev-app01"
+   ],
+   "months": [
+    "2026-12"
+   ]
+  },
   "advisor_left_out": {
    "completed": 2,
    "postponed": 1
@@ -4761,14 +4799,14 @@
      "rule": 400.69
     },
     "variant": true,
-    "savings": 267.99,
-    "savings_idle": 149.99,
+    "savings": 129.99,
+    "savings_idle": 11.99,
     "savings_advisor": 118.0,
     "findings": 4,
     "actions": [
      "abaa5c12",
-     "b550819a",
      "991d55b9",
+     "b550819a",
      "c57f36e4"
     ],
     "top_resources": [
@@ -5368,23 +5406,6 @@
    "owner_source": ""
   },
   {
-   "id": "b550819a",
-   "severity": "high",
-   "category": "savings",
-   "title": "VM stopped, not deallocated: vm-dev-build01",
-   "evidence": "Virtual machine · Standard_D4s_v5 · 138.00 USD a month",
-   "action": "Deallocate the VM (Stop in the portal) or delete it: a VM stopped from the OS still pays for compute.",
-   "scope": "resource group rg-dev-apps (subscription Contoso Development)",
-   "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-   "saving": 138.0,
-   "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-   "project_id": "p4",
-   "project": "Developer tools",
-   "owner": "dev-team",
-   "cause": "",
-   "owner_source": "tag Owner of resource group rg-dev-apps"
-  },
-  {
    "id": "991d55b9",
    "severity": "high",
    "category": "savings",
@@ -5674,11 +5695,28 @@
    "owner_source": "No owner in the tags"
   },
   {
+   "id": "b550819a",
+   "severity": "medium",
+   "category": "savings",
+   "title": "VM stopped, not deallocated: vm-dev-build01",
+   "evidence": "Virtual machine · Standard_D4s_v5 · stopped when the review ran · up to 138.00 USD a month",
+   "action": "Deallocate the VM (Stop in the portal) or delete it: a VM stopped from the OS still pays for compute.",
+   "scope": "resource group rg-dev-apps (subscription Contoso Development)",
+   "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
+   "saving": null,
+   "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
+   "project_id": "p4",
+   "project": "Developer tools",
+   "owner": "dev-team",
+   "cause": "",
+   "owner_source": "tag Owner of resource group rg-dev-apps"
+  },
+  {
    "id": "478db944",
    "severity": "low",
    "category": "savings",
    "title": "Unattached disk: disk-sandbox-old",
-   "evidence": "Managed disk · 128 GB · Premium_LRS · 19.81 USD a month",
+   "evidence": "Managed disk · 128 GB · Premium_LRS · unattached since 9 Aug 2026 · 19.81 USD a month",
    "action": "Snapshot it if the data matters, then delete the disk.",
    "scope": "resource group rg-dev-sandbox (subscription Contoso Development)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-sandbox/providers/microsoft.compute/disks/disk-sandbox-old",
@@ -5712,7 +5750,7 @@
    "severity": "low",
    "category": "savings",
    "title": "Deallocated VM: vm-dev-old",
-   "evidence": "Virtual machine · Standard_B2ms · disks only · 11.99 USD a month",
+   "evidence": "Virtual machine · Standard_B2ms · Deallocated and no compute cost since 1 Oct 2026 · disks only · 11.99 USD a month",
    "action": "Confirm it is still needed; if not, delete the VM and its disks. Its disks keep billing while it is deallocated.",
    "scope": "resource group rg-dev-apps (subscription Contoso Development)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-old",
@@ -5729,7 +5767,7 @@
    "severity": "low",
    "category": "savings",
    "title": "Unattached disk: pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a",
-   "evidence": "Managed disk · 64 GB · Premium_LRS · Kubernetes volume · 10.83 USD a month",
+   "evidence": "Managed disk · 64 GB · Premium_LRS · unattached since 2 Nov 2026 · Kubernetes volume · 10.83 USD a month",
    "action": "Snapshot it if the data matters, then delete the disk.",
    "scope": "resource group rg-aks-prod (subscription Contoso Production)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a1/resourcegroups/rg-aks-prod/providers/microsoft.compute/disks/pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a",
@@ -5764,7 +5802,7 @@
    "category": "savings",
    "title": "Unassociated public IP: pip-loadtest-02",
    "evidence": "Public IP address · Standard · 3.60 USD a month",
-   "action": "Delete the public IP or attach it to the workload that needs it.",
+   "action": "Delete the public IP or attach it to the workload that needs it. First make sure that it is not the address of a firewall that is stopped outside working hours.",
    "scope": "resource group rg-test-perf (subscription Contoso Development)",
    "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-test-perf/providers/microsoft.network/publicipaddresses/pip-loadtest-02",
    "saving": 3.6,
@@ -5880,23 +5918,6 @@
    "owner_source": ""
   },
   {
-   "id": "b550819a",
-   "severity": "high",
-   "category": "savings",
-   "title": "VM stopped, not deallocated: vm-dev-build01",
-   "evidence": "Virtual machine · Standard_D4s_v5 · 138.00 USD a month",
-   "action": "Deallocate the VM (Stop in the portal) or delete it: a VM stopped from the OS still pays for compute.",
-   "scope": "resource group rg-dev-apps (subscription Contoso Development)",
-   "resource_id": "/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-   "saving": 138.0,
-   "link": "https://portal.azure.com/#@/resource/subscriptions/00000000-0000-0000-0000-0000000000a2/resourcegroups/rg-dev-apps/providers/microsoft.compute/virtualmachines/vm-dev-build01",
-   "project_id": "p4",
-   "project": "Developer tools",
-   "owner": "dev-team",
-   "cause": "",
-   "owner_source": "tag Owner of resource group rg-dev-apps"
-  },
-  {
    "id": "991d55b9",
    "severity": "high",
    "category": "savings",
@@ -5980,6 +6001,23 @@
    "owner": "network-team",
    "cause": "",
    "owner_source": "tag owner of nat-hub-unused"
+  },
+  {
+   "id": "02dc5949",
+   "severity": "medium",
+   "category": "allocation",
+   "title": "36% of the cost misses at least one allocation tag (CostCenter, Owner, Environment)",
+   "evidence": "2,403.05 USD of 6,595.07 USD in November.",
+   "action": "Tag the resource groups listed under Allocation readiness, starting with MC_rg-aks-prod_aks-prod-weu_westeurope, or enable tag inheritance in Cost Management.",
+   "scope": "",
+   "resource_id": "",
+   "saving": null,
+   "link": "",
+   "project_id": "",
+   "project": "",
+   "owner": "",
+   "cause": "",
+   "owner_source": ""
   }
  ],
  "verdict": {
@@ -5987,21 +6025,21 @@
   "label": "Action required",
   "counts": {
    "critical": 1,
-   "high": 6,
-   "medium": 13,
+   "high": 5,
+   "medium": 14,
    "low": 9,
    "info": 1
   },
   "partial": false,
   "detail": [
    "3 budgets over or forecast over",
-   "668 USD/month to recover",
+   "530 USD/month to recover",
    "7 anomalies"
   ]
  },
  "headline": {
-  "html": "November cost <b>6,595 USD</b>, up <b>16%</b> on October. December is heading for <b>6,846 USD</b>; 3 of 8 budgets are over or forecast to go over. <b>11</b> savings opportunities add up to about <b>668 USD</b> a month.",
-  "text": "November cost 6,595 USD, up 16% on October. December is heading for 6,846 USD; 3 of 8 budgets are over or forecast to go over. 11 savings opportunities add up to about 668 USD a month."
+  "html": "November cost <b>6,595 USD</b>, up <b>16%</b> on October. December is heading for <b>6,846 USD</b>; 3 of 8 budgets are over or forecast to go over. <b>10</b> savings opportunities add up to about <b>530 USD</b> a month.",
+  "text": "November cost 6,595 USD, up 16% on October. December is heading for 6,846 USD; 3 of 8 budgets are over or forecast to go over. 10 savings opportunities add up to about 530 USD a month."
  },
  "coverage": {
   "status": "ok",
@@ -6035,7 +6073,7 @@
     "scope": "",
     "status": "simulated",
     "pages": 1,
-    "records": 11,
+    "records": 12,
     "seconds": 0.0,
     "notes": "",
     "errors": []

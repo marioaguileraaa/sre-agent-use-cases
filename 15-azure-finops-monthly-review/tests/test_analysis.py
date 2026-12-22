@@ -1,5 +1,5 @@
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from support import SUB_A, budget, configure, empty_raw, load_tool, now
 
@@ -206,6 +206,65 @@ class AnalysisTests(unittest.TestCase):
         snapshot = self.tool.build_snapshot(self.raw(resources=resources, idle=idle), self.config, self.periods, now(), {})
         nic_finding = next(f for f in snapshot["findings"] if "nic1" in f["title"])
         self.assertEqual((nic_finding["severity"], nic_finding["category"]), ("info", "hygiene"))
+
+    def vm_off_now(self, day, compute, status="complete", check="deallocated_vm", **item):
+        """The review of a VM that is off while it runs, with one disk of 7.50 USD a month. compute: what the VM cost in each month."""
+        vm, disk = rid("rg-a", "microsoft.compute/virtualmachines", "vm1"), rid("rg-a", "microsoft.compute/disks", "vm1_os")
+        periods = self.tool.review_periods(date(2026, 11, day))
+        rows = [dict(resource(month, vm, cost), ServiceName="Virtual Machines") for month, cost in compute.items()] + [dict(resource("2026-10", disk, 7.5), ServiceName="Storage")]
+        raw = self.raw(daily=daily_rows(periods["daily_start"], periods["today"], 100.0), resources=rows,
+                       idle=[{"id": vm, "name": "vm1", "resourceGroup": "rg-a", "subscriptionId": SUB_A, "check": check, "vmSize": "Standard_D4s_v5", "osDisk": disk, "dataDisks": [], **item}],
+                       receipts=[dict(self.tool.receipt("cost_resources", "src_cost_resources"), status=status)])
+        raw["cost"][SUB_A].update(resources_status=status, resources=rows if status in ("complete", "partial") else None)
+        snapshot = self.tool.build_snapshot(raw, self.config, periods, datetime(2026, 11, day, 7, tzinfo=timezone.utc), {})
+        return snapshot, next((f for f in snapshot["findings"] if "vm1" in f["title"]), None)
+
+    def test_a_vm_that_stops_every_evening_is_in_use_and_not_waste(self):
+        for day, compute, months in ((20, {"2026-09": 300.0, "2026-10": 324.0, "2026-11": 180.0}, "this month, so it is in use"),
+                                     (3, {"2026-09": 300.0, "2026-10": 324.0}, "this month or in October, so it is in use"),  # early in the month, the one before counts too
+                                     (20, {"2026-11": 0.0}, "this month, so it is in use")):  # hours covered by a reservation, with the invoice view of the cost
+            with self.subTest(day=day, compute=compute):
+                snapshot, finding = self.vm_off_now(day, compute)
+                self.assertEqual((finding, snapshot["savings"]["total"], snapshot["savings"]["items"], snapshot["savings"]["vms_in_use"]["names"]), (None, 0, [], ["vm1"]))
+                self.assertIn(f"1 VM was off when the review ran and is not in this list: it had compute cost {months}.", self.tool.render_html(snapshot))
+
+    def test_a_vm_without_compute_shows_the_proof_and_only_its_disks_count(self):
+        for day, compute, since in ((20, {"2026-10": 324.0}, "1 Nov 2026"), (20, {"2026-09": 12.0}, "1 Oct 2026"), (20, {}, "1 Sep 2026"), (3, {"2026-09": 12.0}, "1 Oct 2026")):
+            with self.subTest(day=day, compute=compute):
+                snapshot, finding = self.vm_off_now(day, compute)
+                self.assertIn(f"Standard_D4s_v5 \u00b7 Deallocated and no compute cost since {since} \u00b7 disks only \u00b7 7.50\u00a0USD a month", finding["evidence"])
+                self.assertEqual((finding["title"], finding["saving"], snapshot["savings"]["total"], snapshot["savings"]["vms_in_use"]["names"]), ("Deallocated VM: vm1", 7.5, 7.5, []))
+        self.assertEqual(self.vm_off_now(8, {"2026-10": 324.0})[1], None)  # six settled days are not enough
+
+    def test_without_its_compute_cost_a_vm_is_only_something_to_check(self):
+        for status in ("partial", "error", "skipped"):
+            with self.subTest(status=status):
+                snapshot, finding = self.vm_off_now(20, {}, status=status)
+                self.assertEqual((finding["title"], finding["saving"], finding["severity"], finding["category"]), ("To check: deallocated VM vm1", None, "info", "hygiene"))
+                self.assertTrue(finding["evidence"].endswith("Deallocated now, but its compute cost could not be read, so it may be in use"))
+                self.assertNotIn(finding["id"], {f["id"] for f in snapshot["actions"]})
+                self.assertEqual(snapshot["savings"]["total"], 0)
+                self.assertIn("The cost of each resource could not be read", snapshot["headline"]["text"])
+                row = self.tool.query_view(snapshot, {"view": "savings", "limit": 5})["rows"][0]
+                self.assertEqual(row, {"check": "deallocated_vm", "name": "vm1", "rg": "rg-a", "detail": finding["evidence"], "to_check": True, "in_total": False})
+                page = self.tool.render_html(snapshot)
+                self.assertIn("<b>to check</b>", page)
+                self.assertIn("Those rows are not in the total.", page)
+
+    def test_what_is_off_or_loose_for_the_moment_is_never_added(self):
+        snapshot, finding = self.vm_off_now(20, {"2026-10": 324.0, "2026-11": 180.0}, check="stopped_vm")  # it pays for compute in both states: nobody knows since when
+        self.assertIn("stopped when the review ran \u00b7 up to 324.00\u00a0USD a month", finding["evidence"])
+        self.assertEqual((finding["severity"], finding["saving"], snapshot["savings"]["total"]), ("medium", None, 0))
+        self.assertIn("<b>up to 324.00\u00a0USD</b>", self.tool.render_html(snapshot))
+        disk = rid("rg-a", "microsoft.compute/disks", "d")
+        def disk_review(**item):
+            idle = [{"id": disk, "name": "d", "resourceGroup": "rg-a", "subscriptionId": SUB_A, "check": "unattached_disk", "size": 64, "sku": "Premium_LRS", **item}]
+            snapshot = self.tool.build_snapshot(self.raw(resources=[resource("2026-10", disk, 20.0)], idle=idle), self.config, self.periods, now(), {})
+            return snapshot["savings"]["total"], next(f for f in snapshot["findings"] if f["resource_id"] == disk)
+        total, finding = disk_review(detached="2026-11-01T18:00:00Z")  # two days ago: a cluster that stops at night, or a VM that is being rebuilt
+        self.assertEqual((total, finding["title"], finding["saving"]), (0, "To check: unattached disk d", None))
+        self.assertIn("unattached since 1 Nov 2026 \u00b7 up to 20.00\u00a0USD a month", finding["evidence"])
+        self.assertEqual([disk_review(**item)[0] for item in ({"detached": "2026-09-01T18:00:00Z"}, {}, {"name": "pvc-1"}, {"name": "pvc-1", "detached": "2026-09-01T18:00:00Z"})], [20, 20, 0, 20])
 
     def test_advisor_and_resource_graph_findings_are_not_double_counted(self):
         disk = rid("rg-a", "microsoft.compute/disks", "d1")

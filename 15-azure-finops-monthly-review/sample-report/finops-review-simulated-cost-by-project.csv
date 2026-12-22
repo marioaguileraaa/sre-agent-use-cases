@@ -3,7 +3,7 @@ Shared platform,1830.71,1842.93,-12.22,-0.70,27.80,1114.51,55.54,5,11,5,Azure Fi
 Customer API,1666.12,1218.46,447.66,36.70,25.30,1003.13,10.83,2,4,2,Virtual Machines; Azure Kubernetes Service; Load Balancer,MC_rg-aks-prod_aks-prod-weu_westeurope; rg-aks-prod,USD,Project
 E-commerce web,1398.24,1408.97,-10.72,-0.80,21.20,841.45,71.88,1,5,2,SQL Database; Azure App Service; Storage,rg-web-prod; rg-sql-prod,USD,Project
 Data platform,470.90,474.70,-3.80,-0.80,7.10,282.88,0.00,0,3,1,Storage; Azure Data Factory v2; Foundry Tools,rg-data-prod,USD,Project
-Developer tools,400.69,406.64,-5.95,-1.50,6.10,245.75,267.99,4,4,1,Virtual Machines; Storage,rg-dev-apps,USD,Project
+Developer tools,400.69,406.64,-5.95,-1.50,6.10,245.75,129.99,4,4,1,Virtual Machines; Storage,rg-dev-apps,USD,Project
 AI assistant,293.16,0.00,293.16,,4.40,253.01,0.00,1,1,1,Foundry Models,rg-ai-prod,USD,Project
 Marketing site,191.69,193.82,-2.13,-1.10,2.90,115.51,0.00,0,1,1,Azure Front Door Service,rg-web-prod,USD,Project
 Load testing,189.20,7.26,181.94,2507.20,2.90,4.32,3.60,2,2,1,Bandwidth; Virtual Network,rg-test-perf,USD,Project

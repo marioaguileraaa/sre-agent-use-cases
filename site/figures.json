@@ -1,5 +1,5 @@
 {
-  "og": "09d30c6f3d214b21",
+  "og": "e3a4836d14e19220",
   "plates": {
     "01-entra-credential-expiration-audit": {
       "key": "af5179f65815a9fa",
@@ -281,7 +281,7 @@
       }
     },
     "15-azure-finops-monthly-review": {
-      "key": "c6e6f8539831967f",
+      "key": "120b71283f83b55b",
       "narrow": {
         "src": "site/img/plates/15-narrow.webp",
         "width": 780,
@@ -290,7 +290,7 @@
       "detail": {
         "src": "site/img/plates/15-detail.webp",
         "width": 1240,
-        "height": 1524,
+        "height": 1526,
         "times": 2.3,
         "anchor": "budgets",
         "narrow": {

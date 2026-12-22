@@ -56,7 +56,7 @@ SHOW_CHANGE_AUTHORS = True                            # False hides who made the
 # =======================================================================
 
 TOOL_NAME = "generate-azure-finops-review"
-TOOL_VERSION = "2.2.1"
+TOOL_VERSION = "2.2.2"
 ARM = "https://management.azure.com"
 ARG_API_VERSION = "2024-04-01"
 COST_API_VERSION = "2025-03-01"
@@ -77,6 +77,7 @@ DAILY_DAYS = 60
 BASELINE_DAYS = 14
 ANOMALY_DAY_PCT = 25
 UNSETTLED_DAY_PCT = 60             # an unsettled day this far above the typical one is likely to be corrected by Azure
+IDLE_DAYS = 7                      # days off or loose, at least, before a VM or a disk counts as unused
 MOM_MIN_PCT = 20
 OPERATIONS = ("report", "query", "self_test")
 VIEWS = ("summary", "actions", "alerts", "guardrails", "anomalies", "budgets", "savings", "resources", "projects", "ai", "allocation", "coverage")
@@ -273,7 +274,7 @@ TEXT = {
     "alerts_actual": "actual {v}", "alerts_forecast": "forecast {v}", "alerts_none": "no alerts",
     "sv_total": "Estimated savings", "sv_total_sub": "a month, without double counting: commitments count once, the best option per resource.",
     "sv_commit": "Commitments at 1 year", "sv_rightsize": "Advisor recommendations", "sv_idle": "Idle and orphaned resources",
-    "gap_advisor": "Azure Advisor", "gap_idle": "idle resources", "gap_none": "{v} could not be read", "gap_part": "{v} could not be read in full",
+    "gap_advisor": "Azure Advisor", "gap_idle": "idle resources", "gap_cost": "the cost of each resource", "gap_none": "{v} could not be read", "gap_part": "{v} could not be read in full",
     "sv_gap": "These savings are incomplete: {v}. See Coverage.", "sv_unread": "Not read", "list_unread": "This list is unknown: {v}. See Coverage.",
     "commit_h": "Commitment coverage", "commit_txt": "{pct} of {month}'s commitment-eligible compute ({elig}) ran on reservations or savings plans.",
     "commit_none": "No commitment-eligible compute cost in {month}.",
@@ -287,6 +288,13 @@ TEXT = {
     "advisor_left": "Not listed and not counted: {v}.", "left_completed": "{n} completed", "left_postponed": "{n} postponed or dismissed", "left_tracked": "{n} already tracked in Advisor",
     "left_excluded": "{n} excluded in Advisor's configuration", "left_busy": "{n} above Advisor's CPU threshold",
     "idle_h": "Idle and orphaned resources", "idle_sub": "Found in Azure Resource Graph. The saving is what the resource cost in {month}.",
+    "idle_in_use": "{n} VMs were off when the review ran and are not in this list: they had compute cost {when}, so they are in use.",
+    "idle_in_use_one": "1 VM was off when the review ran and is not in this list: it had compute cost {when}, so it is in use.",
+    "in_use_month": "this month", "in_use_months": "this month or in {month}",
+    "idle_to_check": "\u201cUp to\u201d and \u201cto check\u201d mean that the state when the review ran is not enough proof. Those rows are not in the total.",
+    "sv_up_to": "up to {v}", "sv_to_check": "to check",
+    "vm_unused": "Deallocated and no compute cost since {d}", "vm_use_unread": "Deallocated now, but its compute cost could not be read, so it may be in use",
+    "vm_stopped_now": "stopped when the review ran", "disk_loose": "unattached since {d}",
     "idle_none": "No idle or orphaned resources were found.", "col_check": "Check", "col_detail": "Detail", "col_saving": "Saving",
     "chk_unattached_disk": "Unattached disk", "chk_unused_public_ip": "Unassociated public IP", "chk_stopped_vm": "VM stopped, not deallocated",
     "chk_deallocated_vm": "Deallocated VM", "chk_empty_plan": "Empty App Service plan", "chk_orphaned_nic": "Orphaned network interface",
@@ -349,8 +357,10 @@ TEXT = {
     "a_jump": "Confirm the growth is planned with the owner of {name}; if not, find the resources behind it in Top resources.",
     "f_new": "New {kind_l}: {name}", "f_new_ev": "{cost} in {m}, nothing in the three months before.",
     "a_new": "Confirm {name} is a planned new workload and has an owner and a budget.",
-    "f_idle": "{check}: {name}", "a_idle_unattached_disk": "Snapshot it if the data matters, then delete the disk.",
-    "a_idle_unused_public_ip": "Delete the public IP or attach it to the workload that needs it.",
+    "f_idle": "{check}: {name}", "f_idle_check": "To check: {check} {name}", "a_idle_unattached_disk": "Snapshot it if the data matters, then delete the disk.",
+    "a_idle_unused_public_ip": "Delete the public IP or attach it to the workload that needs it. First make sure that it is not the address of a firewall that is stopped outside working hours.",
+    "a_idle_check_deallocated_vm": "Look at when it last ran before you delete anything: a VM that stops every evening looks the same while it is off.",
+    "a_idle_check_unattached_disk": "Look again in some days before you delete it: a Kubernetes volume or a VM that is being rebuilt can leave a disk loose for some hours.",
     "a_idle_stopped_vm": "Deallocate the VM (Stop in the portal) or delete it: a VM stopped from the OS still pays for compute.",
     "a_idle_deallocated_vm": "Confirm it is still needed; if not, delete the VM and its disks. Its disks keep billing while it is deallocated.",
     "a_idle_empty_plan": "Delete the empty plan or scale it to the Free tier.", "a_idle_orphaned_nic": "Delete the unused network interface (no cost, less clutter).",
@@ -365,7 +375,7 @@ TEXT = {
     "per_month_unit": "/month",
     "a_alloc": "Tag the resource groups listed under Allocation readiness, starting with {rg}, or enable tag inheritance in Cost Management.",
     "f_cov": "Data incomplete: {v}", "a_cov": "Grant Reader on the scope (or wait for throttling to clear) and run the review again.",
-    "ev_monthly": "{v} a month",
+    "ev_monthly": "{v} a month", "ev_up_to": "up to {v} a month", "cost_unread": "its cost could not be read",
     "grain_Monthly": "Monthly", "grain_Quarterly": "Quarterly", "grain_Annually": "Annually", "grain_BillingMonth": "Billing month",
     "grain_BillingQuarter": "Billing quarter", "grain_BillingAnnual": "Billing year",
     "advisor_impact": "Advisor impact {v}", "impact_v": "Impact {v}", "advisor_est": "Advisor: {v}", "imp_High": "High", "imp_Medium": "Medium", "imp_Low": "Low",
@@ -1216,7 +1226,7 @@ def q_idle(snapshot_days):
             "t == 'microsoft.network/loadbalancers' and array_length(p.backendAddressPools) == 0, 'idle_load_balancer', "
             "t == 'microsoft.network/natgateways' and array_length(p.subnets) == 0, 'idle_nat_gateway', '') "
             "| where check != '' | project id=tolower(id), name, type=t, resourceGroup, subscriptionId=tolower(subscriptionId), location, check, "
-            "sku=tostring(sku.name), tier=tostring(sku.tier), size=toint(p.diskSizeGB), created=tostring(p.timeCreated), "
+            "sku=tostring(sku.name), tier=tostring(sku.tier), size=toint(p.diskSizeGB), created=tostring(p.timeCreated), detached=tostring(p.LastOwnershipUpdateTime), "
             "vmSize=tostring(p.hardwareProfile.vmSize), osDisk=tolower(tostring(p.storageProfile.osDisk.managedDisk.id)), "
             "dataDisks=p.storageProfile.dataDisks, tags")
 
@@ -1621,8 +1631,9 @@ def open_recommendations(rows):
 
 def savings_gap(raw):
     """The sources of savings that were not read in full and how to say it: without them, a small figure is not good news."""
-    states = {r["id"]: r["status"] for r in raw["receipts"] if r["id"] in ("advisor", "idle") and r["status"] in ("partial", "denied", "error", "skipped")}
-    names = join_and([t("gap_" + key) for key in ("advisor", "idle") if key in states])
+    ids = {"advisor": "advisor", "idle": "idle", "cost_resources": "cost"}  # without the cost of each resource, the idle ones have no amount
+    states = {ids[r["id"]]: r["status"] for r in raw["receipts"] if r["id"] in ids and r["status"] in ("partial", "denied", "error", "skipped")}
+    names = join_and([t("gap_" + key) for key in ids.values() if key in states])
     return {"sources": sorted(states), "text": capital(t("gap_part" if "partial" in states.values() else "gap_none", v=names)) if states else ""}
 
 
@@ -2538,7 +2549,20 @@ def analyze(raw, config, periods, now):
     def resource_cost(rid):
         return res_cost.get(rid, {}).get(review, 0.0)
 
-    savings = {}
+    whole = {s for s in resources_ok if raw["cost"][s].get("resources_status", "complete") == "complete"}
+    first_days = {cur: p["month_start"], review: p["review_start"], prev: p["prev_start"]}
+
+    def unused_since(rid):
+        """The first day of the months without compute in the cost records of a VM, or None when it is in use.
+
+        Its state only says how it is while the review runs: a VM that stops every evening is off at night and used every day. A row at no
+        cost is use too: with ActualCost, the hours that a reservation covers cost nothing."""
+        used = {m for service, by_month in res_svc.get(rid, {}).items() if service.lower().startswith("virtual machines") for m in by_month}
+        if cur in used or (k_days < IDLE_DAYS and review in used):
+            return None
+        return first_days[next((newer for newer, older in ((cur, review), (review, prev)) if older in used), prev)]
+
+    savings, vms_in_use = {}, []
     for item in raw["idle"]:
         rid = str(item.get("id") or "").lower()
         name = clean(item.get("name"), 120)
@@ -2550,18 +2574,25 @@ def analyze(raw, config, periods, now):
             continue
         check = str(item.get("check") or "")
         cost = resource_cost(rid)
-        detail = []
-        if check in ("unattached_disk",):
-            detail = [f"{item.get('size') or '?'} GB", clean(item.get("sku"), 30)]
-        elif check in ("stopped_vm", "deallocated_vm"):
-            detail = [clean(item.get("vmSize"), 40)]
-            if check == "deallocated_vm":
-                disks = [str(item.get("osDisk") or "")] + [str(((x or {}).get("managedDisk") or {}).get("id") or "").lower()
-                                                           for x in (item.get("dataDisks") or []) if isinstance(x, dict)]
-                disk_cost = sum(resource_cost(dd) for dd in disks if dd)
-                cost += disk_cost
-                if disk_cost:
-                    detail.append(t("disks_only"))
+        known = str(item.get("subscriptionId") or "").lower() in whole
+        detail, to_check = [], False
+        if check == "unattached_disk":
+            loose = parse_day(item.get("detached"))
+            to_check = (p["today"] - loose).days < IDLE_DAYS if loose else "pvc-" in name.lower()
+            detail = [f"{item.get('size') or '?'} GB", clean(item.get("sku"), 30), t("disk_loose", d=fdate(loose)) if loose else ""]
+        elif check == "stopped_vm":
+            to_check = True  # it pays for compute both on and stopped, so its cost does not say for how long it has been stopped
+            detail = [clean(item.get("vmSize"), 40), t("vm_stopped_now")]
+        elif check == "deallocated_vm":
+            since = unused_since(rid) if known else None
+            if known and since is None:
+                vms_in_use.append(name)
+                continue
+            to_check = not known
+            disks = [str(item.get("osDisk") or "")] + [str(((x or {}).get("managedDisk") or {}).get("id") or "").lower()
+                                                       for x in (item.get("dataDisks") or []) if isinstance(x, dict)]
+            cost = sum(resource_cost(dd) for dd in disks if dd)  # its compute costs nothing while it is deallocated
+            detail = [clean(item.get("vmSize"), 40), t("vm_unused", d=fdate(since)) if known else t("vm_use_unread"), t("disks_only") if cost and known else ""]
         elif check in ("unused_public_ip", "idle_load_balancer", "idle_nat_gateway", "empty_plan"):
             detail = [clean(item.get("sku"), 30), clean(item.get("tier"), 30)]
         elif check == "old_snapshot":
@@ -2569,10 +2600,10 @@ def analyze(raw, config, periods, now):
             detail = [f"{(p['today'] - created).days} d" if created else "", f"{item.get('size') or '?'} GB"]
         if "pvc-" in name.lower() and check == "unattached_disk":
             detail.append(t("k8s_volume"))
-        saving = 0.0 if check == "orphaned_nic" else cost
+        saving = 0.0 if check == "orphaned_nic" or to_check else cost
         savings[rid] = {"source": "idle", "check": check, "id": rid, "name": name, "rg": rg, "sub": names.get(str(item.get("subscriptionId") or "").lower(), ""),
                         "type": type_label(str(item.get("type") or "")), "region": clean(item.get("location"), 40), "detail": " \u00b7 ".join(x for x in detail if x),
-                        "cost": r2(cost), "saving": r2(saving), "also": []}
+                        "cost": r2(cost), "saving": r2(saving), "to_check": to_check, "up_to": r2(cost) if to_check and known and cost else None, "cost_known": known, "also": []}
     advisor, commit_recs = [], defaultdict(list)
     open_recs, advisor_left_out = open_recommendations(raw["advisor"])
     for rec in open_recs:
@@ -2713,7 +2744,8 @@ def analyze(raw, config, periods, now):
     return {"currency": currency, "other_currency": other_currency, "names": names, "months": months, "monthly": monthly, "daily": daily,
             "unusual": unusual, "jumps": jumps, "new": new_items, "subs": sub_rows, "by_rg": by_rg, "by_service": by_service, "by_region": by_region,
             "resources": res_rows, "budgets": budgets, "no_budget": no_budget, "budget_total": r2(budget_total), "budget_forecast": r2(budget_fc),
-            "budget_subs": sorted(budget_subs), "mg_budget": bool(mg_budget), "budget_cov": budget_cov, "control": control, "guardrails": guard, "savings": sorted(savings.values(), key=lambda x: -x["saving"]),
+            "budget_subs": sorted(budget_subs), "mg_budget": bool(mg_budget), "budget_cov": budget_cov, "control": control, "guardrails": guard, "savings": sorted(savings.values(), key=lambda x: (-x["saving"], -(x.get("up_to") or 0))),
+            "vms_in_use": {"names": sorted(vms_in_use), "months": [cur] + ([review] if k_days < IDLE_DAYS else [])},
             "advisor": advisor, "commitment": commitment, "savings_total": r2(savings_total), "idle_saving": r2(idle_saving),
             "advisor_saving": r2(advisor_saved), "advisor_left_out": advisor_left_out, "savings_gap": savings_gap(raw), "rises": rises, "ai": ai, "agent": agent_cost(raw, p), "tags_unread": tags_unread, "allocation": allocation, "projects": projects, "rg_project": rg_project,
             "totals": {"review": r2(review_total) if review_total is not None else None, "prev": r2(prev_total) if prev_total is not None else None,
@@ -3231,15 +3263,20 @@ def build_findings(a, raw, config, periods, coverage):
         sev = "high" if s["saving"] >= mom_min else "medium" if s["saving"] >= mom_min / 5 else "low" if s["saving"] > 0 else "info"
         where = place(s["sub"] if multi else "", s["rg"])
         if s["source"] == "idle":
-            title = t("f_idle", check=t("chk_" + s["check"]), name=s["name"])
-            ev = " \u00b7 ".join(x for x in (s["type"], s["detail"], t("ev_monthly", v=money(s["cost"], cur)) if s["cost"] else t("no_cost")) if x)
-            action = t("a_idle_" + s["check"])
+            label, doubt = t("chk_" + s["check"]), s["to_check"] and s["check"] != "stopped_vm"
+            title = t("f_idle_check", check=label[:1].lower() + label[1:], name=s["name"]) if doubt else t("f_idle", check=label, name=s["name"])
+            amount = (t("ev_up_to", v=money(s["up_to"], cur)) if s["up_to"] else t("ev_monthly", v=money(s["cost"], cur)) if s["cost"] and not s["to_check"] else
+                      t("no_cost" if s["cost_known"] else "cost_unread"))
+            ev = " \u00b7 ".join(x for x in (s["type"], s["detail"], "" if s["check"] == "deallocated_vm" and doubt else amount) if x)
+            action = t(("a_idle_check_" if doubt else "a_idle_") + s["check"])
+            if s["up_to"] and not doubt:  # stopped and still paying: worth an action, without an amount that nobody can prove
+                sev = "medium" if s["up_to"] >= mom_min else "low"
         else:
             title = t("f_advisor", problem=s["problem"].rstrip("."), name=s["name"] or "\u2014")
             ev = " \u00b7 ".join(x for x in (s["type"], t("advisor_impact", v=impact_label(s["impact"])) if s["impact"] else "",
                                              t("ev_monthly", v=money(s["advisor_amount"], s["advisor_currency"])) + (" " + t("at_list_price") if s["list_price"] else "") if s["advisor_amount"] else "") if x)
             action = t("a_advisor")
-        add(sev, "savings" if s["saving"] > 0 else "hygiene", title, ev, action, where, s["id"], s["saving"] or None,
+        add(sev, "savings" if s["saving"] > 0 or s.get("up_to") else "hygiene", title, ev, action, where, s["id"], s["saving"] or None,
             proj=(s.get("project_id", ""), s.get("project", "")), owner=owner_of(raw, *split_id(s["id"])[:2], s["id"]))
     c = a["commitment"]
     on_demand = c["eligible"].get("OnDemand", 0.0)
@@ -3427,7 +3464,7 @@ def build_snapshot(raw, config, periods, now, stats, provenance="LIVE", a=None):
             "budgets": [plain_row(b) for b in a["budgets"]], "no_budget": [{"id": s["id"], "name": s["name"], "forecast": s["forecast"]} for s in a["no_budget"]],
             "budget_total": a["budget_total"], "budget_forecast": a["budget_forecast"], "budget_cov": a["budget_cov"], **control_snapshot(a["control"], a["guardrails"]),
             "savings": {"total": a["savings_total"], "idle": a["idle_saving"], "advisor": a["advisor_saving"], "commitments": a["commitment"]["best_saving"],
-                        "items": a["savings"], "advisor_left_out": a["advisor_left_out"], "gap": a["savings_gap"]}, "commitment": a["commitment"], "allocation": a["allocation"], "tags_unread": a["tags_unread"], "projects": projects, "ai": a["ai"], "agent": a["agent"],
+                        "items": a["savings"], "vms_in_use": a["vms_in_use"], "advisor_left_out": a["advisor_left_out"], "gap": a["savings_gap"]}, "commitment": a["commitment"], "allocation": a["allocation"], "tags_unread": a["tags_unread"], "projects": projects, "ai": a["ai"], "agent": a["agent"],
             "findings": findings, "actions": actions, "verdict": verdict, "headline": {"html": lead, "text": plain(lead)},
             "coverage": coverage, "config": {"tags": config["tags"], "inheritance": config["inheritance"], "anomaly_min_daily_delta": ANOMALY_MIN_DAILY_DELTA,
                                              "show_change_authors": config["show_authors"], "mom_min_delta": MOM_MIN_DELTA, "trend_months": TREND_MONTHS, "snapshot_max_age_days": SNAPSHOT_MAX_AGE_DAYS,
@@ -3655,8 +3692,9 @@ def query_view(snapshot, params):
         rows = ([{"budget": b["name"], "scope": b["scope"][:120], "amount": b["amount"], "spent": b["spent"], "forecast": b["forecast"], "status": b["status"]}
                  for b in snapshot["budgets"]] + [{"no_budget": s["name"], "forecast": s["forecast"]} for s in snapshot["no_budget"]])[:limit]
     elif view == "savings":
-        rows = [{"check": s["check"], "name": s["name"], "rg": s["rg"], "saving_month": s["saving"]} for s in snapshot["savings"]["items"]
-                if s["saving"] > 0 and (pid is None or s.get("project_id") == pid)][:limit]
+        rows = [{"check": s["check"], "name": s["name"], "rg": s["rg"], **({"detail": s["detail"]} if s.get("detail") else {}),
+                 **({"to_check": True, **({"up_to_month": s["up_to"]} if s["up_to"] else {}), "in_total": False} if s.get("to_check") else {"saving_month": s["saving"]})}
+                for s in snapshot["savings"]["items"] if (s["saving"] > 0 or s.get("to_check")) and (pid is None or s.get("project_id") == pid)][:limit]
         if pid is None:
             rows += ([{"commitment": c["sku"], "region": c["region"], "term": c["term"], "saving_month": c["saving"]} for c in snapshot["commitment"]["items"]] +
                      [{"commitment": c["sku"], "region": c["region"], "term": c["term"], "saving_month": c["saving"], "in_total": False}
@@ -4331,7 +4369,8 @@ def term_label(term):
 
 def savings_strip(total, commitments, advisor, idle, cur, gap, sub_key="sv_total_sub"):
     def value(amount, source):
-        return esc(t("sv_unread") if source in gap["sources"] and not amount else money_short(amount, cur))
+        unread = source in gap["sources"] or source == "idle" and "cost" in gap["sources"]
+        return esc(t("sv_unread") if unread and not amount else money_short(amount, cur))
 
     tiles = [f'<div class="tot"><b>{esc(money_short(total, cur))}</b><span>{esc(t(sub_key))}</span></div>']
     if commitments is not None:
@@ -4369,7 +4408,7 @@ def render_savings(s, variants=()):
                                                              else (x["impact"] and t("impact_v", v=impact_label(x["impact"]))))
             agree = f' <span class="tag">{esc(t("also_advisor"))}</span>' if "advisor" in x.get("also", []) else ""
             trs.append(f'<tr{" class=xr hidden" if k >= 12 else ""}><td data-h="{esc(t("col_check"))}"><b>{esc(what)}</b></td><td data-h="{esc(t("col_resource"))}">{res_cell(x["name"], sub_line, x["id"], agree)}</td>'
-                       f'<td data-h="{esc(t("col_detail"))}" class="small">{esc(detail or "")}</td><td class="n" data-h="{esc(t("col_saving"))}"><b>{esc(money(x["saving"], cur) if x["saving"] else t("no_saving"))}</b></td></tr>')
+                       f'<td data-h="{esc(t("col_detail"))}" class="small">{esc(detail or "")}</td><td class="n" data-h="{esc(t("col_saving"))}"><b>{esc(money(x["saving"], cur) if x["saving"] else t("sv_up_to", v=money(x["up_to"], cur)) if x.get("up_to") else t("sv_to_check") if x.get("to_check") else t("no_saving"))}</b></td></tr>')
         if len(trs) > 12:
             trs.append(f'<tr class="morerow"><td colspan="4"><button class="btn" type="button" data-more>{esc(tn("show_more", len(trs) - 12))}</button></td></tr>')
         return (f'<div class="tw"><table class="stk"><thead><tr><th scope="col">{esc(t("col_check"))}</th><th scope="col">{esc(t("col_resource"))}</th>'
@@ -4385,8 +4424,11 @@ def render_savings(s, variants=()):
         left = f'<p class="small muted">{esc(t("advisor_left", v=left))}</p>' if left else ""
         adv = (f'<div class="card mt"><h3>{esc(t("advisor_h"))}</h3><p class="sub">{esc(tn("advisor_sub", len(adv_rows)))}</p>{table(adv_rows, "advisor")}{left}</div>' if adv_rows
                else f'<div class="card mt"><h3>{esc(t("advisor_h"))}</h3><p class="empty">{nothing("advisor", "advisor_none" + suffix)}</p>{left}</div>')
-        idle = (f'<div class="card mt"><h3>{esc(t("idle_h"))}</h3><p class="sub">{esc(t("idle_sub", month=fmonth_name(per["review_month"])))}</p>{table(idle_rows, "idle")}</div>' if idle_rows
-                else f'<div class="card mt"><h3>{esc(t("idle_h"))}</h3><p class="empty">{nothing("idle", "idle_none" + suffix)}</p></div>')
+        busy = sv["vms_in_use"] if not suffix else {"names": []}
+        when = t("in_use_months" if len(busy.get("months", ())) > 1 else "in_use_month", month=fmonth_name(per["review_month"]))
+        notes = "".join(f'<p class="small muted">{esc(x)}</p>' for x in (t("idle_to_check") if any(x.get("to_check") for x in idle_rows) else "", tn("idle_in_use", len(busy["names"]), when=when) if busy["names"] else "") if x)
+        idle = (f'<div class="card mt"><h3>{esc(t("idle_h"))}</h3><p class="sub">{esc(t("idle_sub", month=fmonth_name(per["review_month"])))}</p>{table(idle_rows, "idle")}{notes}</div>' if idle_rows
+                else f'<div class="card mt"><h3>{esc(t("idle_h"))}</h3><p class="empty">{nothing("idle", "idle_none" + suffix)}</p>{notes}</div>')
         return idle + adv
 
     strip = pv_wrap(savings_strip(sv["total"], sv["commitments"], sv["advisor"], sv["idle"], cur, sv["gap"]), variants,
@@ -5452,12 +5494,13 @@ class SelfTestOpener:
             today = self.periods["today"]
             return [
                 {"id": base(s1, "rg-dev-sandbox", "microsoft.compute/disks", "disk-sandbox-old"), "name": "disk-sandbox-old", "type": "microsoft.compute/disks",
-                 "resourceGroup": "rg-dev-sandbox", "subscriptionId": s1, "location": "westeurope", "check": "unattached_disk", "sku": "Premium_LRS", "size": 128, "tags": {}},
+                 "resourceGroup": "rg-dev-sandbox", "subscriptionId": s1, "location": "westeurope", "check": "unattached_disk", "sku": "Premium_LRS", "size": 128,
+                 "detached": (today - timedelta(days=131)).isoformat() + "T09:12:00Z", "tags": {}},
                 {"id": base(s1, "rg-dev-sandbox", "microsoft.compute/disks", "vm-dr_osdisk-asrreplica"), "name": "vm-dr_osdisk-asrreplica", "type": "microsoft.compute/disks",
                  "resourceGroup": "rg-dev-sandbox", "subscriptionId": s1, "location": "westeurope", "check": "unattached_disk", "sku": "Standard_LRS", "size": 64, "tags": {}},
                 {"id": base(s0x, "rg-aks-prod", "microsoft.compute/disks", "pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a"), "name": "pvc-2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a",
                  "type": "microsoft.compute/disks", "resourceGroup": "rg-aks-prod", "subscriptionId": s0x, "location": "westeurope", "check": "unattached_disk",
-                 "sku": "Premium_LRS", "size": 64, "tags": {}},
+                 "sku": "Premium_LRS", "size": 64, "detached": (today - timedelta(days=46)).isoformat() + "T16:40:00Z", "tags": {}},
                 {"id": base(s1, "rg-test-perf", "microsoft.network/publicipaddresses", "pip-loadtest-02"), "name": "pip-loadtest-02", "type": "microsoft.network/publicipaddresses",
                  "resourceGroup": "rg-test-perf", "subscriptionId": s1, "location": "westeurope", "check": "unused_public_ip", "sku": "Standard", "tags": {}},
                 {"id": base(s1, "rg-dev-apps", "microsoft.compute/virtualmachines", "vm-dev-build01"), "name": "vm-dev-build01", "type": "microsoft.compute/virtualmachines",
@@ -5465,6 +5508,8 @@ class SelfTestOpener:
                 {"id": base(s1, "rg-dev-apps", "microsoft.compute/virtualmachines", "vm-dev-old"), "name": "vm-dev-old", "type": "microsoft.compute/virtualmachines",
                  "resourceGroup": "rg-dev-apps", "subscriptionId": s1, "location": "westeurope", "check": "deallocated_vm", "vmSize": "Standard_B2ms",
                  "osDisk": base(s1, "rg-dev-apps", "microsoft.compute/disks", "vm-dev-old_osdisk_1"), "dataDisks": [], "tags": {}},
+                {"id": base(s1, "rg-dev-apps", "microsoft.compute/virtualmachines", "vm-dev-app01"), "name": "vm-dev-app01", "type": "microsoft.compute/virtualmachines",
+                 "resourceGroup": "rg-dev-apps", "subscriptionId": s1, "location": "westeurope", "check": "deallocated_vm", "vmSize": "Standard_D4s_v5", "osDisk": "", "dataDisks": [], "tags": {}},
                 {"id": base(subs[0][0], "rg-web-prod", "microsoft.web/serverfarms", "asp-legacy-prod"), "name": "asp-legacy-prod", "type": "microsoft.web/serverfarms",
                  "resourceGroup": "rg-web-prod", "subscriptionId": subs[0][0], "location": "westeurope", "check": "empty_plan", "sku": "S1", "tier": "Standard", "tags": {}},
                 {"id": base(s2, "rg-network-hub", "microsoft.network/networkinterfaces", "nic-old-jumpbox"), "name": "nic-old-jumpbox", "type": "microsoft.network/networkinterfaces",
