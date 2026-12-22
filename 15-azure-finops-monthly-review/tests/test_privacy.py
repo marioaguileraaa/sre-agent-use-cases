@@ -21,7 +21,8 @@ LOCAL_PATH = re.compile(r"(?i)\b[a-z]:[\\]{1,2}(?:users|repos?|git|src|temp)[\\]
 PLACEHOLDER_HOSTS = {"azuresre.ai", "sre-agent-xxxx--yyyy.zzzz.region.azuresre.ai"}
 # Public identifiers: Azure role definitions (Reader, Cost Management Reader) and Azure Advisor recommendation types.
 PUBLIC_GUIDS = {"acdd72a7-3385-48ef-bd42-f606fba81ae7", "72fafb9e-0641-4937-9268-a91bfd8191a3", "84b1a508-fc21-49da-979e-96894f1665df",
-                "89515250-1243-43d1-b4e7-f9437cedffd8", "e10b1381-5f0a-47ff-8c7b-37bd13d7c974", "48eda464-1485-4dcf-a674-d0905df5054a"}
+                "89515250-1243-43d1-b4e7-f9437cedffd8", "e10b1381-5f0a-47ff-8c7b-37bd13d7c974", "94aea435-ef39-493f-a547-8408092c22a7",
+                "48eda464-1485-4dcf-a674-d0905df5054a"}
 # Invented for the simulated Kubernetes volume and for the chat thread of the link tests.
 FICTIONAL_GUIDS = {"2b8e51f4-7c1a-4d0e-9a63-41c07fd9be2a", "0b6f2a3c-1d4e-4f50-8a9b-0c1d2e3f4a5b", "12345678-1234-4abc-8def-123456789abc"}
 # Every word that names something in the simulated estate. Add a word only if it cannot identify an organization or a person.

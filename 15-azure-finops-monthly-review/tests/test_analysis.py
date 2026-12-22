@@ -60,6 +60,16 @@ class AnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(a["totals"]["forecast"], 3000.0)
         self.assertEqual(a["totals"]["run_rate"], 100.0)
 
+    def test_a_day_that_azure_has_not_settled_and_looks_doubled_is_explained_next_to_the_month_to_date(self):
+        yesterday = self.today - timedelta(days=1)
+        self.assertGreater(yesterday, self.periods["complete"])
+        note = "This figure may go down: Azure is still processing 2 Nov, which shows 180 USD against a typical 100 USD."
+        for extra, told in ((80.0, True), (55.0, False)):  # 180 and 155 against a typical day of 100
+            snapshot = self.tool.build_snapshot(self.raw(daily=daily_rows(self.start, self.today, 100.0, {yesterday: {"Virtual Machines": extra}})), self.config, self.periods, now(), {})
+            self.assertEqual(self.tool.kpis(snapshot).get("month_to_date_note"), note if told else None)
+            self.assertEqual(note in self.tool.plain(self.tool.render_html(snapshot)), told)
+            self.assertEqual((snapshot["unusual"], snapshot["totals"]["forecast"]), ([], 3000.0))
+
     def test_month_over_month_jump_and_new_service(self):
         months = [monthly("2026-09", "rg-app", "Virtual Machines", 1000), monthly("2026-10", "rg-app", "Virtual Machines", 1500),
                   monthly("2026-09", "rg-app", "Storage", 1000), monthly("2026-10", "rg-app", "Storage", 1100),
@@ -100,6 +110,62 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(a["commitment"]["items"][0]["saving_3y"], 280.0)
         self.assertEqual(a["commitment"]["alternatives"][0]["kind"], "sp")
         self.assertEqual(a["savings_total"], 150.0)
+
+    def test_only_open_recommendations_count_and_the_1_year_figure_has_only_1_year_options(self):
+        """Same shape as a real subscription, with invented sizes: 32 cost recommendations, 14 of them already completed."""
+        def rec(name, status, term="", look="", amount=None, size=""):
+            kind = "SavingsPlans" if name == "plan" else "Reservations"
+            ext = {"recommendationSubCategory": kind, "term": term, "lookbackPeriod": look, "savingsAmount": amount, "savingsCurrency": "USD", "vmSize": size} if term else {}
+            return {"id": f"/adv/{name}{term}{look}", "subscriptionId": SUB_A, "resourceId": "" if term else rid("rg-a", "microsoft.compute/virtualmachines", name), "value": name,
+                    "status": status, "problem": "Consider virtual machine reserved instance" if term and name != "plan" else "Consider purchasing a savings plan" if term else "Right-size or shutdown underutilized virtual machines", "ext": ext}
+        def size(name, status, year=None, three=None):
+            return [rec(name, status, term, look, str(amount - cut), "Standard_" + name) for term, amount in (("P1Y", year), ("P3Y", three)) if amount
+                    for look, cut in (("30", 0), ("60", 1), ("7", 2))]
+        still_open = size("D4s_v5", "New", 170, 270) + size("E8s_v5", "New", three=22) + [rec("plan", "New", "P1Y", "30", "120"), rec("plan", "New", "P3Y", "30", "190")] + [rec(f"vm{i}", "New") for i in range(7)]
+        completed = size("F4s_v2", "Completed", 13, 20) + size("B2ms", "Completed", 3, 5) + [rec("vm8", "Completed"), rec("vm9", "Completed")]
+        self.assertEqual((len(still_open), len(completed)), (18, 14))
+        a = self.analyze(self.raw(advisor=still_open + completed))
+        c = a["commitment"]
+        self.assertEqual((c["best_saving"], [(i["sku"], i["term"], i["saving"], i["saving_3y"]) for i in c["items"]]), (170.0, [("Standard_D4s_v5", "P1Y", 170.0, 270.0)]))
+        self.assertEqual([(i["kind"], i["saving"]) for i in c["alternatives"]], [("sp", 120.0)])
+        self.assertEqual([(i["sku"], i["term"], i["saving"]) for i in c["not_1_year"]], [("Standard_E8s_v5", "P3Y", 22.0)])
+        self.assertEqual((a["savings_total"], a["advisor_left_out"]), (170.0, {"completed": 14}))
+        compute = [dict(row, ServiceName="Virtual Machines") for row in daily_rows(self.start, self.today, 100.0)]
+        snapshot = self.tool.build_snapshot(self.raw(daily=compute, advisor=still_open + completed), self.config, self.periods, now(), {})
+        evidence = next(f["evidence"] for f in snapshot["findings"] if f["category"] == "commitment").replace("\u00a0", " ")
+        self.assertIn("170.00 USD a month (1 year). Options without a 1-year term are not counted: 22.00 USD a month.", evidence)
+        rows = self.tool.query_view(snapshot, {"view": "savings", "limit": 50})["rows"]
+        self.assertEqual([(r["commitment"], r.get("in_total", True)) for r in rows if "commitment" in r], [("Standard_D4s_v5", True), ("Standard_E8s_v5", False)])
+
+    def test_advisor_configuration_and_state_decide_what_is_listed(self):
+        def vm(name, cpu="4", group="rg-a", **more):
+            return {"id": "/adv/" + name, "subscriptionId": SUB_A, "resourceGroup": group, "resourceId": rid(group, "microsoft.compute/virtualmachines", name), "value": name, "status": "New",
+                    "typeId": "e10b1381-5f0a-47ff-8c7b-37bd13d7c974", "problem": "Right-size or shutdown underutilized virtual machines",
+                    "ext": {"savingsAmount": "10", "savingsCurrency": "USD", "MaxCpuP95": cpu}, **more}
+        def setting(group="", exclude="false", cpu=""):
+            return {"id": "/cfg/" + group, "kind": "microsoft.advisor/configurations", "subscriptionId": SUB_A, "resourceGroup": group, "exclude": exclude, "cpu": cpu}
+        rows = [vm("open"), vm("busy", cpu="7"), vm("sandbox", group="rg-test"), vm("tracked", tracked="true"), vm("dismissed", status="Dismissed"),
+                vm("snoozed", suppressions=["rule"]), vm("done", status="Completed"), setting(cpu="5"), setting("RG-Test", "True")]
+        a = self.analyze(self.raw(advisor=rows))
+        self.assertEqual([s["name"] for s in a["savings"]], ["open"])
+        self.assertEqual(a["advisor_left_out"], {"busy": 1, "excluded": 1, "tracked": 1, "postponed": 2, "completed": 1})
+        self.assertEqual(self.analyze(self.raw(advisor=[vm("open"), setting(exclude="true")]))["savings"], [])
+        for column in ("kind", "status", "tracked", "suppressions", "suppression", "exclude", "cpu", "savings"):
+            self.assertIn(f" {column}=", self.tool.Q_ADVISOR)
+
+    def test_advisor_saving_uses_the_customers_prices_before_list_prices(self):
+        def saving(ext, savings=None):
+            return self.tool.advisor_saving({"ext": ext, "savings": savings}, "USD")
+        prices = {"contracted": {"dailyPotentialSavings": 2, "dailyPotentialSavingsInBillingCurrency": 1.8}, "retail": {"dailyPotentialSavings": 3},
+                  "billingCurrency": "EUR", "providerCurrency": "USD"}
+        self.assertEqual(saving({"savingsAmount": "40", "savingsCurrency": "USD"}, prices), (40.0, "USD", False))
+        self.assertEqual(saving({"savingsAmount": ""}, prices), (54.75, "EUR", False))
+        self.assertEqual(saving({}, dict(prices, contracted=None)), (91.25, "USD", True))
+        self.assertEqual(saving({}), (None, "USD", False))
+        plan = {"id": "/adv/1", "subscriptionId": SUB_A, "resourceId": rid("rg-a", "microsoft.web/serverfarms", "asp-web"), "value": "asp-web", "problem": "Right-size the App Service plan",
+                "ext": {}, "savings": dict(prices, contracted=None)}
+        snapshot = self.tool.build_snapshot(self.raw(advisor=[plan]), self.config, self.periods, now(), {})
+        self.assertIn("91.25\u00a0USD a month at list price", next(f["evidence"] for f in snapshot["findings"] if "asp-web" in f["title"]))
 
     def test_idle_resources_use_last_month_cost_and_skip_replica_disks(self):
         disk, asr, vm, os_disk, nic = (rid("rg-a", "microsoft.compute/disks", "d1"), rid("rg-a", "microsoft.compute/disks", "vm9_osdisk-asrreplica"),

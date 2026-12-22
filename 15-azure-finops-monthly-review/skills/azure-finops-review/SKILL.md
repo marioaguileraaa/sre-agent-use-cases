@@ -18,7 +18,7 @@ The report covers:
 - **Where the money goes**: by subscription, resource group, service, region and the top resources, each with the change on the month before.
 - **Cost by project**: last month, the month before, month to date, share, savings and findings per project, with the services, resource groups and resources of each project. The project comes from a tag: `PROJECT_TAG_KEYS` when it is set, otherwise the tool detects the tag whose name means project (EN/ES/CA: project, proyecto, projecte, application, workload, service, product, cost center, business unit, department, team) and that covers most of the cost. Each resource takes the first match: its own tag, its resource group's tag (or the tag of the resource that manages the group, such as an AKS cluster), its subscription's tag, the tag on its cost records, then the resource group name rules (`PROJECT_RG_RULES`); the rest is Unallocated. The HTML report has a project filter.
 - **What changed**: unusual days (median of the previous 14 days, same weekday a week before, minimum increase), month-over-month jumps of services and resource groups, new services and resource groups.
-- **Savings**: Azure Advisor cost recommendations, idle and orphaned resources (unattached disks, unassociated public IPs, stopped or deallocated VMs, empty App Service plans, orphaned NICs, old snapshots, idle load balancers and NAT gateways), and the share of commitment-eligible compute that runs on reservations or savings plans. Savings are never counted twice.
+- **Savings**: Azure Advisor's open cost recommendations (completed, postponed, dismissed and excluded ones do not count), idle and orphaned resources (unattached disks, unassociated public IPs, stopped or deallocated VMs, empty App Service plans, orphaned NICs, old snapshots, idle load balancers and NAT gateways), and the share of commitment-eligible compute that runs on reservations or savings plans. Savings are never counted twice, and commitments count at 1 year: a row with `in_total: false` is only offered for a longer term, so list it and never add it.
 - **Cost guardrails**: eight built-in Azure Policy controls that prevent expensive or unplanned resources, and the policies that require or inherit the cost tags, with their state, scope, non-compliant resources and next step.
 - **Allocation readiness**: share of the cost without the configured allocation tags, and the resource groups to tag first.
 - A findings register, and coverage, sources and method.
@@ -77,14 +77,15 @@ The tool applies this table. Repeat its fields `who_acts`, `expected` and `autom
 ## Output
 Answer in the user's language (English by default), in short sentences.
 
-For `report`:
-1. The five files as clickable Markdown links first: HTML report (`report_url`), JSON snapshot (`snapshot_url`), findings CSV (`findings_csv_url`), cost-by-resource CSV (`costs_csv_url`) and cost-by-project CSV (`projects_csv_url`). If the result has no links, give the `*_path` values. Do not recreate or restyle the files.
-2. The `verdict` and the `headline`, then the `kpis`: last full month and its change, month to date, forecast and budget, estimated monthly savings, untagged share, unusual days, jumps and new spend.
-3. Budget control (`budget_control`): the budgets that need action, with the threshold each one crossed. For who acts and what is expected, call `operation=query` with `view=alerts`. Then the guardrails (`guardrails`).
-4. The projects (`kpis.projects`): the tag used and whether it was detected or configured, the share of the cost allocated to a project and the top projects. If the tag was detected, invite the user to confirm it or name theirs.
-5. The `top_actions` as a short table (severity, what, where, estimated saving per month). When `actions_total` is larger than the actions shown, call `operation=query` with `view=actions` and list them all.
-6. Coverage (`coverage.status` and `issues`). If it is not `ok`, state exactly what could not be read and the required action (usually: assign Reader, or wait for Cost Management throttling to clear).
-7. End with an **Artifacts & links** section with the five links.
+For `report`, answer on one screen. The detail is in the files:
+1. The `verdict` and the `headline`. Add `kpis.month_to_date_note` when it is there.
+2. The budget to attend to first (`first_budget`): the threshold it crossed, used and forecast, who acts and what is expected. When `kpis.budgets_to_act_on` is more than 1, say how many more need action.
+3. The three `top_actions`, one line each: what, where and the estimated saving a month.
+4. The coverage only when `coverage.status` is not `ok`: state exactly what could not be read and the required action (usually: assign Reader, or wait for Cost Management throttling to clear).
+5. The five files **once, at the end**, as clickable Markdown links: HTML report (`report_url`), JSON snapshot (`snapshot_url`), findings CSV (`findings_csv_url`), cost-by-resource CSV (`costs_csv_url`) and cost-by-project CSV (`projects_csv_url`). If the result has no links, give the `*_path` values. Do not recreate or restyle the files.
+6. One closing line that offers the rest: projects, guardrails, what changed, savings or all the actions (`actions_total`). When `kpis.projects.source` is `detected`, name the tag in that line so the user can confirm it.
+
+Give the rest only when the user asks for it, with the matching `view`.
 
 For `alerts`:
 1. One line with the `headline`.

@@ -1,6 +1,6 @@
 {
  "tool": "generate-azure-finops-review",
- "version": "2.0",
+ "version": "2.1",
  "generated_utc": "2026-12-22T07:00:00Z",
  "provenance": "SIMULATED",
  "status": "ok",
@@ -59,7 +59,8 @@
    "current": 3449.28,
    "previous": 3323.89,
    "pct": 3.7726044099937357
-  }
+  },
+  "unsettled_high": null
  },
  "monthly": [
   {
@@ -3332,6 +3333,7 @@
     "impact": "Medium",
     "advisor_amount": 118.0,
     "advisor_currency": "USD",
+    "list_price": false,
     "cost": 227.39,
     "saving": 118.0,
     "also": [],
@@ -3484,7 +3486,11 @@
     "project_id": "p0",
     "project": "Shared platform"
    }
-  ]
+  ],
+  "advisor_left_out": {
+   "completed": 2,
+   "postponed": 1
+  }
  },
  "commitment": {
   "pricing_models": {
@@ -3503,6 +3509,7 @@
   "best_saving": 238.0,
   "items": [
    {
+    "kind": "sp",
     "sku": "Compute savings plan",
     "region": "",
     "term": "P1Y",
@@ -3510,6 +3517,7 @@
     "qty": "",
     "saving": 238.0,
     "saving_3y": null,
+    "list_price": false,
     "sub": "Contoso Production"
    }
   ],
@@ -3517,6 +3525,20 @@
    {
     "kind": "ri",
     "saving": 210.0,
+    "sub": "Contoso Production"
+   }
+  ],
+  "not_1_year": [
+   {
+    "kind": "ri",
+    "sku": "Standard_E8s_v5",
+    "region": "westeurope",
+    "term": "P3Y",
+    "lookback": "30",
+    "qty": "3",
+    "saving": 64.0,
+    "saving_3y": null,
+    "list_price": false,
     "sub": "Contoso Production"
    }
   ],
@@ -5027,7 +5049,7 @@
    "severity": "high",
    "category": "commitment",
    "title": "Compute runs on demand: 12% covered by commitments",
-   "evidence": "2,873.89 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year).",
+   "evidence": "2,873.89 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year). Options without a 1-year term are not counted: 64.00 USD a month.",
    "action": "Review Advisor's reservation and savings plan options with finance before buying; choose one of them, not both.",
    "scope": "Azure Advisor",
    "resource_id": "",
@@ -5449,7 +5471,7 @@
    "severity": "high",
    "category": "commitment",
    "title": "Compute runs on demand: 12% covered by commitments",
-   "evidence": "2,873.89 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year).",
+   "evidence": "2,873.89 USD of on-demand commitment-eligible compute in November. Advisor's best commitment option: 238.00 USD a month (1 year). Options without a 1-year term are not counted: 64.00 USD a month.",
    "action": "Review Advisor's reservation and savings plan options with finance before buying; choose one of them, not both.",
    "scope": "Azure Advisor",
    "resource_id": "",
@@ -5606,7 +5628,7 @@
     "scope": "",
     "status": "simulated",
     "pages": 1,
-    "records": 6,
+    "records": 11,
     "seconds": 0.0,
     "notes": "",
     "errors": []

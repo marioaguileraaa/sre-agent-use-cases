@@ -55,7 +55,7 @@
       "name": "Azure FinOps - Monthly cost review",
       "cronExpression": "0 7 3 * *",
       "description": "Every month on the 3rd at 07:00 UTC, when the previous month's costs have settled: read-only FinOps review of the whole environment with the budgets that need action, cost guardrails, trend, where the money goes, cost per project, anomalies, savings, allocation readiness and prioritised actions.",
-      "agentPrompt": "@finops-reviewer Run the monthly Azure FinOps review (operation=report). Give me the links to the HTML report, the JSON snapshot and the three CSV files first, then the verdict, the headline numbers, the budgets that need action with who acts and what is expected, the cost guardrails, the cost per project and which tag identifies the projects, the prioritised actions with their estimated monthly savings, the unusual days and jumps, the allocation readiness and the coverage."
+      "agentPrompt": "@finops-reviewer Run the monthly Azure FinOps review (operation=report) and answer on one screen: the verdict with last month's cost and this month's forecast, the budget to attend to first with who acts and what is expected, the three actions that matter most with their estimated monthly saving, and the links to the five files once, at the end. If the data is not complete, say what is missing."
     }
   }
 }
