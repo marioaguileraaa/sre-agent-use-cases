@@ -162,7 +162,11 @@ class ContractTests(unittest.TestCase):
         self.assertGreaterEqual(len(out["top_actions"]), 3)
         self.assertIn("budgets need action", out["budget_control"])
         self.assertTrue(all(x["evidence"][-1] in ".)" or len(x["evidence"]) < 130 for x in out["top_actions"]), out["top_actions"])  # no figure is cut in the middle
-        self.assertEqual(out["live_report"], {"name": "Azure FinOps review (finops-reviewer, simulated data)", "description": self.tool.TEXT["live_note_sim"], "file": f"{thread.as_posix()}/finops-review-reports/{stem}-live.html"})
+        # SaveReport only finds a path of the workspace, so the folder that the agent runs in is not part of it
+        file = f"tmp/ThreadFiles/{thread.name}/finops-review-reports/{stem}-live.html"
+        self.assertEqual(out["live_report"], {"name": "Azure FinOps review (finops-reviewer, simulated data)", "description": self.tool.TEXT["live_note_sim"], "file": file})
+        for place in ("/root/sreagent", "/usr"):
+            self.assertEqual(self.tool.live_report(snapshot, Path(f"{place}/terminalRoot/tmp/ThreadFiles/{thread.name}"), stem)["file"], file, place)
         # another run gives the same name and description: that is how the next review finds its report
         live = [self.tool.live_report(dict(snapshot, provenance="LIVE"), thread, name) for name in (stem, stem.replace("2026-10", "2026-11"))]
         self.assertEqual([(x["name"], x["description"]) for x in live], [("Azure FinOps review (finops-reviewer)", "Monthly Azure FinOps review, made by generate-azure-finops-review. Each run updates it.")] * 2)
@@ -196,7 +200,8 @@ class ContractTests(unittest.TestCase):
             os.chdir(folder)
             with patch.object(self.tool, "THREAD_ROOT_RX", re.compile(r".*/([0-9a-f-]{36})")):
                 result = self.tool.main(operation="self_test")
-                page = Path(result["live_report"]["file"]).read_text(encoding="utf-8")
+                self.assertTrue(result["live_report"]["file"].startswith(f"tmp/ThreadFiles/{folder.name}/finops-review-reports/finops-review-"), result["live_report"])
+                page = (folder / result["live_report"]["file"].split(folder.name + "/")[1]).read_text(encoding="utf-8")
                 self.assertIn("nonce-{REPORT_NONCE}", page)
                 self.assertEqual(len([k for k in result if k.endswith("_url")]), 5)  # it is not a sixth file for the user
                 with patch.object(self.tool, "to_live", side_effect=ValueError("no")):

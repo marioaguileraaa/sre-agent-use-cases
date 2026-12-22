@@ -96,7 +96,8 @@ For `report`, answer on one screen. The detail is in the files:
 5. The five files **once, at the end**, as clickable Markdown links: HTML report (`report_url`), JSON snapshot (`snapshot_url`), findings CSV (`findings_csv_url`), cost-by-resource CSV (`costs_csv_url`) and cost-by-project CSV (`projects_csv_url`). If the result has no links, give the `*_path` values. Do not recreate or restyle the files.
 6. The report in the portal, when the result has `live_report` and the data is live:
    - Call `ListReports` and look for `live_report.name`. If no report has that name, create it. If exactly one has that name **and exactly** `live_report.description`, update it: pass its `id` as `reportId`. In any other case, somebody else made it: save nothing and say it.
-   - Call `SaveReport` once with `live_report.name`, `live_report.description` word for word, the file `live_report.file` and an empty `allowedTools`. Never write another description: it is how the next review recognises this report.
+   - Call `SaveReport` once with `live_report.name`, `live_report.description` word for word and an empty `allowedTools`. Never write another description: it is how the next review recognises this report.
+   - Pass `live_report.file` exactly as `htmlPath`. It starts with `tmp/ThreadFiles/`: put nothing before it, because `SaveReport` does not find an absolute path. Only if it answers that it cannot find the file, repeat the call once with the part of the path that starts with `tmp/ThreadFiles/`.
    - Add one line: the report is on the **Live Reports** page of the portal, with its name.
    - If one of these tools is missing or fails, do not insist and do not look for another way. The review is complete without it: say in one line that the report in the portal was not updated.
    - After a `self_test`, save it only when the user asks. Never delete a report.

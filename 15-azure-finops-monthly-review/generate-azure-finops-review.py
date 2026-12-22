@@ -4835,11 +4835,13 @@ def to_live(page, hide=()):
 def live_report(s, root, stem):
     """What the agent needs to save this review as a report of the portal. Only in the storage of a chat.
 
-    The name and the description never change: together they say that a report of the portal is the one that this tool made, so it can be updated."""
-    if THREAD_ROOT_RX.fullmatch(root.as_posix()) is None:
+    The name and the description never change: together they say that a report of the portal is the one that this tool made, so it can be updated.
+    The file is a path of the workspace, because SaveReport does not find an absolute one."""
+    match = THREAD_ROOT_RX.fullmatch(root.as_posix())
+    if match is None:
         return None
     kind = "" if s["provenance"] == "LIVE" else "_sim"
-    return {"name": t("live_name" + kind), "description": t("live_note" + kind), "file": f"{root.as_posix()}/{OUTPUT_DIRECTORY}/{stem}-live.html"}
+    return {"name": t("live_name" + kind), "description": t("live_note" + kind), "file": f"tmp/ThreadFiles/{match.group(1)}/{OUTPUT_DIRECTORY}/{stem}-live.html"}
 
 
 # ------------------------- files (HTML, JSON, 3 CSV) and native sharing links -------------------------
@@ -5014,7 +5016,7 @@ def write_report(s, resources, logo):
         raise FinOpsError("artifact_write_failed", f"Could not write the report files ({type(exc).__name__}).", "artifact_storage") from exc
     if "live_report" in response:
         try:  # an extra: without it, the five files are delivered all the same
-            Path(response["live_report"]["file"]).write_text(to_live(contents["report_path"].decode("utf-8"), LIVE_HIDDEN), encoding="utf-8")
+            (directory / f"{stem}-live.html").write_text(to_live(contents["report_path"].decode("utf-8"), LIVE_HIDDEN), encoding="utf-8")
         except (OSError, ValueError):
             del response["live_report"]
     return response

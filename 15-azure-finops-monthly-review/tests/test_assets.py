@@ -54,6 +54,8 @@ class AssetTests(unittest.TestCase):
             self.assertNotIn("GetReport", text)
         self.assertIn("live_report.description word for word", instructions)
         self.assertIn("`live_report.description` word for word", self.skill)
+        self.assertIn("live_report.file exactly as htmlPath", instructions)
+        self.assertIn("`live_report.file` exactly as `htmlPath`", self.skill)
         for kind in ("", "_sim"):
             self.assertIn(self.spec["agent"]["name"], self.t.TEXT["live_name" + kind])
             self.assertIn(self.t.TOOL_NAME, self.t.TEXT["live_note" + kind])
