@@ -60,6 +60,7 @@
     "01-entra-credential-expiration-audit": {
       "iac": { "needs": "Owner on the subscription, and a Privileged Role Administrator or Global Administrator for the Microsoft Graph permission." },
       "family": "security",
+      "silhouette": "key",
       "name": "Expiring secrets and certificates",
       "latin": "credential-monitor-full",
       "key": "Secrets and certificates expire without warning",
@@ -72,6 +73,10 @@
       "thumb": "site/img/plates/01-thumb.webp",
       "full": "01-entra-credential-expiration-audit/sample-report/entra-credential-expiration-audit-SAMPLE.html",
       "caption": "Sample report with fictitious data.",
+      "detail": {
+        "caption": "Risk posture and next steps, the most urgent credentials first. Fictitious data.",
+        "alt": "Groups of credentials in order of urgency, expired first and then those that expire within 7 days, each with its count, what to do and a button that lists them."
+      },
       "compare": [
         "13-rbac-privileged-access-review"
       ]
@@ -79,6 +84,7 @@
     "02-arc-defender-posture-audit": {
       "iac": { "needs": "Owner on the subscription." },
       "family": "security",
+      "silhouette": "shield",
       "name": "Security posture from Defender for Cloud",
       "latin": "defender-cloud-live",
       "key": "Too many security findings to know where to start",
@@ -91,6 +97,10 @@
       "thumb": "site/img/plates/02-thumb.webp",
       "full": "02-arc-defender-posture-audit/sample-run/defender-cloud-report-sample.html",
       "caption": "Sample run of the live report on a fictional subscription.",
+      "detail": {
+        "caption": "What to review first, with the affected resources and the source of each item. Fictional subscription.",
+        "alt": "The start of a numbered list: active high-severity alerts first, then high and critical attack paths, each with its priority, its affected resources and its source."
+      },
       "compare": [
         "13-rbac-privileged-access-review"
       ]
@@ -98,6 +108,7 @@
     "13-rbac-privileged-access-review": {
       "iac": { "needs": "Owner on the subscription, and a Privileged Role Administrator or Global Administrator for the Microsoft Graph permissions." },
       "family": "security",
+      "silhouette": "crown",
       "name": "Privileged access review",
       "latin": "rbac-access-reviewer",
       "key": "Too many people have Owner on our subscriptions",
@@ -110,6 +121,10 @@
       "thumb": "site/img/plates/13-thumb.webp",
       "full": "13-rbac-privileged-access-review/sample-run/rbac-privileged-access-review-2026-11-03.html",
       "caption": "Real lab run with names and identifiers replaced.",
+      "detail": {
+        "caption": "Next steps, with links to the assignments behind them. Names and identifiers replaced.",
+        "alt": "A numbered plan that starts with the risk-free cleanup of orphaned and redundant assignments, followed by human access through PIM and least-privilege roles for non-human identities."
+      },
       "compare": [
         "01-entra-credential-expiration-audit",
         "02-arc-defender-posture-audit"
@@ -118,6 +133,7 @@
     "03-infrastructure-operations-health": {
       "iac": { "needs": "Owner on the subscriptions it reads, or on a management group." },
       "family": "operations",
+      "silhouette": "server",
       "name": "Server health and capacity",
       "latin": "infra-ops-live",
       "key": "No single view of server health, in Azure and on-premises",
@@ -130,6 +146,10 @@
       "thumb": "site/img/plates/03-thumb.webp",
       "full": "03-infrastructure-operations-health/sample-run/infrastructure-operations-sample.html",
       "caption": "Real lab run with auto scope, names and identifiers replaced.",
+      "detail": {
+        "caption": "Owner checks by reason: every count opens the resources behind it. Names and identifiers replaced.",
+        "alt": "Bars with the reasons why resources need a check by their owner, such as no runtime samples, an expired Arc control channel or a partially observed CPU window, each with its number of resources."
+      },
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "09-update-manager-patching-failure-investigation"
@@ -138,6 +158,7 @@
     "05-service-health-events-review": {
       "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
+      "silhouette": "cloud",
       "name": "Azure incidents and planned maintenance",
       "latin": "service-health-live",
       "key": "We hear about Azure incidents from our users",
@@ -150,6 +171,10 @@
       "thumb": "site/img/plates/05-thumb.webp",
       "full": "05-service-health-events-review/sample-run/service-health-sample.html",
       "caption": "Sample run with simulated data.",
+      "detail": {
+        "caption": "Review next: what to check, in order. Simulated data.",
+        "alt": "The first three steps of a numbered list: check the incomplete sources, confirm with the workload owners the impact of the active communications, and prepare for a future maintenance."
+      },
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "12-sqlmi-maintenance-resilience"
@@ -158,6 +183,7 @@
     "06-azure-backup-operations-review": {
       "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
+      "silhouette": "safe",
       "name": "Backup jobs review",
       "latin": "azure-backup-live",
       "key": "Nobody reviews the failed backup jobs",
@@ -177,6 +203,7 @@
     "09-update-manager-patching-failure-investigation": {
       "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
+      "silhouette": "plaster",
       "name": "Patching results and failed machines",
       "latin": "patching-investigation-live",
       "key": "Patching failed and nobody knows why",
@@ -189,6 +216,10 @@
       "thumb": "site/img/plates/09-thumb.webp",
       "full": "09-update-manager-patching-failure-investigation/sample-run/patch-20261020T160000Z-18966844ec9a.html",
       "caption": "Sample run with simulated data: nine Azure and Arc servers, with the most likely cause for each patching blocker.",
+      "detail": {
+        "caption": "Why one server was not patched: the evidence and the recommended action. Simulated data.",
+        "alt": "The record of an Azure Arc server whose agent has expired: the evidence, the recommended action and where the data comes from."
+      },
       "compare": [
         "03-infrastructure-operations-health"
       ]
@@ -196,6 +227,7 @@
     "10-operations-incidents-anomalies-digest": {
       "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
+      "silhouette": "digest",
       "name": "Monthly operations digest",
       "latin": "operations-digest-live",
       "key": "Operations signals are scattered in five places",
@@ -208,6 +240,10 @@
       "thumb": "site/img/plates/10-thumb.webp",
       "full": "10-operations-incidents-anomalies-digest/sample-run/ops-digest-20261101T083000Z-0ec1cb5559db.html",
       "caption": "Sample run with simulated data: one month of alerts, Service Health, anomalies and Advisor, turned into 27 prioritised actions.",
+      "detail": {
+        "caption": "What to do now, by deadline, with the severity and the resource of each action. Simulated data.",
+        "alt": "The number of immediate, short-term and monthly actions, and the first ones in order, each with its severity, deadline and resource."
+      },
       "compare": [
         "03-infrastructure-operations-health",
         "05-service-health-events-review"
@@ -216,6 +252,7 @@
     "12-sqlmi-maintenance-resilience": {
       "iac": { "needs": "Owner on the subscription." },
       "family": "operations",
+      "silhouette": "database",
       "name": "SQL Managed Instance maintenance",
       "latin": "sqlmi-maintenance-advisor",
       "key": "Users see errors when Azure patches our databases",
@@ -228,6 +265,10 @@
       "thumb": "site/img/plates/12-thumb.webp",
       "full": "12-sqlmi-maintenance-resilience/sample-run/sqlmi-maintenance-20261030T094210Z.html",
       "caption": "Sample report in demo mode (simulated data).",
+      "detail": {
+        "caption": "The load of one instance by hour, with its current and its recommended window. Simulated data.",
+        "alt": "Heat map of the average load by weekday and hour: the current maintenance window is hatched and the recommended one is outlined in green where the load is lowest."
+      },
       "compare": [
         "05-service-health-events-review"
       ]
@@ -235,6 +276,7 @@
     "14-azure-relevant-changes-digest": {
       "iac": { "needs": "Owner on the subscription or the management group." },
       "family": "operations",
+      "silhouette": "funnel",
       "name": "Daily relevant changes digest",
       "latin": "change-digest-reviewer",
       "key": "Hundreds of Azure changes a day, and nobody knows which ones matter",
@@ -247,6 +289,10 @@
       "thumb": "site/img/plates/14-thumb.webp",
       "full": "14-azure-relevant-changes-digest/sample-run/change-digest-20261106T115407Z-07932d59.html",
       "caption": "Real lab run with names and identifiers replaced.",
+      "detail": {
+        "caption": "One change that matters: when, who, how, and the old and new values. Names and identifiers replaced.",
+        "alt": "An update that opens remote desktop to the Internet in a network security group: the time, the person, the tool and each property before and after."
+      },
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "13-rbac-privileged-access-review"
@@ -255,6 +301,7 @@
     "16-functions-webapp-weekly-reliability": {
       "iac": { "needs": "Owner on the subscription and on the apps it reviews, and Python 3.9 or later." },
       "family": "operations",
+      "silhouette": "function",
       "name": "Weekly reliability of Functions and a Web App",
       "latin": "app-reliability-reviewer",
       "key": "Did the Function fail, or did it recover from a dependency error?",
@@ -268,6 +315,10 @@
       "full": "16-functions-webapp-weekly-reliability/sample-run/weekly-review.html",
       "alt": "Weekly Application Insights review for a fictional seed catalog, separating Function results, dependency failures and Web App evidence.",
       "caption": "Synthetic telemetry, real example code. A handled 503, a one-second client timeout and an explicit Function exception leave different evidence.",
+      "detail": {
+        "caption": "One finding: the evidence, kept apart from the hypothesis and the next check. Synthetic telemetry.",
+        "alt": "The finding for a Function whose dependency returned 503: evidence, observed impact, unconfirmed hypothesis, next check and suggested owner."
+      },
       "compare": [
         "10-operations-incidents-anomalies-digest",
         "12-sqlmi-maintenance-resilience"
@@ -276,6 +327,7 @@
     "04-aks-well-architected-review": {
       "iac": { "needs": "Owner on the subscription." },
       "family": "platform",
+      "silhouette": "helm",
       "name": "AKS cluster review",
       "latin": "aks-waf-live",
       "key": "Our Kubernetes clusters may not follow best practices",
@@ -288,6 +340,10 @@
       "thumb": "site/img/plates/04-thumb.webp",
       "full": "04-aks-well-architected-review/sample-run/simulated-20261010T120000Z-4596adfa1b2c.html",
       "caption": "Sample run with simulated data: 7 clusters in 3 subscriptions.",
+      "detail": {
+        "caption": "What to do next in one of the clusters. Simulated data.",
+        "alt": "The first actions for one cluster, such as its local accounts and the CPU and memory limits of its workloads, each with its severity and effort."
+      },
       "compare": [
         "08-databricks-dependency-configuration-review"
       ]
@@ -295,6 +351,7 @@
     "08-databricks-dependency-configuration-review": {
       "iac": { "needs": "Owner on the subscription and Workspace Admin in the Databricks workspaces." },
       "family": "platform",
+      "silhouette": "map",
       "name": "Databricks dependencies and configuration",
       "latin": "databricks-dependency-live",
       "key": "No map of what our Databricks workspaces depend on",
@@ -307,6 +364,10 @@
       "thumb": "site/img/plates/08-thumb.webp",
       "full": "08-databricks-dependency-configuration-review/sample-run/simulated-20261016T120000Z-c0a7e5d10b2c.html",
       "caption": "Sample run with simulated data: 4 workspaces in 3 subscriptions.",
+      "detail": {
+        "caption": "Part of the dependency map of one workspace; the dashed line is inferred. Simulated data.",
+        "alt": "Map from the Unity Catalog metastore and catalog to the virtual network, subnets and storage account that the workspace uses, with an external storage account marked as inferred."
+      },
       "compare": [
         "04-aks-well-architected-review",
         "15-azure-finops-monthly-review"
@@ -315,6 +376,7 @@
     "11-fabric-finops-chargeback": {
       "iac": { "needs": "Owner on the subscription and the Fabric Administrator role." },
       "family": "cost",
+      "silhouette": "meter",
       "name": "Microsoft Fabric costs and savings",
       "latin": "fabric-chargeback-live",
       "key": "Fabric capacity costs more than it is used",
@@ -326,11 +388,16 @@
       "image": "site/img/plates/11.webp",
       "thumb": "site/img/plates/11-thumb.webp",
       "full": "11-fabric-finops-chargeback/sample-run/fabric-finops-20261106T095840Z.html",
+      "detail": {
+        "caption": "The estimated saving and the first action behind it. Anonymised data.",
+        "alt": "The estimated monthly saving, and the first action: pause the capacity once it is no longer in use, with how its saving is calculated."
+      },
       "caption": "Sample report with anonymised data."
     },
     "15-azure-finops-monthly-review": {
       "iac": { "needs": "Owner on the subscription or the management group." },
       "family": "cost",
+      "silhouette": "bill",
       "name": "Monthly Azure FinOps review",
       "latin": "finops-reviewer",
       "key": "The Azure bill grows and budget alerts have no owner",
@@ -343,6 +410,10 @@
       "thumb": "site/img/plates/15-thumb.webp",
       "full": "15-azure-finops-monthly-review/sample-report/finops-review-simulated.html",
       "caption": "Sample report with simulated data.",
+      "detail": {
+        "caption": "Who must act now, for the first budget over its limit. Simulated data.",
+        "alt": "A budget over its limit: actual and forecast spend as bars against its alert thresholds, who acts and what is expected."
+      },
       "compare": [
         "11-fabric-finops-chargeback",
         "04-aks-well-architected-review"
@@ -350,6 +421,7 @@
     },
     "17-enterprise-operations-briefs": {
       "family": "build",
+      "silhouette": "brief",
       "name": "Enterprise operations scenario briefs",
       "contributor": "David Wahby",
       "key": "We need a starting point for an operations workflow",
@@ -367,6 +439,7 @@
     "case_0_v3": {
       "iac": { "what": "The agent and the use-case builder, in about 5 minutes. Each use case it builds deploys the same way.", "needs": "Owner on the subscription." },
       "family": "build",
+      "silhouette": "helmet",
       "name": "The use-case builder",
       "latin": "sre-usecase-builder",
       "key": "We need a report nobody has built yet",
@@ -383,6 +456,10 @@
       "full": "case_0_v3/examples/orphaned-resources/selftest-report-branded.html",
       "fullPdf": "case_0_v3/examples/orphaned-resources/selftest-report-branded.pdf",
       "caption": "A report the builder generated, in a customer's brand. Fictional company, simulated data.",
+      "detail": {
+        "caption": "Where to start, in the same report. Fictional company, simulated data.",
+        "alt": "The first two findings in order, unattached premium disks and a paid App Service plan with no apps, each with what to check, the resources and a button that lists them."
+      },
       "sample": {
         "html": "case_0_v3/examples/orphaned-resources/selftest-report-branded.html",
         "pdf": "case_0_v3/examples/orphaned-resources/selftest-report-branded.pdf",

@@ -1,0 +1,321 @@
+{
+  "og": "09d30c6f3d214b21",
+  "plates": {
+    "01-entra-credential-expiration-audit": {
+      "key": "af5179f65815a9fa",
+      "narrow": {
+        "src": "site/img/plates/01-narrow.webp",
+        "width": 780,
+        "height": 948
+      },
+      "detail": {
+        "src": "site/img/plates/01-detail.webp",
+        "width": 1240,
+        "height": 1190,
+        "times": 2.3,
+        "anchor": "posture",
+        "narrow": {
+          "src": "site/img/plates/01-detail-narrow.webp",
+          "width": 780,
+          "height": 1064,
+          "times": 3.7
+        }
+      }
+    },
+    "02-arc-defender-posture-audit": {
+      "key": "58da7c4be7cc2357",
+      "narrow": {
+        "src": "site/img/plates/02-narrow.webp",
+        "width": 780,
+        "height": 946
+      },
+      "detail": {
+        "src": "site/img/plates/02-detail.webp",
+        "width": 1240,
+        "height": 1038,
+        "times": 2.3,
+        "anchor": "actions",
+        "narrow": {
+          "src": "site/img/plates/02-detail-narrow.webp",
+          "width": 780,
+          "height": 1224,
+          "times": 3.7
+        }
+      }
+    },
+    "13-rbac-privileged-access-review": {
+      "key": "4a42e2cb6dd4c95e",
+      "narrow": {
+        "src": "site/img/plates/13-narrow.webp",
+        "width": 780,
+        "height": 876
+      },
+      "detail": {
+        "src": "site/img/plates/13-detail.webp",
+        "width": 1240,
+        "height": 836,
+        "times": 2.3,
+        "anchor": "actions",
+        "narrow": {
+          "src": "site/img/plates/13-detail-narrow.webp",
+          "width": 780,
+          "height": 824,
+          "times": 3.7
+        }
+      }
+    },
+    "03-infrastructure-operations-health": {
+      "key": "a91486b2eda07923",
+      "narrow": {
+        "src": "site/img/plates/03-narrow.webp",
+        "width": 780,
+        "height": 980
+      },
+      "detail": {
+        "src": "site/img/plates/03-detail.webp",
+        "width": 1240,
+        "height": 1242,
+        "times": 2.3,
+        "anchor": "glance",
+        "narrow": {
+          "src": "site/img/plates/03-detail-narrow.webp",
+          "width": 780,
+          "height": 958,
+          "times": 3.7
+        }
+      }
+    },
+    "05-service-health-events-review": {
+      "key": "9445fbf377cd39bc",
+      "narrow": {
+        "src": "site/img/plates/05-narrow.webp",
+        "width": 780,
+        "height": 866
+      },
+      "detail": {
+        "src": "site/img/plates/05-detail.webp",
+        "width": 1240,
+        "height": 866,
+        "times": 2.3,
+        "anchor": "next",
+        "narrow": {
+          "src": "site/img/plates/05-detail-narrow.webp",
+          "width": 780,
+          "height": 1084,
+          "times": 3.7
+        }
+      }
+    },
+    "06-azure-backup-operations-review": {
+      "key": "63249ea073914bac",
+      "narrow": {
+        "src": "site/img/plates/06-narrow.webp",
+        "width": 780,
+        "height": 1094
+      }
+    },
+    "09-update-manager-patching-failure-investigation": {
+      "key": "f81abd37d951af87",
+      "narrow": {
+        "src": "site/img/plates/09-narrow.webp",
+        "width": 780,
+        "height": 932
+      },
+      "detail": {
+        "src": "site/img/plates/09-detail.webp",
+        "width": 1240,
+        "height": 1158,
+        "times": 2.3,
+        "anchor": "sec-investigation",
+        "narrow": {
+          "src": "site/img/plates/09-detail-narrow.webp",
+          "width": 780,
+          "height": 1096,
+          "times": 3.7
+        }
+      }
+    },
+    "10-operations-incidents-anomalies-digest": {
+      "key": "f31fe25c360aa984",
+      "narrow": {
+        "src": "site/img/plates/10-narrow.webp",
+        "width": 780,
+        "height": 1044
+      },
+      "detail": {
+        "src": "site/img/plates/10-detail.webp",
+        "width": 1240,
+        "height": 1204,
+        "times": 2.3,
+        "anchor": "sec-executive",
+        "narrow": {
+          "src": "site/img/plates/10-detail-narrow.webp",
+          "width": 780,
+          "height": 1096,
+          "times": 3.7
+        }
+      }
+    },
+    "12-sqlmi-maintenance-resilience": {
+      "key": "52dffde194d2193c",
+      "narrow": {
+        "src": "site/img/plates/12-narrow.webp",
+        "width": 780,
+        "height": 1042
+      },
+      "detail": {
+        "src": "site/img/plates/12-detail.webp",
+        "width": 1240,
+        "height": 770,
+        "times": 2.3,
+        "anchor": "load",
+        "narrow": {
+          "src": "site/img/plates/12-detail-narrow.webp",
+          "width": 780,
+          "height": 912,
+          "times": 3.7
+        }
+      }
+    },
+    "14-azure-relevant-changes-digest": {
+      "key": "22082e14bb00a393",
+      "narrow": {
+        "src": "site/img/plates/14-narrow.webp",
+        "width": 780,
+        "height": 884
+      },
+      "detail": {
+        "src": "site/img/plates/14-detail.webp",
+        "width": 1240,
+        "height": 1154,
+        "times": 2.3,
+        "anchor": "rc-1",
+        "narrow": {
+          "src": "site/img/plates/14-detail-narrow.webp",
+          "width": 780,
+          "height": 876,
+          "times": 3.7
+        }
+      }
+    },
+    "16-functions-webapp-weekly-reliability": {
+      "key": "f4df79e3bfe29103",
+      "narrow": {
+        "src": "site/img/plates/16-narrow.webp",
+        "width": 780,
+        "height": 902
+      },
+      "detail": {
+        "src": "site/img/plates/16-detail.webp",
+        "width": 1240,
+        "height": 734,
+        "times": 2.3,
+        "anchor": "finding-catalog-busy",
+        "narrow": {
+          "src": "site/img/plates/16-detail-narrow.webp",
+          "width": 780,
+          "height": 1072,
+          "times": 3.7
+        }
+      }
+    },
+    "04-aks-well-architected-review": {
+      "key": "f76da03fd5a8396e",
+      "narrow": {
+        "src": "site/img/plates/04-narrow.webp",
+        "width": 780,
+        "height": 856
+      },
+      "detail": {
+        "src": "site/img/plates/04-detail.webp",
+        "width": 1240,
+        "height": 1068,
+        "times": 2.3,
+        "narrow": {
+          "src": "site/img/plates/04-detail-narrow.webp",
+          "width": 780,
+          "height": 932,
+          "times": 3.7
+        }
+      }
+    },
+    "08-databricks-dependency-configuration-review": {
+      "key": "2aa4ccad6a98456a",
+      "narrow": {
+        "src": "site/img/plates/08-narrow.webp",
+        "width": 780,
+        "height": 898
+      },
+      "detail": {
+        "src": "site/img/plates/08-detail.webp",
+        "width": 1352,
+        "height": 772,
+        "times": 2.1,
+        "narrow": {
+          "src": "site/img/plates/08-detail-narrow.webp",
+          "width": 892,
+          "height": 772,
+          "times": 3.2
+        }
+      }
+    },
+    "11-fabric-finops-chargeback": {
+      "key": "6eb5985323c565b1",
+      "narrow": {
+        "src": "site/img/plates/11-narrow.webp",
+        "width": 780,
+        "height": 950
+      },
+      "detail": {
+        "src": "site/img/plates/11-detail.webp",
+        "width": 1240,
+        "height": 1060,
+        "times": 2.3,
+        "anchor": "acciones",
+        "narrow": {
+          "src": "site/img/plates/11-detail-narrow.webp",
+          "width": 780,
+          "height": 1178,
+          "times": 3.7
+        }
+      }
+    },
+    "15-azure-finops-monthly-review": {
+      "key": "c6e6f8539831967f",
+      "narrow": {
+        "src": "site/img/plates/15-narrow.webp",
+        "width": 780,
+        "height": 854
+      },
+      "detail": {
+        "src": "site/img/plates/15-detail.webp",
+        "width": 1240,
+        "height": 1524,
+        "times": 2.3,
+        "anchor": "budgets",
+        "narrow": {
+          "src": "site/img/plates/15-detail-narrow.webp",
+          "width": 780,
+          "height": 1250,
+          "times": 3.7
+        }
+      }
+    },
+    "case_0_v3": {
+      "key": "b95b47bba4315658",
+      "detail": {
+        "src": "site/img/plates/00-detail.webp",
+        "width": 1240,
+        "height": 988,
+        "times": 2.3,
+        "anchor": "start",
+        "narrow": {
+          "src": "site/img/plates/00-detail-narrow.webp",
+          "width": 780,
+          "height": 1298,
+          "times": 3.7
+        }
+      }
+    }
+  }
+}
