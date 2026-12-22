@@ -14,7 +14,7 @@ The agent **never changes anything**. It tells you where the money goes and what
 
 A real run in a Microsoft lab with version 1.1 (names and identifiers pseudonymized, costs real) found: **October 5,051 USD, up 8.9 %** on September; November heading for **4,847 USD, 129 % of the 3,750 USD budget**; **26 savings opportunities**; the `Project` tag, **detected automatically**, allocates **98.4 % of the cost to 6 projects**. Verdict: **Action required**. [All its results](#2-what-it-solves-and-business-value).
 
-> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. **Version 2.2.1** corrects the likely cause: when Azure does not let the review read the cost by resource of a day, or a rise is spread over several resources, it names no change and nobody, and the answer says what was not read. **Version 2.2.2** corrects the idle resources: a VM that was off when the review ran, such as one that stops every evening, counts only if it had [no compute cost](#idle-and-orphaned-resources). If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
+> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. **Versions 2.2.1 and 2.2.3** correct the likely cause: when Azure does not let the review read the cost by resource of a day, or a rise is spread over several resources or services, it names no change and nobody, and the answer says what was not read. **Version 2.2.2** corrects the idle resources: a VM that was off when the review ran, such as one that stops every evening, counts only if it had [no compute cost](#idle-and-orphaned-resources). If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
 
 ## Contents
 
@@ -287,7 +287,7 @@ It also checks who requires and who inherits the cost tags `CostCenter`, `Depart
 
 A chart shows that the cost rose. The next question is always what changed. For the five rises with most money (unusual days, month-over-month jumps and new spend), the review looks for it:
 
-1. **Which resource.** It names the resource behind at least half of the rise, for example *Mostly aks-nodepool1-vmss*. For an unusual day it reads the cost by resource of that day, because what grew most in the month may have grown on other days. If the rise is spread over many resources, it looks at the group with at least half of it.
+1. **Which resource.** It names the resource behind at least half of the rise, for example *Mostly aks-nodepool1-vmss*. For an unusual day it reads the cost by resource of that day, because what grew most in the month may have grown on other days, and the resource has to explain half of the whole day, not only of its service. If the rise is spread over many resources, it looks at the group with at least half of it.
 2. **Which days.** An unusual day has its date. For a jump, the tool finds in the daily costs the day the level changed; if the cost grew little by little, it takes the whole month. It reads the changes **from two days before**.
 3. **What changed.** It reads the [Activity Log](https://learn.microsoft.com/azure/azure-monitor/fundamentals/activity-log) of the resource group (for the nodes of an AKS cluster, also the group of the cluster): resources created, started, scaled or changed, and deployments. For the last 14 days, Azure Resource Graph also keeps [the old and the new value](https://learn.microsoft.com/azure/governance/resource-graph/changes/resource-graph-changes), so the report can say from which size to which size. A smaller size is never a cause. Failed operations do not count, nor do changes that cannot raise a cost, such as roles, tags, locks or diagnostic settings.
 4. **How sure it is**, always next to the cause:
@@ -305,7 +305,7 @@ If nothing changed, the report says **No change found: probably usage** (traffic
 **Without a resource or a group behind the rise, the report names no change and nobody**, because any change of those days would be a coincidence. It says which of these it is:
 
 - *The cost by resource of that day could not be read, so the cause is unknown.* Cost Management limited the requests for longer than the time that was left. Run the review again in some minutes.
-- *The rise is spread over several resources. No single change explains it.*
+- *The rise is spread over several resources. No single change explains it.* If no service reaches half of the rise of the day, the review does not even look for one.
 - *Azure does not link that cost to a resource group, so the cause is unknown.* Some charges, such as a support plan, belong to the subscription.
 
 A likely cause is a lead to check with the owner, **not a proof**.
@@ -404,7 +404,7 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) ([Deploy everything with one command](#deploy-everything-with-one-command-iac)) |
 | [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
-| [`tests/`](tests/) | 133 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
+| [`tests/`](tests/) | 134 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
 | [`sample-report/`](sample-report/) | The complete output of version 2.2 with **simulated data**, written by `python tests/render_sample.py` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run (version 1.1) |
 | [`images/`](images/) | Screenshots used in this guide |

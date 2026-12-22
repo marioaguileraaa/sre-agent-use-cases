@@ -56,7 +56,7 @@ SHOW_CHANGE_AUTHORS = True                            # False hides who made the
 # =======================================================================
 
 TOOL_NAME = "generate-azure-finops-review"
-TOOL_VERSION = "2.2.2"
+TOOL_VERSION = "2.2.3"
 ARM = "https://management.azure.com"
 ARG_API_VERSION = "2024-04-01"
 COST_API_VERSION = "2025-03-01"
@@ -2834,26 +2834,27 @@ def rise_days(series, amount, p):
     return min(near), max(near)
 
 
-def rise_target(item, amount, sub="", rg="", new=False):
-    """A rise whose cause has to be found. service is only for an unusual day: its resource comes from the cost of that day."""
+def rise_target(item, amount, sub="", rg="", new=False, whole=None):
+    """A rise whose cause has to be found. service is only for an unusual day: its resource comes from the cost of that day.
+    whole: the rise of which one resource has to explain half, when it is not the amount: for a day, the one of the whole day and not of its service."""
     item.update(driver="", owner=False)
-    return {"item": item, "amount": amount, "sub": sub, "rg": rg, "rid": "", "service": "", "start": None, "end": None, "new": new, "manager": "", "events": [], "status": ""}
+    return {"item": item, "amount": amount, "whole": amount if whole is None else whole, "sub": sub, "rg": rg, "rid": "", "service": "", "start": None, "end": None, "new": new, "manager": "", "events": [], "status": ""}
 
 
 def locate(x, grew, raw, complete=True):
     """Names the resource behind at least half of a rise or, when it is spread, its group. grew: {resource ID: rise}.
     complete: the cost by resource was read whole. If it was not, nobody knows what grew most, so nothing is named. Without a group, the item says why."""
     top = max(grew, key=grew.get, default="") if complete else ""
-    if top and grew[top] >= x["amount"] / 2:
+    if top and grew[top] >= x["whole"] / 2:
         x["rid"], x["item"]["driver"] = top, split_id(top)[3]
         x["sub"], x["rg"] = split_id(top)[:2]
     elif top and not x["rg"]:
         groups = sum_by((split_id(rid)[:2], value) for rid, value in grew.items())
         best = max(groups, key=groups.get)
-        x["sub"], x["rg"] = best if groups[best] >= x["amount"] / 2 else (x["sub"] or split_id(top)[0], "")
+        x["sub"], x["rg"] = best if groups[best] >= x["whole"] / 2 else (x["sub"] or split_id(top)[0], "")
     x["item"]["owner"] = owner_of(raw, x["sub"], x["rg"], x["rid"]) if x["rg"] else False
     if not x["rg"]:
-        state = "cost_unread" if not complete else "spread" if not x["rid"] and sum(v for v in grew.values() if v > 0) >= x["amount"] / 2 else "unnamed"  # some charges belong to the subscription
+        state = "cost_unread" if not complete else "spread" if not x["rid"] and sum(v for v in grew.values() if v > 0) >= x["whole"] / 2 else "unnamed"  # some charges belong to the subscription
         x["item"]["why"] = {"state": state, "confidence": "", "text": t("why_" + state + ("_day" if state == "cost_unread" and x["service"] else "")), "more": ""}
 
 
@@ -2895,9 +2896,11 @@ def rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items, unread=()):
         day = parse_day(u["date"])
         rise = {pair: series.get(day, 0.0) - median([series.get(day - timedelta(days=i), 0.0) for i in range(1, BASELINE_DAYS + 1) if day - timedelta(days=i) >= p["daily_start"]])
                 for pair, series in d_pair.items()}
-        if rise:
-            sub, svc = max(rise, key=rise.get)
-            targets.append(dict(rise_target(u, rise[(sub, svc)], sub), service=svc, start=day, end=day))
+        sub, svc = max(rise, key=rise.get, default=("", ""))
+        if rise and rise[(sub, svc)] >= u["delta"] / 2:
+            targets.append(dict(rise_target(u, rise[(sub, svc)], sub, whole=u["delta"]), service=svc, start=day, end=day))
+        else:  # no service is half of the rise of the day, so no resource can be: there is nothing to read
+            u.update(driver="", owner=False, why={"state": "spread", "confidence": "", "text": t("why_spread"), "more": ""})
     for items, key, measure, new in ((jumps, "delta", lambda m: m.get(review, 0.0) - m.get(prev, 0.0), False), (new_items, "cost", lambda m: m.get(review, 0.0), True)):
         for x in items:
             if x["kind"] == "rg":
