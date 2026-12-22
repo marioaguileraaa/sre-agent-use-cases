@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- The sharing image, 1200 x 630: the cover and a plate, as an open book. Nobody visits this page:
+     capture_figures.py fills in the title and the promise from index.html and draws it as img/og.jpg. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>Sharing image</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    body { display: grid; grid-template-columns: 1fr 1fr; width: 1200px; height: 630px; overflow: hidden; }
+    .cover { padding: 24px; }
+    .cover-frame { min-height: 0; padding: 48px 40px; }
+    .cover h1 { font-size: 87px; }
+    .cover .promise { margin-top: 32px; max-width: none; font-size: 28px; line-height: 1.42; }
+    .page {
+      position: relative;
+      padding: 40px 0 0 40px;
+      background: linear-gradient(to right, rgb(27 32 29 / 0.14), rgb(27 32 29 / 0.04) 14px, transparent 48px) color-mix(in oklab, var(--fam) 14%, var(--paper));
+    }
+    .page img { width: 490px; padding: 10px; border: 1px solid color-mix(in oklab, var(--fam) 40%, var(--paper)); background: #fff; }
+    .edge { position: absolute; right: 0; top: 40px; display: grid; gap: 6px; }
+    .edge i { width: 34px; height: 86px; border-radius: 6px 0 0 6px; background: var(--tab); }
+    .edge i.on { width: 46px; margin-left: -12px; }
+  </style>
+</head>
+<body>
+  <div class="cover"><div class="cover-frame"><h1></h1><p class="promise"></p></div></div>
+  <div class="page" style="--fam:#2A7B84">
+    <img src="img/plates/15-narrow.webp" alt="">
+    <div class="edge">
+      <i style="--tab:var(--cloth)"></i><i style="--tab:#B73A2B"></i><i style="--tab:#E5A823"></i>
+      <i style="--tab:#6B4FA1"></i><i class="on" style="--tab:#2A7B84"></i><i style="--tab:#1F5AA8"></i>
+    </div>
+  </div>
+</body>
+</html>

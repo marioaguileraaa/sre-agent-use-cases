@@ -1,7 +1,9 @@
 /* Builds the field guide from the repository itself.
    Source of truth for which use cases exist: the use-case table in README.md.
    site/cases.json adds plain-language plates; rows it does not know yet are
-   described from their own README so new cases appear without editing the site. */
+   described from their own README so new cases appear without editing the site.
+   site/figures.json lists the enlarged details and phone captures that
+   site/capture_figures.py takes from the sample reports. */
 (() => {
   "use strict";
 
@@ -43,6 +45,7 @@
     node.innerHTML = paths;
     return node;
   };
+  const silhouette = (c) => svg(`<use href="site/img/silhouettes.svg#${c.silhouette || "page"}"/>`, "entry-mark");
   let player = null;
 
   const stripMd = (s) => s
@@ -84,6 +87,26 @@
     if (dow !== "*" && /^\d$/.test(dow)) return `Weekly, on ${days[Number(dow)]}`;
     if (dom === "*" && dow === "*") return "Daily";
     return null;
+  };
+
+  // "Runs" drawn as a month, the way a field guide shows when a species is about. The words next to it say the same.
+  const WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
+  function calendar(runs) {
+    const text = runs.toLowerCase();
+    const date = Number(text.match(/on the (\d+)/)?.[1]);
+    const weekday = WEEK.findIndex((day) => text.includes(day));
+    if (!date && weekday < 0 && !text.startsWith("daily")) return null;
+    const isOn = (day) => day === date || (weekday >= 0 && (day - 1) % 7 === weekday) || text.startsWith("daily");
+    const cells = Array.from({ length: 31 }, (_, i) =>
+      `<rect x="${(i % 7) * 7}" y="${Math.floor(i / 7) * 7}" width="5" height="5" rx="1"${isOn(i + 1) ? ' class="on"' : ""}/>`);
+    const node = svg(cells.join(""), "calendar");
+    node.setAttribute("viewBox", "0 0 47 33");
+    return node;
+  }
+
+  const mark = (k, v) => {
+    const month = k === "Runs" ? calendar(v) : null;
+    return el("div", { class: month ? "runs" : null }, el("dt", {}, k), el("dd", {}, v), month);
   };
 
   const famStyle = (f) => `--fam:${f.fill};--fam-ink:${f.ink};--on-fam:${f.on}`;
@@ -133,8 +156,7 @@
         el("ul", { class: "key-list" }, items.map((c) =>
           el("li", {},
             el("a", { class: "entry", href: `#plate-${c.no}`, "data-entry": c.folder },
-              c.briefs?.length ? el("span", { class: "entry-briefs", "aria-hidden": "true" }, "Briefs")
-                : el("img", { src: c.thumb || c.image || "site/img/plates/blank.svg", alt: "", width: 60, height: 38, loading: "eager", decoding: "async" }),
+              silhouette(c),
               el("span", { class: "entry-text" }, c.key,
                 c.contributor ? el("small", { class: "entry-credit" }, `Contributed by ${c.contributor}`) : null),
               el("span", { class: "entry-no" }, el("span", { class: "vh" }, ", plate "), c.no)))))
@@ -185,6 +207,49 @@
     });
   }
 
+  // On a phone the report's own phone layout replaces the reduced desktop one. The detail also takes it where the
+  // page has just split in two and the plate page is at its narrowest. Only the capture on show is downloaded.
+  const PHONE = "(max-width: 560px)";
+  const TIGHT = `${PHONE}, (min-width: 960px) and (max-width: 1080px)`;
+  const picture = (wide, narrow, media, alt) => el("picture", {},
+    narrow ? el("source", { media, srcset: narrow.src, width: narrow.width, height: narrow.height }) : null,
+    el("img", { src: wide.src, alt, width: wide.width, height: wide.height, loading: "lazy", decoding: "async" }));
+
+  // The plate number is the plate's own link: a click copies its address, and the answer appears right under it.
+  function plateNumber(c) {
+    const note = el("span", { class: "plate-no-note", "aria-hidden": "true" }, "Copy link");
+    const link = el("a", { class: "plate-no", href: `#plate-${c.no}`, "aria-label": `Copy link to plate ${c.no}` }, c.no,
+      svg('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3A4.5 4.5 0 0 0 13 4.6l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3A4.5 4.5 0 0 0 11 19.4l1.2-1.2"/>', "icon plate-no-icon"), note);
+    const status = el("span", { class: "vh", role: "status" });
+    let reset = 0;
+    link.addEventListener("click", async (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      history.replaceState(history.state, "", `${location.pathname}${location.search}#plate-${c.no}`);
+      let copied = true;
+      try { await navigator.clipboard.writeText(`${location.origin}${location.pathname}#plate-${c.no}`); } catch { copied = false; }
+      note.textContent = copied ? "Link copied" : "Link in the address bar";
+      status.textContent = note.textContent;
+      link.classList.add("is-done");
+      clearTimeout(reset);
+      reset = setTimeout(() => { link.classList.remove("is-done"); note.textContent = "Copy link"; status.textContent = ""; }, 2400);
+    });
+    return [link, status];
+  }
+
+  // One part of the same report at reading size. Its link opens the report at that part.
+  function detailFigure(c) {
+    const shown = c.figures?.detail;
+    if (!shown || !c.detail) return null;
+    return el("figure", { class: "plate-detail" },
+      el("p", { class: "detail-tab" }, "Detail", el("span", { class: "detail-times" }, `×${shown.times}`),
+        el("span", { class: "detail-times of-narrow" }, `×${shown.narrow.times}`)),
+      el("a", { class: "plate-frame", href: shown.anchor ? `${c.full}#${shown.anchor}` : c.full, rel: "noopener", target: "_blank" },
+        picture(shown, shown.narrow, TIGHT, c.detail.alt),
+        el("span", { class: "vh" }, shown.anchor ? " Open this part of the sample report (opens in a new tab)" : " Open the sample report (opens in a new tab)")),
+      el("figcaption", {}, c.detail.caption));
+  }
+
   function plate(c, f, byFolder) {
     const guideUrl = `${repoUrl}/tree/main/${c.folder}`;
     const compareWith = (c.compare || []).map((k) => byFolder.get(k)).filter(Boolean);
@@ -205,10 +270,16 @@
     const newTab = showcase || isReport;
     const newTabNote = newTab ? " (opens in a new tab)" : "";
 
-    const detail = isBriefCollection ? briefDirectory(c) : el("figure", { class: `plate-fig${c.illustration ? " illustration" : ""}${showcase ? " showcase" : ""}` },
+    const wide = {
+      src: c.image,
+      width: showcase ? 1400 : (c.illustration ? 1000 : 1200),
+      height: showcase ? 1050 : (c.illustration ? 1001 : 750),
+    };
+    const alt = c.alt || (c.illustration ? "Cartoon of a smiling engineer in a blue hard hat and overalls, holding a glowing wrench and a floating cloud dashboard with a green check mark." : `Report produced by the ${c.name} use case.`);
+    const plateFigure = isBriefCollection ? briefDirectory(c) : el("figure", { class: `plate-fig${c.illustration ? " illustration" : ""}${showcase ? " showcase" : ""}` },
       el("a", { class: "plate-frame", href: fullHref || guideUrl, rel: "noopener", target: newTab ? "_blank" : null, "aria-label": `${fullLabel}: ${c.name}${newTabNote}` },
         c.image
-          ? el("img", { src: c.image, alt: c.alt || (c.illustration ? "Cartoon of a smiling engineer in a blue hard hat and overalls, holding a glowing wrench and a floating cloud dashboard with a green check mark." : `Report produced by the ${c.name} use case.`), width: showcase ? 1400 : (c.illustration ? 1000 : 1200), height: showcase ? 1050 : (c.illustration ? 1001 : 750), loading: "lazy", decoding: "async" })
+          ? picture(wide, showcase ? null : c.figures?.narrow, PHONE, alt)
           : el("span", { class: "plate-pending" }, "Screenshots are in the guide on GitHub")),
       el("figcaption", {},
         el("b", {}, `Plate ${c.no}. `),
@@ -217,19 +288,22 @@
           newTab ? el("span", { class: "vh" }, newTabNote) : null) : null,
         c.fullPdf ? [" · ", el("a", { href: c.fullPdf, rel: "noopener", target: "_blank", class: "pdf" }, "PDF", el("span", { class: "vh" }, " (opens in a new tab)"))] : null));
 
-    const text = el("div", { class: "plate-text" },
+    const intro = el("div", { class: "plate-intro" },
       el("div", { class: "plate-head" },
-        el("p", { class: "plate-no", "aria-hidden": "true" }, c.no),
+        plateNumber(c),
         el("h3", { id: `plate-${c.no}-title` }, el("span", { class: "vh" }, `Use case ${c.no}: `), c.name),
         c.latin ? el("p", { class: "latin" }, el("span", { class: "vh" }, "Subagent: "), c.latin)
           : isBriefCollection ? null : el("p", { class: "latin", "data-latin": "" }),
         c.contributor ? el("p", { class: "plate-credit" }, `Contributed by ${c.contributor}`) : null),
-      c.symptom ? el("p", { class: "symptom" }, c.symptom) : null,
+      c.symptom ? el("p", { class: "symptom" }, c.symptom) : null);
+    const figures = el("div", { class: "plate-page" }, plateFigure, detailFigure(c));
+    const body = el("div", { class: "plate-body" },
       el("p", { class: "does" }, el("b", {}, isBriefCollection ? "How to use the briefs. " : "What the agent does. "), c.does),
       el("dl", { class: "marks", "data-marks": "" },
-        marks.map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))),
+        marks.map(([k, v]) => mark(k, v)),
         compareWith.length ? el("div", { class: "compare" }, el("dt", {}, isBriefCollection ? "Build with" : "Compare with"),
-          el("dd", {}, compareWith.map((o) => el("a", { href: `#plate-${o.no}` }, `No. ${o.no} ${o.name}`)))) : null),
+          el("dd", {}, compareWith.map((o) => el("a", { href: `#plate-${o.no}` }, `No. ${o.no} ${o.name}`)))) : null));
+    const actions = el("div", { class: "plate-actions" },
       el("a", { class: "guide", href: guideUrl, rel: "noopener" }, isBriefCollection ? "Open the collection on GitHub" : "Open the step-by-step guide", icon()),
       c.iac ? iacCard(c, guideUrl) : null,
       c.tutorial ? iacCard({ ...c, folder: "generated/orphaned-resources", iac: {
@@ -240,7 +314,7 @@
       c.tutorial ? tutorialCard(c) : null,
       c.sample ? sampleCard(c) : null);
 
-    return el("article", { class: "plate", id: `plate-${c.no}`, "aria-labelledby": `plate-${c.no}-title`, "data-folder": c.folder, style: famStyle(f) }, text, detail);
+    return el("article", { class: "plate", id: `plate-${c.no}`, "aria-labelledby": `plate-${c.no}-title`, "data-folder": c.folder, style: famStyle(f) }, intro, figures, body, actions);
   }
 
   function briefDirectory(c) {
@@ -450,7 +524,9 @@
       platesEl.append(el("section", { class: "family", id: `family-${f.id}`, "data-family": f.id, style: famStyle(f), "aria-labelledby": `family-${f.id}-title` },
         el("header", { class: "family-head" },
           el("h2", { id: `family-${f.id}-title` }, f.name),
-          el("p", {}, f.about)),
+          el("p", {}, f.about),
+          el("ul", { class: "family-plates", "aria-label": `Plates in ${f.name}` }, items.map((c) =>
+            el("li", {}, el("a", { href: `#plate-${c.no}` }, el("b", {}, c.no), el("span", {}, c.name)))))),
         items.map((c) => plate(c, f, byFolder))));
     }
   }
@@ -467,8 +543,6 @@
       const frame = node.querySelector(".plate-frame");
       frame.href = src;
       frame.replaceChildren(el("img", { src, alt: stripMd(img[1]) || `Screenshot from the ${c.name} guide.`, loading: "lazy", decoding: "async" }));
-      const entryImg = keyEl.querySelector(`[data-entry="${CSS.escape(c.folder)}"] img`);
-      if (entryImg) entryImg.src = src;
     }
     const agents = [...md.matchAll(/@([a-z][a-z0-9-]{4,})/g)].map((m) => m[1]).filter((a) => !/^(odata|azure|contoso)/.test(a));
     if (agents.length) {
@@ -480,7 +554,7 @@
     const runs = cron && cronToWords(cron[1]);
     if (runs) {
       const marks = node.querySelector("[data-marks]");
-      marks.prepend(el("div", {}, el("dt", {}, "Runs"), el("dd", {}, runs)));
+      marks.prepend(mark("Runs", runs));
     }
   }
 
@@ -492,13 +566,14 @@
       current = id;
       tabs.forEach((t, k) => t.setAttribute("aria-current", String(k === id)));
       const tab = tabs.get(id);
-      // On narrow screens the tabs are a horizontal strip: keep the active one in view, clear of the pinned Index tab.
-      if (tab && thumbsEl.scrollWidth > thumbsEl.clientWidth) {
+      if (!tab) return;
+      // The strip's rule takes the colour of the current tab, so that the tab and its section read as one piece.
+      thumbsEl.style.setProperty("--current", getComputedStyle(tab).backgroundColor);
+      // On narrow screens the tabs are a strip that fits a phone. If it ever does not (more families, larger text),
+      // it scrolls to keep the active tab in the middle.
+      if (thumbsEl.scrollWidth > thumbsEl.clientWidth) {
         const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-        const pin = tabs.get("index");
-        const pinned = pin && pin !== tab && getComputedStyle(pin).position === "sticky";
-        const clear = pinned ? parseFloat(getComputedStyle(thumbsEl).paddingLeft) + pin.offsetWidth + 8 : 24;
-        thumbsEl.scrollTo({ left: Math.max(0, tab.offsetLeft - clear), behavior: reduce ? "auto" : "smooth" });
+        thumbsEl.scrollTo({ left: tab.offsetLeft - (thumbsEl.clientWidth - tab.offsetWidth) / 2, behavior: reduce ? "auto" : "smooth" });
       }
     };
     // The Index tab is current while the opening spread fills the middle of the screen, a family tab while its plates do.
@@ -512,7 +587,7 @@
       let best = null, max = 0;
       visible.forEach((h, k) => { if (h > max) { max = h; best = k; } });
       if (best) set(best);
-      else { current = null; tabs.forEach((t) => t.setAttribute("aria-current", "false")); }
+      else { current = null; tabs.forEach((t) => t.setAttribute("aria-current", "false")); thumbsEl.style.removeProperty("--current"); }
     }, { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1], rootMargin: "-20% 0px -40% 0px" });
     watched.forEach((_, s) => io.observe(s));
   }
@@ -525,12 +600,14 @@
   }
 
   async function main() {
-    // Both sources load in parallel; the README is optional (curated plates only without it).
-    const [curatedRes, readmeRes] = await Promise.allSettled([getJson("site/cases.json"), getText("README.md")]);
+    // The three sources load in parallel. Without the README there are only curated plates; without the figures,
+    // each plate keeps its wide capture.
+    const [curatedRes, readmeRes, figuresRes] = await Promise.allSettled([getJson("site/cases.json"), getText("README.md"), getJson("site/figures.json")]);
     if (curatedRes.status !== "fulfilled") { showError(); return; }
     const curated = curatedRes.value;
     const rows = readmeRes.status === "fulfilled" ? parseTable(readmeRes.value) : [];
-    const cases = mergeCases(curated, rows);
+    const figures = figuresRes.status === "fulfilled" ? figuresRes.value.plates : {};
+    const cases = mergeCases(curated, rows).map((c) => ({ ...c, figures: figures[c.folder] }));
     const families = curated.families;
     renderKey(families, cases);
     renderThumbs(families, cases);
@@ -538,7 +615,10 @@
     trackFamilies();
     if ("ResizeObserver" in window) new ResizeObserver(() => layoutKey()).observe(keyEl);
     document.fonts?.ready.then(() => { keyWidth = 0; layoutKey(); });
-    const more = () => thumbsEl.classList.toggle("has-more", thumbsEl.scrollLeft + thumbsEl.clientWidth < thumbsEl.scrollWidth - 2);
+    const more = () => {
+      thumbsEl.classList.toggle("has-less", thumbsEl.scrollLeft > 2);
+      thumbsEl.classList.toggle("has-more", thumbsEl.scrollLeft + thumbsEl.clientWidth < thumbsEl.scrollWidth - 2);
+    };
     thumbsEl.addEventListener("scroll", more, { passive: true });
     addEventListener("resize", more, { passive: true });
     more();

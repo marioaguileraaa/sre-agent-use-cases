@@ -74,10 +74,17 @@
   --text: "Guide Serif", Georgia, "Times New Roman", serif;
 
   --edge: clamp(20px, 4vw, 56px);
+  --gutter: clamp(24px, 4vw, 56px);
   --board: clamp(16px, 1.8vw, 24px);
   --masthead: 57px;
   --tabs: 0px;
+  --strip: 44px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* The weave of book cloth, on both covers. Its 4px step stays even at every common screen density. */
+  --weave:
+    repeating-linear-gradient(0deg, rgb(255 255 255 / 0.022) 0 2px, transparent 2px 4px),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.07) 0 2px, transparent 2px 4px);
 
   color-scheme: light;
   scrollbar-color: var(--rule-strong) var(--paper);
@@ -89,8 +96,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; scroll-padding-top: 16px; }
-@media (max-width: 959px) { html { scroll-padding-top: 64px; } }
+html { scroll-behavior: smooth; }
+@media (max-width: 959px) { html { scroll-padding-top: var(--strip); } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 body {
@@ -222,7 +229,7 @@ p { margin: 0; text-wrap: pretty; }
 }
 
 .cover {
-  background: var(--cloth);
+  background: var(--weave) var(--cloth);
   color: var(--cloth-ink);
   padding: var(--board);
   display: flex;
@@ -252,17 +259,16 @@ p { margin: 0; text-wrap: pretty; }
 }
 
 .cover h1 {
-  font-size: clamp(2.75rem, min(4.4vw, 7svh), 5.25rem);
+  font-size: clamp(2.75rem, min(4.7vw, 7.6svh), 5.75rem);
   font-weight: 800;
   font-stretch: 78%;
   line-height: 0.94;
   letter-spacing: -0.025em;
-  max-width: 11ch;
 }
 
 .promise {
-  margin-top: clamp(18px, min(2.4vw, 2.2svh), 32px);
-  max-width: 36ch;
+  margin-top: clamp(18px, min(2.4vw, 2.6svh), 32px);
+  max-width: 38ch;
   font-size: clamp(1.125rem, 1.4vw, 1.3125rem);
   line-height: 1.5;
   color: var(--cloth-soft);
@@ -270,13 +276,13 @@ p { margin: 0; text-wrap: pretty; }
 
 .howto {
   list-style: none;
-  margin: clamp(20px, min(3vw, 2.6svh), 40px) 0 0;
+  margin: clamp(22px, min(3vw, 3svh), 40px) 0 0;
   padding: 0;
   display: grid;
   gap: 10px;
   line-height: 1.45;
   counter-reset: step;
-  max-width: 38ch;
+  max-width: 44ch;
   font-size: 1.0625rem;
   color: var(--cloth-soft);
 }
@@ -294,6 +300,7 @@ p { margin: 0; text-wrap: pretty; }
   color: var(--brass);
   font-variant-numeric: lining-nums;
 }
+.howto li > span { text-wrap: pretty; }
 .howto b { color: var(--cloth-ink); font-weight: 600; }
 .howto a { color: var(--cloth-ink); text-decoration-color: var(--brass); }
 
@@ -362,39 +369,31 @@ p { margin: 0; text-wrap: pretty; }
 .key-list { list-style: none; margin: 0; padding: 0; }
 
 .entry {
+  --page: var(--paper);
   display: grid;
-  grid-template-columns: 60px 1fr auto;
+  grid-template-columns: 40px 1fr auto;
   align-items: center;
-  gap: 12px;
-  padding: 6px 8px 6px 0;
+  gap: 16px;
+  padding: 5px 8px 5px 2px;
   border-bottom: 1px solid var(--rule);
   text-decoration: none;
   transition: background-color 0.25s var(--ease);
 }
 .entry > * { transition: transform 0.35s var(--ease); }
-.entry:hover, .entry:focus-visible { background: var(--paper-shade); }
+.entry:hover, .entry:focus-visible { --page: var(--paper-shade); background: var(--page); }
 .entry:hover > *, .entry:focus-visible > * { transform: translateX(6px); }
-.entry img {
-  width: 60px;
-  height: 38px;
-  object-fit: cover;
-  object-position: top left;
-  border: 1px solid var(--rule);
-  background: #fff;
+/* Silhouettes in the family colour tell the entries apart at a glance, as the index of a printed guide does. */
+.entry-mark {
+  width: 40px;
+  height: 40px;
+  fill: currentColor;
+  color: var(--fam-ink);
 }
 .entry-text {
   font-family: var(--display);
   font-size: 0.9875rem;
   font-weight: 500;
   line-height: 1.3;
-}
-.entry-briefs {
-  display: grid;
-  place-items: center;
-  height: 38px;
-  border-block: 1px solid var(--rule-strong);
-  color: var(--fam-ink);
-  font: 600 0.875rem var(--display);
 }
 .entry-credit {
   display: block;
@@ -467,24 +466,31 @@ p { margin: 0; text-wrap: pretty; }
     top: 0;
     transform: none;
     flex-direction: row;
-    gap: 4px;
+    gap: 3px;
+    height: var(--strip);
     padding: 8px var(--edge) 0;
     background: var(--paper);
-    border-bottom: 1px solid var(--rule);
-    overflow-x: auto;
+    border-bottom: 2px solid var(--current, var(--rule));
+    overflow: auto hidden;
     scrollbar-width: none;
   }
-  .thumbs.has-more {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  /* The six tabs fit from 320px. If they ever do not, the strip scrolls and fades at the side that has more. */
+  .thumbs.has-less, .thumbs.has-more {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent);
   }
+  .thumbs.has-less { --fade-start: 32px; }
+  .thumbs.has-more { --fade-end: 32px; }
   .tab {
+    flex: 1 0 auto;
+    justify-content: center;
     width: auto;
     min-height: 0;
-    padding: 9px 9px 13px;
+    padding: 0 clamp(4px, 1.9vw, 14px) 5px;
     margin-bottom: -6px;
-    font-size: 0.6875rem;
-    letter-spacing: 0.04em;
+    font-size: clamp(0.65625rem, 2.9vw, 0.8125rem);
+    font-stretch: 80%;
+    letter-spacing: 0.02em;
     border-radius: 6px 6px 0 0;
     white-space: nowrap;
     transform: translateY(5px);
@@ -493,18 +499,10 @@ p { margin: 0; text-wrap: pretty; }
   .tab:hover { transform: translateY(2px); }
   .tab[aria-current="true"] { transform: translateY(0); }
   .js .tab { animation: none; }
-  /* The Index tab stays pinned at the start of the strip (the scroller's content edge, after its page margin);
-     family tabs slide under it and under the paper margin to its left. */
-  .tab-index { position: sticky; left: 0; z-index: 1; }
-  .tab-index::before {
-    content: "";
-    position: absolute;
-    top: -8px;
-    bottom: -8px;
-    right: 100%;
-    width: var(--edge);
-    background: var(--paper);
-  }
+}
+@media (max-width: 359px) {
+  .thumbs { gap: 2px; }
+  .tab { padding-inline: 3px; font-stretch: 75%; letter-spacing: 0; }
 }
 
 /* ---------- Families and plates ---------- */
@@ -519,7 +517,7 @@ p { margin: 0; text-wrap: pretty; }
   padding: clamp(36px, 5vw, 64px) calc(var(--edge) + var(--tabs)) clamp(28px, 4vw, 48px) var(--edge);
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 24px clamp(24px, 4vw, 64px);
+  gap: 20px clamp(24px, 4vw, 64px);
   align-items: end;
 }
 .family-head h2 {
@@ -533,37 +531,109 @@ p { margin: 0; text-wrap: pretty; }
   max-width: 46ch;
   font-size: 1.1875rem;
 }
+/* What the section holds, each plate one click away. */
+.family-plates {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 clamp(20px, 2.6vw, 36px);
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  list-style: none;
+  font-family: var(--display);
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+.family-plates a {
+  display: flex;
+  gap: 9px;
+  padding: 5px 0;
+  text-decoration: none;
+}
+.family-plates b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.family-plates a:hover span { text-decoration: underline; }
+.family-head :focus-visible { outline-color: currentColor; }
 
+/* An open spread: the text on the left page, the figures on the right one, tinted in the family colour. */
 .plate {
+  --plate-top: clamp(36px, 5vw, 72px);
+  --plate-end: clamp(36px, 5vw, 64px);
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 0;
+  /* The text keeps its own rhythm, however tall the figures beside it are. */
+  grid-template-rows: auto auto 1fr;
+  grid-template-areas: "intro page" "body page" "actions page";
   border-bottom: 1px solid var(--rule);
 }
-
-.plate-text {
-  padding: clamp(36px, 5vw, 72px) clamp(24px, 4vw, 56px) clamp(36px, 5vw, 64px) var(--edge);
-  border-right: 1px solid var(--rule);
+.plate-intro {
+  grid-area: intro;
+  padding: var(--plate-top) var(--gutter) 0 var(--edge);
+}
+.plate-body {
+  grid-area: body;
+  padding: 22px var(--gutter) 0 var(--edge);
+}
+.plate-actions {
+  grid-area: actions;
+  padding: 32px var(--gutter) var(--plate-end) var(--edge);
+}
+.plate-page {
+  --fam-paper: var(--paper-shade);
+  grid-area: page;
+  /* 5px brings the top of the frame level with the capitals of the title across the fold. */
+  padding: calc(var(--plate-top) + 5px) calc(var(--edge) + var(--tabs)) var(--plate-end) var(--gutter);
+  background: linear-gradient(to right, rgb(27 32 29 / 0.09), rgb(27 32 29 / 0.03) 10px, transparent 34px) var(--fam-paper);
+}
+@supports (color: color-mix(in oklab, red, blue)) {
+  .plate-page { --fam-paper: color-mix(in oklab, var(--fam) 11%, var(--paper)); }
 }
 
 .plate-head {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 18px;
+  gap: 4px 26px;
   align-items: end;
 }
 
 .plate-no {
+  position: relative;
   grid-row: span 2;
   font-family: var(--display);
   font-weight: 800;
   font-stretch: 75%;
   font-size: clamp(4.5rem, 7vw, 6rem);
   line-height: 0.8;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
   color: var(--fam-ink);
-  font-variant-numeric: lining-nums tabular-nums;
+  font-variant-numeric: lining-nums;
+  text-decoration: none;
 }
+.plate-no-icon {
+  position: absolute;
+  left: calc(100% + 3px);
+  top: 0;
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.2;
+  opacity: 0.75;
+  transition: opacity 0.3s var(--ease);
+}
+.plate-no-note {
+  position: absolute;
+  left: 2px;
+  top: calc(100% + 9px);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  font-stretch: 100%;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.3s var(--ease);
+}
+.plate-no:hover .plate-no-icon, .plate-no:focus-visible .plate-no-icon,
+.plate-no:hover .plate-no-note, .plate-no:focus-visible .plate-no-note, .plate-no.is-done .plate-no-note { opacity: 1; }
 
 .plate h3 {
   font-size: clamp(1.625rem, 2.3vw, 2.125rem);
@@ -593,7 +663,6 @@ p { margin: 0; text-wrap: pretty; }
 }
 
 .does {
-  margin-top: 22px;
   max-width: 48ch;
 }
 .does b {
@@ -631,12 +700,26 @@ p { margin: 0; text-wrap: pretty; }
   font-size: 1rem;
   line-height: 1.3;
 }
+.marks .runs {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 14px;
+}
+.marks .runs dt, .marks .runs dd { grid-column: 2; }
+.calendar {
+  grid-area: 1 / 1 / span 2;
+  width: 47px;
+  height: 33px;
+  margin-top: 3px;
+  fill: var(--rule);
+}
+.calendar .on { fill: var(--fam-ink); }
 
 .guide {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  margin-top: 32px;
   padding: 14px 20px;
   border-radius: 6px;
   background: var(--cloth);
@@ -728,11 +811,27 @@ p { margin: 0; text-wrap: pretty; }
   color: var(--ink-soft);
 }
 
+/* The walkthrough, with the play button of its card on plate 00. */
 .walkthrough-link {
-  display: inline-block;
-  margin: 0 0 20px;
-  font: 700 1rem/1.5 var(--display);
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 13px;
+  margin-top: clamp(18px, min(2.6vw, 2.6svh), 32px);
+  font: 700 1rem/1.4 var(--display);
+  text-decoration-color: var(--brass);
 }
+.walkthrough-play {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 12px 11px 12px 13px;
+  border-radius: 50%;
+  background: var(--brass);
+  fill: var(--cloth-deep);
+  transition: background-color 0.3s var(--ease), transform 0.35s var(--ease);
+}
+.walkthrough-link:hover .walkthrough-play { background: var(--brass-soft); transform: scale(1.06); }
 
 /* The player and its independently scrolling reading pane share one viewport. */
 .player {
@@ -1022,30 +1121,24 @@ a.sample-main { text-decoration: none; }
   .iac::details-content, .iac-chevron { transition: none; }
 }
 
-/* Plate 00: the report the builder hands back, presented by the mascot */
+/* The report the builder hands back, presented by the mascot */
 .plate-fig.showcase .plate-frame { border: 0; padding: 0; background: transparent; }
-.plate-fig.showcase img {
-  width: 100%;
-  max-width: 760px;
-  aspect-ratio: 4 / 3;
-  margin-inline: auto;
-  object-fit: contain;
-  background: transparent;
-  transition: transform 0.6s var(--ease), filter 0.6s var(--ease);
-}
+.plate-fig.showcase img { transition: transform 0.6s var(--ease), filter 0.6s var(--ease); }
 .plate-fig.showcase .plate-frame:hover img { transform: translateY(-4px); filter: drop-shadow(0 18px 22px rgba(17, 45, 37, 0.16)); }
-.plate-fig.showcase figcaption { max-width: 54ch; margin-inline: max(0px, calc((100% - 760px) / 2)) 0; }
 @media (prefers-reduced-motion: reduce) {
   .plate-fig.showcase img { transition: none; }
   .plate-fig.showcase .plate-frame:hover img { transform: none; }
 }
 
-.plate-fig {
+/* Figures: the whole report first, then one part of it at reading size. */
+.plate-fig, .plate-detail {
+  max-width: 740px;
   margin: 0;
-  padding: clamp(36px, 5vw, 72px) calc(var(--edge) + var(--tabs)) clamp(36px, 5vw, 64px) clamp(24px, 4vw, 56px);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+}
+.plate-detail { margin-top: 36px; }
+/* A plate with a single figure keeps it in view while the text beside it goes on. */
+@media (min-width: 960px) and (min-height: 640px) {
+  .plate-fig:only-child:not(.brief-directory) { position: sticky; top: 28px; }
 }
 
 .brief-directory h4 {
@@ -1070,15 +1163,43 @@ a.sample-main { text-decoration: none; }
   padding: 10px;
   background: #fff;
   border: 1px solid var(--rule-strong);
+  border-color: color-mix(in oklab, var(--fam) 40%, var(--paper));
+  transition: border-color 0.3s var(--ease);
 }
-.plate-frame img {
-  width: 100%;
+.plate-frame img { width: 100%; }
+/* A picture taken from a guide's own README comes without a size: show its top at the shape of the others. */
+.plate-frame img:not([width]) {
   aspect-ratio: 16 / 10;
   object-fit: cover;
   object-position: top left;
-  background: var(--paper-shade);
 }
 .plate-frame:hover { border-color: var(--ink-soft); }
+
+/* The detail has no mount: the family colour frames it, with a tab like the ones at the edge of the page. */
+.plate-detail .plate-frame {
+  padding: 0;
+  border: 2px solid var(--fam);
+}
+.plate-detail .plate-frame:hover { border-color: var(--fam-ink); }
+.detail-tab {
+  display: flex;
+  gap: 8px;
+  width: max-content;
+  padding: 5px 12px 3px;
+  border-radius: 5px 5px 0 0;
+  background: var(--fam);
+  color: var(--on-fam);
+  font: 700 0.75rem/1.4 var(--display);
+  font-stretch: 90%;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.detail-times { letter-spacing: 0; text-transform: none; }
+.detail-times.of-narrow { display: none; }
+@media (min-width: 960px) and (max-width: 1080px) {
+  .detail-times { display: none; }
+  .detail-times.of-narrow { display: inline; }
+}
 
 .plate-pending {
   display: grid;
@@ -1107,7 +1228,7 @@ a.sample-main { text-decoration: none; }
   background: transparent;
 }
 
-.plate-fig figcaption {
+.plate-fig figcaption, .plate-detail figcaption {
   margin-top: 12px;
   /* 54ch of this grotesk is about 75 characters a line. */
   max-width: 54ch;
@@ -1121,22 +1242,42 @@ a.sample-main { text-decoration: none; }
 
 @media (max-width: 959px) {
   /* minmax(0, …): a long line of code in a plate scrolls inside its card instead of widening the page. */
-  .spread, .plate, .family-head { grid-template-columns: minmax(0, 1fr); }
+  .spread, .family-head { grid-template-columns: minmax(0, 1fr); }
   .spread { min-height: 0; }
-  .plate-text { border-right: 0; padding-bottom: 8px; }
-  .plate-fig { padding-top: 16px; }
+  .family-plates { flex-direction: column; margin-top: 4px; padding-top: 8px; }
+  .family-plates a { padding: 9px 0; }
+  .cover h1 { font-size: clamp(2.75rem, 10.4vw, 5.25rem); }
+  /* One column, in reading order: the symptom, the report, what the agent does, the detail and how to get it. */
+  .plate { display: flex; flex-direction: column; }
+  .plate-intro { padding: var(--plate-top) var(--edge) 28px; }
+  .plate-page { display: contents; }
+  .plate-fig, .plate-detail {
+    max-width: none;
+    margin: 0;
+    padding: 24px var(--edge) 28px;
+    background: var(--fam-paper);
+  }
+  .plate-body { order: 1; padding: 28px var(--edge); }
+  .plate-detail { order: 2; }
+  .plate-actions { order: 3; padding: 28px var(--edge) var(--plate-end); }
+}
+
+/* Here both figures are phone captures at the same scale (PHONE in app.js): no mount to spend width on, no
+   enlargement to state. */
+@media (max-width: 560px) {
+  .plate-fig:not(.showcase) .plate-frame { padding: 0; }
+  .detail-times { display: none; }
 }
 
 @media (max-width: 520px) {
   .marks { grid-template-columns: 1fr; }
-  .key-groups { columns: 1; }
   .guide { width: 100%; justify-content: center; }
 }
 
 /* ---------- Colophon (back cover) ---------- */
 
 .colophon {
-  background: var(--cloth);
+  background: var(--weave) var(--cloth);
   color: var(--cloth-soft);
   padding: clamp(28px, 3vw, 40px);
 }
