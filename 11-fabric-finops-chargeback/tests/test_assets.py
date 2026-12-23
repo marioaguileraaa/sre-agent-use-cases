@@ -61,6 +61,9 @@ class AssetTests(unittest.TestCase):
             self.assertRegex(instructions, rf"\b{view}\b")
         for field in ("read_from", "read_at"):  # an answer can come from an earlier reading of its chat, and the agent has to say it
             self.assertTrue(field in SKILL and field in instructions and field in SOURCE)
+        for verdict in ("Access needed", "Partial view", "Action required", "Review recommended", "On track"):
+            self.assertTrue(f'"{verdict}"' in SOURCE and f"*{verdict}*" in README, verdict)
+        self.assertTrue("Access needed" in SKILL and "Access needed" in instructions)
         for view in re.findall(r"(?m)^\| [^|]+ \| `(\w+)` \| ", PROMPTS):
             self.assertIn(view, VIEWS)
 

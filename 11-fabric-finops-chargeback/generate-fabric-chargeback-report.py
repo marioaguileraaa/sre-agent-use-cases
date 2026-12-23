@@ -6,7 +6,7 @@
 # Live sources, all read-only: Power BI/Fabric admin APIs (activity, workspaces, items, refreshes, settings, access), Spark sessions,
 #   OneLake sizes, group members (Microsoft Graph), Azure Cost Management, Azure Activity Log and public Azure prices.
 # operation="self_test" builds the complete report from SIMULATED data: no network, no identity and no configuration.
-# Read-only: it never pauses, resizes or changes anything. Version 6.2, December 2026
+# Read-only: it never pauses, resizes or changes anything. Version 6.3, December 2026
 
 
 def main(operation: str = "report", period: str = "last_30d", identities: str = "masked", view: str = "overview", limit: int = 15, data: str = "recent") -> dict:
@@ -75,7 +75,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
     }
     # ------------------------------------------------------------------------------------------------
 
-    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.2"
+    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.3"
     FABRIC_API = "https://api.fabric.microsoft.com/v1"
     PBI_API = "https://api.powerbi.com/v1.0/myorg"
     ARM_API = "https://management.azure.com"
@@ -350,7 +350,8 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             rows = [{k: v for k, v in m.items() if v is not None and k != "kind"} for m in full["capacity_changes"] or []]
             return dict({"summary": c_["summary"] if c_ else "The change cannot be explained: it needs the billed cost of the period and of the weeks before."},
                         **({"compared": {k: c_[k] for k in ("from", "to", "before_from", "before_to", "cost", "cost_before", "delta", "on_hours", "on_hours_before")}, "reasons": c_["reasons"]} if c_ else {}),
-                        **rows_answer(rows, not_read="" if full["capacity_changes"] is not None else "The Activity Log was not read completely: who started, paused or resized the capacity is not known.",
+                        **rows_answer(rows, not_read="" if full["capacity_changes"] is not None else ("No Fabric capacity was found in the subscriptions that were read" if (full["sources"].get("activity_log") or {}).get("status") == "ok" else
+                                                                                                                     "The Activity Log was not read completely") + ": who started, paused or resized the capacity is not known.",
                                       reading="Rows are what was different from the usual routine. No rows means that nothing was different."))
         if name == "chargeback":
             if cost_why:
@@ -871,8 +872,8 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                 return place, st, (data.get("tags") or {}) if st == 200 and isinstance(data, dict) else None
 
             def log_of(s):
-                flt = (f"eventTimestamp ge '{read_period['from']}' and "
-                       f"eventTimestamp le '{last_day.strftime('%Y-%m-%dT23:59:59.9999999Z')}' and resourceProvider eq 'Microsoft.Fabric'")
+                # Until now, and not only until the last closed day: a start of today says that the capacity was paused before it.
+                flt = f"eventTimestamp ge '{read_period['from']}' and eventTimestamp le '{ref_iso}' and resourceProvider eq 'Microsoft.Fabric'"
                 return pages(f"{ARM_API}/subscriptions/{s['id']}/providers/Microsoft.Insights/eventtypes/management/values", tokens["arm"], "value",
                              params={"api-version": "2015-04-01", "$filter": flt}, timeout=30)
 
@@ -884,7 +885,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     record("activity_log", s, st, err_)
                     for e in activity:
                         when = P(e.get("eventTimestamp"))
-                        if not when or not read0 <= when < win1:
+                        if not when or when < read0:
                             continue
                         logs.append({"t": e.get("eventTimestamp"), "op": (e.get("operationName") or {}).get("value") or "",
                                      "status": (e.get("status") or {}).get("value") or "", "rid": (e.get("resourceId") or "").lower(),
@@ -1773,7 +1774,9 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             cat_cost[cat] += c["cost"]
             day_cat[c["date"]][cat] += c["cost"]
             cap_cost[c["rid"]] += c["cost"]
-        focus_rid = cap_cost.most_common(1)[0][0] if cap_cost else (next((r for r, c in cap_by_rid.items() if (c.get("state") or "").lower() == "active"), "") if cap_by_rid else "")
+        # Without a cost, the main capacity is the one with starts and pauses in the period, which can have a cost that Azure has not published yet. If there is none, one that is on now.
+        switched = Counter((e.get("rid") or "").lower() for e in raw.get("activity_log") or [] if (e.get("op") or "").lower().endswith(("/resume/action", "/suspend/action")) and win0 <= (P(e.get("t")) or win1) < win1)
+        focus_rid = cap_cost.most_common(1)[0][0] if cap_cost else max(cap_by_rid, key=lambda rid: (switched[rid], (cap_by_rid[rid].get("state") or "").lower() == "active"), default="")
         focus = cap_by_rid.get(focus_rid, {})
         focus_name = focus.get("name") or (focus_rid.rsplit("/", 1)[-1] if focus_rid else "—")
         focus_sku = focus.get("sku") or next((c.get("sku") for c in pbi_caps if (c.get("name") or "").lower() == focus_name.lower()), "") or ""
@@ -1837,11 +1840,11 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             return writes[0] if billed and billed[0] > first_day.strftime("%Y%m%d") and billed[0] >= writes[0].strftime("%Y%m%d") else None
 
         def intervals_for(rid, state):
-            evl = []
+            evl, later = [], []
             for e in raw.get("activity_log") or []:
                 t = P(e.get("t"))
-                if t and first_day <= t < win1 and (e.get("rid") or "").lower() == rid and (e.get("status") or "").lower() == "succeeded":
-                    evl.append((t, (e.get("op") or "").lower(), e.get("caller") or ""))
+                if t and first_day <= t and (e.get("rid") or "").lower() == rid and (e.get("status") or "").lower() == "succeeded":
+                    (evl if t < win1 else later).append((t, (e.get("op") or "").lower(), e.get("caller") or ""))
             evl.sort()
             created = created_in_window(rid, evl)
             start0 = created or first_day
@@ -1865,9 +1868,11 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             if cur is not None:
                 out.append((cur, win1))
             if not seen:
-                # Writes (creation, scaling, tags) do not switch the capacity on or off: without a resume or suspend
-                # it kept its current state for the whole period, or since it was created inside the period.
-                out = [(start0, win1)] if (state or "").lower() == "active" else []
+                # Writes (creation, scaling, tags) do not switch the capacity on or off: without a resume or suspend it kept the same state for
+                # the whole period, or since it was created inside it. That is its state now or, if somebody started or paused it today, the one before.
+                today = next((op for _, op, _ in sorted(later) if op.endswith(("/resume/action", "/suspend/action"))), "")
+                was_on = today.endswith("/suspend/action") if today else (state or "").lower() == "active"
+                out = [(start0, win1)] if was_on else []
             return [(max(a, first_day), min(b, win1)) for a, b in out if b > first_day and a < win1 and a < b], ops, created
 
         every_iv, every_op, focus_created = intervals_for(focus_rid, focus.get("state"))
@@ -2012,6 +2017,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         pause_needs = [text for text, known in (("the starts and pauses of the capacity", (sources.get("activity_log") or {}).get("status") == "ok"),
                                                 ("the Fabric activity", act_ok > 0), ("all the Spark sessions", spark_known)) if not known]
         pause_reason = (f"It needs {and_list(pause_needs)}" + (", and the capacity is paused now: run the report with the capacity on." if asleep else ".") if pause_needs else
+                        "No Fabric capacity was found in the subscriptions that were read." if not focus_rid else
                         "The capacity was not on in the period." if not focus_iv else
                         "No start-to-pause interval of the settled days has recorded activity and complete activity data." if not cov_runs else
                         "A reservation covers the capacity, so a pause does not reduce its cost." if reserved and hourly <= 0 else
@@ -2048,11 +2054,50 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         payg_year_cu = price_cu * 8760
         breakeven = {y: (v / payg_year_cu) for y, v in res.items()} if payg_year_cu and hours_known and not reserved else {}
         cost_src = sources.get("cost") or {}
-        cost_ok = cost_src.get("status") == "ok"
         cost_http = cost_src.get("http")
-        cost_why = ("Azure Cost Management limited the requests (HTTP 429). Run the report again in a few minutes." if cost_http == 429 else
-                    f"Cost access was denied (HTTP {cost_http}). Check the read roles on the subscription." if cost_http in (401, 403) else
-                    f"Azure Cost Management did not return costs (HTTP {cost_http or 'no response'}). Run the report again in a few minutes.")
+        fabric_keys = ("workspaces", "items", "capacities", "activity")
+        fabric_denied = any((sources.get(k) or {}).get("status") == "denied" for k in fabric_keys)
+        fabric_off = fabric_denied and not any(was_read(k) for k in fabric_keys)
+        no_subs = (sources.get("subscriptions") or {}).get("status") in ("pending", "denied")
+        n_subs = len(raw.get("subscriptions") or [])
+        read_subs = ("the subscription" if n_subs == 1 else f"the {n_subs} subscriptions") + (" of the configuration" if SUBSCRIPTION_IDS else " that the agent can read")
+        # Capacities that Fabric lists and that are not there. A trial, Premium Per User and one that was deleted have no bill.
+        in_azure = {(a.get("name") or "").lower() for a in arm_caps}
+        unseen = [c for c in pbi_caps if (c.get("name") or "").lower() not in in_azure and not re.match("FT|PP", c.get("sku") or "", re.I) and not re.search("delet|invalid|fail", c.get("state") or "", re.I)]
+        arm_src = sources.get("arm") or {}
+        azure_listed = arm_src.get("status") == "ok" or arm_src.get("http") in (401, 403)  # after any other error, a capacity can be there
+        unseen_paid = [c for c in unseen if is_paid_sku(c.get("sku"))] if azure_listed else []
+
+        def caps_text(caps):
+            return and_list([f"{c.get('name') or 'without a name'} ({c.get('sku') or 'size not known'})" for c in caps[:3]] + ([f"{len(caps) - 3} more"] if len(caps) > 3 else []))
+
+        # Cost Management can answer without a single row. That is a zero only when it is known that no capacity could have a cost. If not, the cost is not known.
+        bill_gap = cost_short = ""
+        if cost_src.get("status") == "ok" and not crow:
+            if unseen_paid:
+                bill_gap = f"{'The capacity' if len(unseen_paid) == 1 else 'The capacities'} {caps_text(unseen_paid)} {'is' if len(unseen_paid) == 1 else 'are'} not in {read_subs}."
+                cost_short = "The capacity is in another subscription"
+            elif hours_known and on_hours > 0:
+                bill_gap = f"Azure has not given the cost of the {fn(on_hours, 0 if on_hours >= 10 else 1)} hours that the capacity was on: it can take up to 48 hours."
+                cost_short = "Azure has not published it yet"
+            elif not was_read("capacities") or unseen and not azure_listed:
+                bill_gap = f"There is no Fabric cost in {read_subs}" + (", and Azure did not give the list of capacities." if was_read("capacities") else "." if fabric_denied else ", and Fabric did not give the list of capacities.")
+                cost_short = "No Fabric cost where the agent can read"
+            elif unseen:
+                bill_gap = f"{caps_text(unseen)} has no bill in Azure as a Fabric capacity (F), so its cost is not in this report."
+                cost_short = "Not billed in Azure as Fabric"
+        if bill_gap:
+            cost_src.update(status="partial", note=bill_gap)
+        cost_ok = cost_src.get("status") == "ok"
+        # The cost is not known for lack of access: the report starts with who has to approve it.
+        need_fabric = not cost_ok and fabric_denied and (fabric_off or not was_read("capacities"))
+        need_azure = not cost_ok and (no_subs or cost_http in (401, 403) or bool(bill_gap and unseen_paid))
+        cost_short = cost_short or ("The agent has no access to it" if need_azure else "Not available in this run")
+        cost_fact, cost_next = ((bill_gap, "") if bill_gap else ("The agent cannot read any Azure subscription.", "") if no_subs else
+                                ("Azure Cost Management limited the requests (HTTP 429).", "Run the report again in a few minutes.") if cost_http == 429 else
+                                (f"Cost access was denied (HTTP {cost_http}).", "Check the read roles on the subscription.") if cost_http in (401, 403) else
+                                (f"Azure Cost Management did not return costs (HTTP {cost_http or 'no response'}).", "Run the report again in a few minutes."))
+        cost_why = f"{cost_fact} {cost_next}".strip()
         annual_payg_cu = (cu_cost_focus * 365.0 / len(settled_days) if cost_ok and cu_cost_focus > 0 else
                           hourly * settled_on * 365.0 / len(settled_days) if hourly and hours_known else None)
         annual_res = {y: focus_cu * v for y, v in res.items()}
@@ -2775,23 +2820,25 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         days_read = f"{act_ok} days with complete activity data"
         pause_basis = f"{count(n_cov, 'start-to-pause interval')} with recorded activity, in the {count(len(complete_dates & set(settled_days)), 'settled day')} with complete activity data"
         actions = []
-        fabric_keys = ("workspaces", "items", "capacities", "activity")
-        fabric_denied = any((sources.get(k) or {}).get("status") == "denied" for k in fabric_keys)
-        fabric_off = fabric_denied and not any(was_read(k) for k in fabric_keys)
         activity_limited = activity_src.get("http") == 429 and activity_src.get("status") != "ok"
         fewer_days = "Power BI accepts 200 requests an hour for the activity" + (  # to wait only helps when somebody else had used part of them
             f", and these {days_n} days need more. " + ("Ask for the last 7 days." if days_n > 7 else "The report uses the newest ones.") if (raw.get("activity_requests") or 0) > 150 else
             ", and part of them were used before this run. Run the report again in an hour" + (", or ask for the last 7 days." if days_n > 7 else "."))
-        how_to_fix = ("A Fabric administrator can approve the agent identity: step A2 of the guide has the script and the two tenant settings." if fabric_denied else
+        guide_step = "B2" if raw.get("auth_mode") == "cross_tenant" else "A2"
+        how_to_fix = (f"A Fabric administrator can approve the agent identity: step {guide_step} of the guide has the script and the two tenant settings." if fabric_denied else
                       "The agent identity cannot open any workspace yet: give it, or its group, the Viewer role on each one." if not allowed else fewer_days if activity_limited else "The reason is in Coverage.")
         spark_fix = ("Fabric gives them only while the capacity is on, and the capacity is paused now: run the report with the capacity on." if asleep else
                      f"The agent identity needs the Viewer role on each workspace.{'' if allowed else ' It cannot open any yet.'}" if not allowed or sources.get("spark", {}).get("status") == "denied" else "The reason is in Coverage.")
         elsewhere = 0 if asleep else sum(why == "paused" for why in spark_unread.values())  # on another capacity
         split_days = f"The split uses {act_ok} of the {act_days} days of activity: it can change when all of them are read." if use_read and act_ok < act_days else ""
         more_time = "Some reads need more time: raise READ_SECONDS in the code of the tool, and the timeout of the tool to that value plus 120 seconds."
-        other_subscription = ("The subscriptions that the agent identity can read have no cost for a Fabric capacity. If the capacity is in another subscription, give the identity Reader and "
-                              "Cost Management Reader there: run grant-fabric-finops-access.ps1 again with that subscription. A trial capacity has no bill.")
-        see_fix = "The note at the top says how to fix it." if fabric_denied or not allowed else how_to_fix
+        two_roles, grant = "Reader and Cost Management Reader", "run grant-fabric-finops-access.ps1 with that subscription"
+        elsewhere_too = bool(bill_gap) and not arm_caps and not was_read("capacities")  # nobody knows yet whether there is a capacity in another subscription
+        cost_fix = (f"Give the agent identity {two_roles} on the subscription of {caps_text(unseen_paid) if bill_gap and unseen_paid else 'the capacity'}: {grant}." if need_azure else
+                    f"If the capacity is in another subscription, give the agent identity {two_roles} there: {grant}. A trial capacity has no bill." if elsewhere_too else "")
+        if cost_fix and SUBSCRIPTION_IDS:
+            cost_fix += " Then add it to SUBSCRIPTION_IDS in the code of the tool."
+        see_fix = "“What to do next” says how to fix it." if need_fabric else "The note at the top says how to fix it." if fabric_denied or not allowed else how_to_fix
 
         def sentence(text):
             """The text with exactly one mark at the end, so that another sentence can follow."""
@@ -2807,6 +2854,28 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             return found[0] if found and all(x == found[0] for x in found) else False
 
         focus_owner = owner_of(focus) if focus else False
+
+        asks = []  # who has to approve what: for the verdict, and in one sentence for the summary
+        subscription_owner = {"name": "Subscription owner", "source": "or its User Access Administrator"}
+        if need_fabric:
+            asks.append(("Fabric administrator", f"approve the agent identity (step {guide_step} of the guide)", "A <b>Fabric administrator</b> has to approve the agent identity."))
+            denied = [v for k, v in sources.items() if v.get("status") == "denied" and k not in ("subscriptions", "arm", "activity_log", "cost", "cost_monthly", "sub_costs", "group_members")]
+            codes = and_list([str(code) for code in sorted({v["http"] for v in denied if v.get("http")})])
+            act("access", "Approve the agent identity in Microsoft Fabric",
+                ("Fabric denied it access, so who uses Fabric, the chargeback, the pause saving and the governance are not known. " if fabric_off else "Fabric denied it part of the data, so a part of this report is not known. ")
+                + f"Step {guide_step} of the guide has a script for this: it adds the identity to a group and turns on two read-only tenant settings for that group. Wait 15 minutes and ask for the report again.",
+                f"Fabric and Power BI denied {count(len(denied), 'read')} of this report" + (f" (HTTP {codes})" if codes else ""), "Fabric and Power BI admin APIs", owner={"name": "Fabric administrator", "source": "the role that can approve it"})
+        if need_azure:
+            whose = caps_text(unseen_paid) if bill_gap and unseen_paid else "the capacity"
+            asks.append(("Subscription owner", f"give the agent identity two read roles on the subscription of {whose}", f"The <b>owner of the subscription</b> of {E(whose)} has to give the agent identity two read roles."))
+            act("access", f"Give the agent identity access to the {'subscription of ' + whose if bill_gap else 'cost of Fabric'}",
+                f"{cost_why} So its cost {'and its hours on are' if bill_gap or no_subs else 'is'} not known. {cost_fix}",
+                f"Fabric lists {caps_text(unseen_paid)}. {count(n_subs, 'subscription')} read" if bill_gap else "Azure lists no subscription for this identity" if no_subs else f"Cost Management answered HTTP {cost_http}",
+                "Fabric admin API and Azure Resource Manager" if bill_gap else "Azure Resource Manager" if no_subs else "Azure Cost Management", owner=subscription_owner)
+        elif need_fabric and elsewhere_too:
+            asks.append(("", "", "If the capacity is in another subscription, its owner has to give the agent identity access there too."))
+            act("access", "If the capacity is in another subscription, give the agent identity access there too",
+                f"There is no Fabric capacity and no Fabric cost in {read_subs}. The agent identity needs {two_roles} on the subscription of the capacity: {grant}. A trial capacity has no bill.", f"{count(n_subs, 'subscription')} read, without a Fabric capacity", "Azure Resource Manager and Cost Management", owner=subscription_owner)
 
         headline_save = 0.0
         if pause_evaluable and tail_save_h > 0:
@@ -3175,6 +3244,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         period_dates = f"{dmon(win0, ' %Y') if win0.year != last_day.year else dmon(win0)} to {dmon(last_day, ' %Y')}"
         est_on = hourly * on_hours
         lead, second = [], []
+        log_read = (sources.get("activity_log") or {}).get("status") == "ok"  # then, without hours on, what is missing is the capacity
         if cost_ok:
             lead.append(f"{'In this simulation, ' if simulated else ''}Microsoft Fabric cost <b>{money(total_cost)}</b> in the last {days_n} closed days.")
             if focus_cu and cu_billed:
@@ -3186,20 +3256,30 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             if headline_save >= 1:
                 second.append(f"Pausing the capacity one hour after the last activity could save about <b>{money(headline_save, 0)} a month</b>.")
         else:
-            lead.append("The billed cost could not be read in this run.")
+            if need_fabric:
+                lead.append(f"The agent <b>cannot read Microsoft Fabric{' or any Azure subscription' if no_subs else ''} yet</b>." if fabric_off else "The agent <b>can read only a part of Microsoft Fabric</b>.")
+                lead += [] if no_subs and fabric_off else [E(cost_fact.replace("the agent can read", "it can read"))]
+                lead.append("So what Fabric costs, who uses it and what can be saved are <b>not known</b>.")
+            elif asks or bill_gap:
+                lead += ["What Microsoft Fabric costs is <b>not known yet</b>.", E(cost_fact)]
+            else:
+                lead.append("The billed cost could not be read in this run.")
+            second += [text for _, _, text in asks]
             if price_cu and focus_cu and on_hours and hours_known:
                 lead.append(f"As a reference, {fn(on_hours, 0)} hours of an {E(focus_sku)} capacity at the public price are about <b>{money(est_on, 0)}</b>. This is not the bill.")
         provenance = ("All data is simulated: a fictional company built inside the tool, without network."
                       if simulated else "Read with the agent identity, read-only. This is an analysis, not an invoice. A source that was not read is reported as unknown, never as zero.")
         n_kind = Counter(a["kind"] for a in actions)
-        kind_words = {"save": ("saving", "savings"), "avoid": ("avoidable cost", "avoidable costs"), "scenario": ("scenario", "scenarios"),
+        kind_words = {"access": ("approval", "approvals"), "save": ("saving", "savings"), "avoid": ("avoidable cost", "avoidable costs"), "scenario": ("scenario", "scenarios"),
                       "review": ("check", "checks"), "risk": ("risk", "risks"), "gov": ("governance point", "governance points")}
-        if not cost_ok:
-            v_cls, v_word, v_line = "review", "Partial view", "The billed cost could not be read in this run."
+        if asks:
+            v_cls, v_word, v_line = "review", "Access needed", " ".join(f"<b>{who}</b>: {E(what)}." for who, what, _ in asks if who)
+        elif not cost_ok:
+            v_cls, v_word, v_line = "review", "Partial view", "The cost of the period is not known yet." if bill_gap else "The billed cost could not be read in this run."
         else:
             v_cls, v_word = (("action", "Action required") if idle_pct >= 0.5 else
                              ("review", "Review recommended") if idle_pct >= 0.2 or headline_save >= 1 or n_kind.get("risk") else ("ok", "On track"))
-            v_line = f"<b>{pc(idle_pct, 0)}</b> of the cost is capacity that was on and that no work used."
+            v_line = f"<b>{pc(idle_pct, 0)}</b> of the cost is capacity that was on and that no work used." if crow else "There was no Fabric cost in the period."
         v_more = (f"<b>{count(len(actions), 'proposed action')}</b>: " + ", ".join(count(n_kind[k], *kind_words[k]) for k in kind_words if n_kind.get(k)) + ".") if actions else "No actions were found with the data that was read." if partial else "No actions were found."
         parts_of_cost = [("Used by work", consumption_cost, "var(--main)"), ("On without use", idle_cost, CATS["idle"][1]), ("Storage", stor, CATS["storage"][1])]
         dist = ""
@@ -3215,8 +3295,8 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         # What may still move is said next to the figure.
         cost_note = "; ".join(f"{dlabel(x['date'])} shows {pc(x['share'], 0)} of what its hours on explain, so the total can " + ("go down" if x["share"] > 1 else "go up") for x in unsettled) or f"The last {SETTLE_DAYS} days can still change"
         kpis = [kpi(fn(total_cost, 2), E(CUR), "Cost of the period", E(cost_note) if crow else "No Fabric cost") if cost_ok else
-                kpi("—", "", "Cost of the period", "Not available in this run"),
-                kpi(fn(on_hours, 1), "h", "Hours on", f"of {fn(win_hours)} h ({pc(uptime, 0)} of the time)") if hours_known else kpi("—", "", "Hours on", "The Activity Log was not read completely"),
+                kpi("—", "", "Cost of the period", cost_short),
+                kpi(fn(on_hours, 1), "h", "Hours on", f"of {fn(win_hours)} h ({pc(uptime, 0)} of the time)") if hours_known else kpi("—", "", "Hours on", "No capacity was found" if log_read else "The agent cannot read any subscription" if no_subs else "The Activity Log was not read completely"),
                 kpi(pc(util_all, 0), "", "Capacity used while on", f"{fn(cu_consumed)} of {fn(cu_billed)} billed CU-hours did work") if cost_ok and cu_billed else
                 kpi("—", "", "Capacity used while on", "Needs the billed CU-hours"),
                 kpi(fn(hourly, 2), E(CUR), "Price per hour on", f"{focus_cu} CU × {fn(price_cu, 4)} {E(CUR)} per CU-hour") if hourly else
@@ -3244,8 +3324,9 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             body.append(note(f"<b>Read-only. Not an invoice.</b> {E(scope_summary)}."))
         unread = len(missing_dates)
         if fabric_off:
-            body.append(note("<b>Fabric denied access to the agent identity.</b> " + ("This report has the billed cost, the hours on, the reservation and the size. " if cost_ok and hours_known else "")
-                             + f"Who uses Fabric, the chargeback, the pause saving and the governance are not known yet. {how_to_fix}", True))
+            if not asks:  # if not, the first action says it
+                body.append(note("<b>Fabric denied access to the agent identity.</b> " + ("This report has the billed cost, the hours on, the reservation and the size. " if cost_ok and hours_known else "")
+                                 + f"Who uses Fabric, the chargeback, the pause saving and the governance are not known yet. {how_to_fix}", True))
         elif not use_read:
             body.append(note(f"<b>The Fabric activity was not read.</b> Who uses Fabric, the chargeback and the pause saving need it. No day is treated as idle. {how_to_fix}", True))
         elif missing_dates:
@@ -3257,9 +3338,11 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         if "budget" in sources:
             body.append(note(f"<b>The time to read the data was not enough.</b> {more_time}", True))
         if not cost_ok:
-            body.append(note(f"<b>The billed cost is not available.</b> {E(cost_why)}" + (" Estimates use the public price: they are not the bill and not a guaranteed saving." if hourly else ""), True))
+            if not asks or cost_next or hourly:
+                body.append(note(f"<b>The billed cost is not available.</b> {E(cost_why)}" + (f" {E(cost_fix)}" if cost_fix and not asks else "") + (" Estimates use the public price: they are not the bill and not a guaranteed saving." if hourly else ""), True))
         elif not crow:
-            body.append(note(f"<b>No Fabric cost in the period.</b> {other_subscription}", True))
+            body.append(note("<b>No Fabric cost in the period.</b> " + (f"The capacity {E(focus_name)} {'was not on' if hours_known else 'has no cost'} in these {days_n} days." if focus_rid else
+                                                                        "Fabric lists no capacity with a bill in Azure. A trial capacity has none.")))
         elif unsettled:
             body.append(note(f"<b>The cost of the period can still change.</b> {E(sentence(cost_note))} Azure corrects it when it finishes processing that day. The conclusions leave out the last {SETTLE_DAYS} days.", True))
         if cost_ok and reserved:
@@ -3267,7 +3350,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                              + ". A reservation is billed apart, so this report does not include it, and a pause saves only what is not covered.", True))
 
         # ---------------------------------------------------------------- actions
-        kind_pill = {"save": ("Saving", "ok"), "avoid": ("Avoidable cost", "info"), "scenario": ("Scenario", "info"), "review": ("Check", "warn"), "risk": ("Risk", "warn"), "gov": ("Governance", "neutral")}
+        kind_pill = {"access": ("Approval", "warn"), "save": ("Saving", "ok"), "avoid": ("Avoidable cost", "info"), "scenario": ("Scenario", "info"), "review": ("Check", "warn"), "risk": ("Risk", "warn"), "gov": ("Governance", "neutral")}
         ali = []
         for n_, a in enumerate(actions, 1):
             label, level = kind_pill[a["kind"]]
@@ -3285,8 +3368,8 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                      + (f" Left out: {' and '.join(left_out)}." if left_out else "") + " Days without data add no saving, so the estimate is on the low side. The other actions are not added to this figure." + blind_note
                      if pause_evaluable else f"The saving of an earlier pause cannot be estimated. {pause_reason}")
         body.append(section("actions", "What to do next", "Savings, risks and checks found in this period, each with its evidence. Monthly figures project the period to 30 days. "
-                            "The owner comes from your tags or, inside a workspace, from its admin group. A person decides and acts: the agent changes nothing.",
-                            f'<div class="save"><span class="big">{fn(headline_save, 0 if headline_save >= 100 else 2) + f" {E(CUR)}<small> a month</small>" if pause_evaluable else "No estimate"}</span><p>{save_text}</p></div>{afilter}'
+                            "The owner comes from your tags or, inside a workspace, from its admin group. " + ("For an approval, it is the role that can give it. " if asks else "") + "A person decides and acts: the agent changes nothing.",
+                            ("" if asks and not pause_evaluable else f'<div class="save"><span class="big">{fn(headline_save, 0 if headline_save >= 100 else 2) + f" {E(CUR)}<small> a month</small>" if pause_evaluable else "No estimate"}</span><p>{save_text}</p></div>') + afilter
                             + '<div class="card"><ol class="actions">' + ("".join(ali) or '<li><span class="no">–</span><div><div class="a-t"><b>No actions</b></div><p class="a-do">No opportunities were found with the data that could be read.</p></div></li>')
                             + "</ol></div>"))
 
@@ -3358,7 +3441,8 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             why.append(card("Changes in the capacity", table([("When (UTC)", "x"), ("What happened", "w"), ("Who", "x"), ("Hours on", "r"), ("Extra cost", "r")], moved, sortable=False) if moved else
                             '<p class="tx">Nothing different: the starts and pauses follow the usual routine.</p>', routine, cls=" mt"))
         else:
-            why.append(note("<b>Who started, paused or resized the capacity is not known.</b> It comes from the Azure Activity Log, and it was not read completely.", True))
+            why.append(note("<b>Who started, paused or resized the capacity is not known.</b> " + ("No Fabric capacity was found in the subscriptions that were read." if log_read else
+                                                                                                         "It comes from the Azure Activity Log, and it was not read completely."), True))
         body.append(section("changes", "Why the cost changed", "Hours on, size and price against the weeks before, and what was different in the capacity: what, when and who.", "".join(why)))
 
         # ---------------------------------------------------------------- hours on and pause
@@ -3367,7 +3451,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         starters = ", ".join(E(plabel(c)) for c, _ in callers_resume.most_common(2))
         usage = []
         if not hours_known:
-            usage.append(note("<b>The hours on are not known.</b> " + ("No Fabric capacity was found in the subscriptions that were read." if (sources.get("activity_log") or {}).get("status") == "ok" else
+            usage.append(note("<b>The hours on are not known.</b> " + ("No Fabric capacity was found in the subscriptions that were read." if log_read else
                               "The starts and pauses come from the Azure Activity Log, and it was not read completely. The hour-by-hour view and the pause options need it too."), True))
         else:
             usage.append(tiles([("Hours on", f"{fn(on_hours, 1)} h", count(len(focus_iv), "start-to-pause interval")),
@@ -3464,7 +3548,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             if cb_zero:
                 cb_block += f'<p class="sm" style="margin:12px 4px 0"><b>{count(len(cb_zero), "workspace")} without allocated cost in the period:</b> {E(", ".join(sorted(cb_zero, key=str.lower)[:40]))}{f" and {len(cb_zero) - 40} more" if len(cb_zero) > 40 else ""}.</p>'
         else:
-            cb_block = note(f"<b>The cost was not read, so there is nothing to allocate.</b> {E(cost_why)}" + (" “Who uses it” shows the activity that was read." if use_read else ""), True)
+            cb_block = note(f"<b>The cost is not known, so there is nothing to allocate.</b> {E(cost_why)}" + (" “Who uses it” shows the activity that was read." if use_read else ""), True)
         body.append(section("chargeback", "Chargeback by workspace", "A model, not an invoice. Each meter is allocated with the best usage signal available, and the workspaces plus the part that is not allocated add up to the cost of the period.",
                             cb_block + ("" if not spark_read else card("Spark notebooks and jobs", table([("Notebook or job", "t"), ("Sessions", "n"), ("Scheduled", "n"), ("Failed", "n"), ("Running time", "n"), ("% of Spark", "n"), ("Cost", "n"), ("Last (UTC)", "t")], nbrows,
                                                                               empty="No sessions were recorded in the workspaces that were read."),
@@ -3661,11 +3745,13 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         body.append(section("coverage", "Coverage, sources and method", "What was read, how completely, and how each number is calculated.",
                             card("Sources", table([("Source", "x"), ("Status", "x"), ("HTTP", "r"), ("Records", "r"), ("Time", "r"), ("Notes", "w")], srcrows, sortable=False))
                             + f'<div class="g2 mt">{card("Method", bullets(method) + "<h3 class=gap>Microsoft Learn</h3>" + links)}{card("Limits", bullets(limits))}</div>'))
-        closing = (f"No cost could be allocated to a workspace yet: the {money(total_c)} of the period stay as not allocated." if cost_ok and not direct_total else
+        closing = ("First, the access: “What to do next” says who has to approve it, and how. Then ask for the report again." if asks else
+                   f"No cost could be allocated to a workspace yet: the {money(total_c)} of the period stay as not allocated." if cost_ok and not direct_total else
                    f"The model allocates {money(cb_sum_c)} to workspaces and leaves {money(round(total_c - cb_sum_c, 2))} as not allocated: together, the {money(total_c)} of the period." if cost_ok else
                    "Without the billed cost, the chargeback cannot be reconciled or closed.")
         body.append(section("conclusion", "Conclusion and next step", "What this report supports, and what still needs a decision.",
-                            f'<div class="card"><p class="tx" style="margin-top:0">{closing}</p><p class="tx">Agree the allocation rules with Finance and the workspace owners before you use them to charge. Treat every saving as a hypothesis: check peaks, coverage and business hours, then let a person apply the change.</p>'
+                            f'<div class="card"><p class="tx" style="margin-top:0">{closing}</p>'
+                            + ("" if asks else '<p class="tx">Agree the allocation rules with Finance and the workspace owners before you use them to charge. Treat every saving as a hypothesis: check peaks, coverage and business hours, then let a person apply the change.</p>') +
                             f'<p class="tx">{provenance}</p></div>'))
 
         # ================================================================== 8. FILES AND ANSWERS
@@ -3687,8 +3773,8 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         cats_cb = [c for c in cat_order if c in DRIVER]
         share_of = lambda v: dec(v / total_cost * 100 if total_cost else 0, 2)
         cb_csv = csv_text(["workspace", "workspace_id", "capacity", "sku", "items", "operations", "ai_requests", "spark_hours"] + [f"cost_{c}" for c in cats_cb] + ["direct_cost", "unused_capacity_share", "total", "percentage", "currency"],
-                          [[r["name"], r["id"], r["cap"], r["sku"], r["items"], r["events"] if use_read else "", r["ai"] if use_read else "", "" if spark_hours(r["spark_h"], r["id"] in allowed) is None else dec(r["spark_h"], 2)] + [dec(r["by_cat"].get(c, 0)) for c in cats_cb] + [dec(r["direct"]), dec(r["idle"]), dec(r["total"]), share_of(r["total"]), CUR] for r in cb]
-                          + [[n] + [""] * (7 + len(cats_cb)) + [dec(v), "", dec(v), share_of(v), CUR] for n, v, _ in extra_rows])
+                          [[r["name"], r["id"], r["cap"], r["sku"], r["items"], r["events"] if use_read else "", r["ai"] if use_read else "", "" if spark_hours(r["spark_h"], r["id"] in allowed) is None else dec(r["spark_h"], 2)] + [dec(r["by_cat"].get(c, 0)) if cost_ok else "" for c in cats_cb] + ([dec(r["direct"]), dec(r["idle"]), dec(r["total"]), share_of(r["total"])] if cost_ok else [""] * 4) + [CUR] for r in cb]
+                          + [[n] + [""] * (7 + len(cats_cb)) + [dec(v), "", dec(v), share_of(v), CUR] for n, v, _ in extra_rows if cost_ok])
         cap_nm = {rid: (c.get("name") or rid.rsplit("/", 1)[-1]) for rid, c in cap_by_rid.items()}
         mt_csv = csv_text(["date", "capacity", "meter", "type_of_use", "quantity", "cost", "currency"],
                           [[f"{c['date'][:4]}-{c['date'][4:6]}-{c['date'][6:8]}", cap_nm.get(c["rid"], c["rid"].rsplit("/", 1)[-1]), c["meter"], CATS[meter_cat(c["meter"])][0], dec(c["qty"]), dec(c["cost"]), c.get("currency") or CUR]
@@ -3763,7 +3849,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                             "utilization_pct": round(x["util"] * 100, 1) if x["util"] is not None else None, "cost_pending": x["lag"], "settled": x["settled"]} for x in daily],
             "low_use_days": [x["date"] for x in lowuse_days], "history_period_utc_inclusive": history_period,
             "cost_monthly": [{"month": k, "cost": r2(mon_tot[k]), "in_progress": k == cur_month, "by_capacity": {c: r2(v) for c, v in mon[k].items()}} for k in mon_keys],
-            "subscription_context": {"total": r2(sub_total), "fabric_share_pct": round(fabric_sub / sub_total * 100, 1) if sub_total else None, "by_service": {s: r2(v) for s, v in sub_svc.most_common(10)},
+            "subscription_context": {"total": r2(sub_total) if subc else None, "fabric_share_pct": round(fabric_sub / sub_total * 100, 1) if sub_total else None, "by_service": {s: r2(v) for s, v in sub_svc.most_common(10)},
                                      "fabric_named_resources": [{"resource": rshort(r["rid"])[0], "service": r["service"], "cost": r2(r["cost"])} for r in fab_adj[:10]]},
             "actions": [{"kind": kind_words[a["kind"]][0], "title": a["title"], "why": a["why"], "evidence": a["evidence"], "value": r2(a["value"]) if a["value"] else None, "unit": (CUR + a["per"]) if a["value"] else "", "basis": a["basis"], "source": a["src"],
                          "owner": a["owner"]["name"] if a["owner"] else None, "owner_source": a["owner"]["source"] if a["owner"] else "No owner in the tags" if a["owner"] is None else None} for a in actions],
@@ -3820,8 +3906,8 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             fixes.append("The capacity is paused now, and Fabric does not give its Spark sessions: run the report with the capacity on.")
         elif elsewhere:
             fixes.append(f"{count(elsewhere, 'workspace is', 'workspaces are')} on another capacity that is paused now: to read Spark there, run the report with that capacity on.")
-        if cost_ok and not crow:
-            fixes.insert(0, other_subscription)
+        if cost_fix:
+            fixes.insert(1 if need_fabric else 0, cost_fix)
         if "budget" in sources:
             fixes.append(more_time)
         if fixes:

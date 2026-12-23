@@ -101,10 +101,18 @@ class CoverageTests(unittest.TestCase):
     def test_without_a_capacity_it_says_what_to_do(self):
         answer, page, _, _ = run(dict(small_read(), cost_rows=[], arm_capacities=[]))
         for text in (page, answer["coverage"]["how_to_fix"]):
-            self.assertIn("If the capacity is in another subscription, give the identity Reader and Cost Management Reader there", text)
-            self.assertIn("grant-fabric-finops-access.ps1", text)
-        self.assertIn("No Fabric cost in the period", page)
+            self.assertIn("Give the agent identity Reader and Cost Management Reader on the subscription of demo (F2): run grant-fabric-finops-access.ps1 with that subscription.", text)
+        self.assertEqual(answer["verdict"], "Access needed")
         self.assertNotIn("how_to_fix", run(small_read())[0]["coverage"])
+
+    def test_without_a_cost_the_main_capacity_is_the_one_that_was_on(self):
+        """Somebody started and paused one today, after the period. The other one was on yesterday, and Azure has not published its cost yet."""
+        raw, second = dict(small_read(), cost_rows=[], generated_utc="2026-12-16T12:00:00Z"), RID.lower().replace("demo", "second")
+        raw["arm_capacities"].append(dict(raw["arm_capacities"][0], id=second, name="second", state="Paused"))
+        raw["pbi_capacities"].append(dict(raw["pbi_capacities"][0], id=uid(90), name="second", state="Paused"))
+        raw["activity_log"] = [power(day(30), hour, op) for hour, op in ((8, "resume"), (9, "suspend"), (10, "resume"))] + [dict(power(day(29), hour, op), rid=second) for hour, op in ((8, "resume"), (18, "suspend"))]
+        answer, _, data, _ = run(raw)
+        self.assertEqual((data["focus_capacity"]["name"], answer["headline"]["hours_on"], answer["headline"]["cost"], answer["verdict"]), ("second", 10, None, "Partial view"))
 
     def test_mixed_currencies_stop_the_report(self):
         raw = small_read()

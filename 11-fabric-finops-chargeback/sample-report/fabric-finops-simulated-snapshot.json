@@ -2,7 +2,7 @@
  "status": "ok",
  "data_mode": "synthetic",
  "tool": "generate-fabric-chargeback-report",
- "version": "6.2",
+ "version": "6.3",
  "optional_sources_not_read": [],
  "note": "Simulated data as of 18 Dec 2026. This demo includes the two optional sources: OneLake sizes and the members of each group.",
  "auth_mode": "none (simulated data)",

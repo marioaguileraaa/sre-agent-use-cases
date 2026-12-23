@@ -191,6 +191,8 @@ class FabricAPI:
         self.failure, self.visible, self.calls, self.scopes = failure, list(WORKSPACES), [], []
         self.parts, self.vault, self.refused = 2, 403, ()  # pages of each day of activity, answer of Key Vault and ways to sign in that Entra refuses
         self.free = ()  # workspaces without capacity: the list of the identity says so, and the one of the administrator can still have their old one
+        self.capacity, self.log, self.listed = "Active", None, (("demo", "F2", "Active"),)  # its state in Azure (None: it is not in the subscriptions), its starts and pauses, and what Fabric lists
+        self.bill, self.http = None, {}  # rows of the daily cost (None: the usual ones, []: none), and an error for the addresses that have a text
         self.yesterday = (dt.datetime.now(timezone.utc) - timedelta(days=1)).date()
 
     def modules(self):
@@ -235,6 +237,9 @@ class FabricAPI:
         self.calls.append((method, url, kw))
         base, second, failure = url.partition("?")[0], url.endswith(PAGE), self.failure
         params, everything = kw.get("params") or {}, WORKSPACES + [EXCLUDED]
+        for part, code in self.http.items():
+            if part in url:
+                return Response({"error": {"code": "Failed", "message": MAIL}}, code, Retry_After="900")
         if failure == "all-denied" and "prices.azure.com" not in url or failure == "fabric-denied" and url.startswith((FAB, PBI)):
             return Response({"error": {"code": "Forbidden", "message": MAIL}}, 403)
         if base == AZURE:
@@ -298,7 +303,7 @@ class FabricAPI:
         if base == f"{FAB}/admin/tenantsettings":
             return Response({"tenantSettings": [{"title": "Users can create Fabric items", "enabled": True, "enabledSecurityGroups": [{"name": GROUP_NAME}]}]})
         if base == f"{PBI}/admin/capacities":
-            return Response({"value": [{"id": CAPACITY, "displayName": "demo", "sku": "F2", "state": "Active", "region": "swedencentral", "admins": [MAIL]}]})
+            return Response({"value": [{"id": CAPACITY if name == "demo" else uid(90 + n), "displayName": name, "sku": sku, "state": state, "region": "swedencentral", "admins": [MAIL]} for n, (name, sku, state) in enumerate(self.listed)]})
         if base == f"{PBI}/admin/capacities/refreshables":
             return Response({"value": [{"name": "Model", "group": {"id": WORKSPACES[0], "name": "Unit 0"}, "configuredBy": [MAIL],
                                         "lastRefresh": {"status": "Failed", "serviceExceptionJson": MAIL}}]})
@@ -351,8 +356,11 @@ class FabricAPI:
                 user["displayName"] = NAME
             return Response({"value": [user] if group(0) in url or ITEM_GROUP in url else []})
         if base == f"{ARM}/Microsoft.Fabric/capacities":
-            return Response({"value": [{"id": RID, "name": "demo", "sku": {"name": "F2"}, "location": "swedencentral", "tags": {"environment": "test"} if failure == "group-owner" else {"owner": MAIL}, "properties": {"state": "Active"}}]})
+            return Response({"value": [] if self.capacity is None else [{"id": RID, "name": "demo", "sku": {"name": "F2"}, "location": "swedencentral", "tags": {"environment": "test"} if failure == "group-owner" else {"owner": MAIL}, "properties": {"state": self.capacity}}]})
         if base == f"{ARM}/Microsoft.Insights/eventtypes/management/values":
+            start, end = re.fullmatch(r"eventTimestamp ge '([^']+)' and eventTimestamp le '([^']+)' and resourceProvider eq 'Microsoft.Fabric'", params["$filter"]).groups()
+            if self.log is not None or self.capacity is None:
+                return self.power(*(x for x in self.log or () if start <= f"2026-12-{x[0]}Z" <= end))
             if failure in ("quiet", "zero", "invalid", "reservation"):
                 return self.power(("10T10:00:00", "resume"), ("10T12:30:00", "suspend"))
             if failure in ("edges", "gap"):
@@ -368,18 +376,22 @@ class FabricAPI:
                 rows = [[int(self.yesterday.strftime("%Y%m%d")), "Power BI Capacity Usage CU" if second else "Compute Pool Capacity Usage CU", RID, 2.4, 24, "EUR"]]
                 if failure == "invalid" and not second:
                     rows = []
+                if self.bill is not None:
+                    rows = [[date, meter, RID, cost, quantity, "EUR"] for date, meter, cost, quantity in self.bill]
                 if failure == "null-cost" and not second:
                     rows[0][3] = None
                 if failure == "edges" and not second:
                     rows += [[date, "Compute Pool Capacity Usage CU", RID, 999, 1, "USD"] for date in (20261201, 20261216)]
             elif kind == "Monthly":
                 columns, rows = ["BillingMonth", "ResourceId", "Cost", "Currency"], [[str(self.yesterday), RID, 4.8, "EUR"]]
+                if self.bill is not None:
+                    rows = []
                 if failure == "history":
                     rows += [["2025-12-01", RID, 888, "USD"], ["2026-01-01", RID, 777, "EUR"]]
             else:
                 columns, rows = ["ServiceName", "ResourceId", "Cost", "Currency"], [["Microsoft Fabric", RID, 4.8, "EUR"]]
             properties = {"columns": [{"name": c} for c in columns], "rows": rows}
-            if kind == "Daily" and not second:
+            if kind == "Daily" and not second and self.bill is None:
                 properties["nextLink"] = base + PAGE
             return Response({"properties": properties})
         if base == "https://prices.azure.com/api/retail/prices":

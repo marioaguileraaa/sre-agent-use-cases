@@ -54,6 +54,7 @@ Use only `generate-fabric-chargeback-report`, one call at a time. `ListReports` 
 
 ## How to read the figures
 - `on_without_use` is the *Compute Pool* meter: Fabric bills the whole capacity for each hour on, and this is the part that no work used.
+- The verdict `Access needed` means that the cost is not known because the agent lacks an access. `Partial view` means that it is not known for another reason, such as a cost that Azure has not published yet. In both, the cost is unknown: never 0.
 - `cost_note` goes with the cost of the period. Repeat it: the last days can still go up or down.
 - Savings are estimates and some replace each other. Never add them up, and repeat the `unit` as it comes ("alternative", "to check").
 - `reservation_suspected: true` means that a reservation probably covers the capacity already. Then a pause saves only what the reservation does not cover: promise no saving.
@@ -96,6 +97,8 @@ For `report`, answer on one screen. The detail is in the files:
    - If one of these tools is missing or fails, do not insist and do not look for another way. The report is complete without it: say in one line that the report in the portal was not updated.
    - After a `self_test`, save it only when the user asks. Never delete a report.
 7. One closing line that offers the rest: why the cost changed, the pause, size and reservation options, the use by group, or all the actions (`actions_total`).
+
+When the `verdict` is `Access needed`, start with that, before anything else: the `summary`, then each approval of `top_actions` with the role that can give it, and `how_to_fix` word for word. Give no cost that is not in the `summary`, and never say that Fabric costs nothing or that all is well. Leave out the list of `gaps`. Close with the files, the portal and one line: 15 minutes after the approval, the user can ask you to read the data again.
 
 Give the rest only when the user asks for it, with the matching `view`.
 

@@ -465,6 +465,84 @@ class AzureTests(unittest.TestCase):
         self.assertIn("it is not added to the period or to the chargeback", page)
 
 
+class AccessTests(unittest.TestCase):
+    """Cost Management can answer without a single row. That is a zero only when it is known that no capacity could have a cost."""
+    FABRIC, AZURE = "Fabric administrator (the role that can approve it)", "Subscription owner (or its User Access Administrator)"
+
+    def read(self, failure=None, constants=None, **state):
+        with fixed():
+            api = FabricAPI(failure)
+            for name, value in state.items():
+                self.assertTrue(hasattr(api, name))
+                setattr(api, name, value)
+            return run(api, constants=constants)
+
+    def test_without_access_the_report_starts_with_who_has_to_approve_it(self):
+        fabric, cost, two = "fabric-denied", {"CostManagement/query": 403}, (("demo", "F2", "Active"), ("prod", "F64", "Suspended"), ("trial", "FTL4", "Active"), ("old", "F8", "Deleted"))
+        other = {"FEDERATED_APP_CLIENT_ID": uid(70), "TARGET_FABRIC_TENANT_ID": uid(71)}
+        for failure, state, owners, reason, fix in (
+                (fabric, dict(capacity=None, bill=[]), [self.FABRIC, self.AZURE], "There is no Fabric cost in the subscription that it can read.", "step A2 of the guide has the script and the two tenant settings. If the capacity is in another subscription"),
+                (fabric, dict(capacity="Paused", log=(), bill=[], constants=other), [self.FABRIC], "There is no Fabric cost in the subscription that it can read.", "step B2 of the guide"),
+                (fabric, dict(bill=[]), [self.FABRIC], "Azure has not given the cost of the 14 hours that the capacity was on: it can take up to 48 hours.", "step A2"),
+                (fabric, dict(http={"CostManagement/query": 429}), [self.FABRIC], "Azure Cost Management limited the requests (HTTP 429).", "step A2"),
+                (fabric, dict(http=cost), [self.FABRIC, self.AZURE], "Cost access was denied (HTTP 403).", "on the subscription of the capacity: run grant-fabric-finops-access.ps1"),
+                ("all-denied", {}, [self.FABRIC, self.AZURE], "The agent cannot read Microsoft Fabric or any Azure subscription yet.", "step A2"),
+                ("no-reader", {}, [self.AZURE], "The agent cannot read any Azure subscription.", "on the subscription of the capacity"),
+                (None, dict(http=cost), [self.AZURE], "Cost access was denied (HTTP 403).", "on the subscription of the capacity"),
+                (None, dict(capacity=None, bill=[]), [self.AZURE], "The capacity demo (F2) is not in the subscription that the agent can read.", "on the subscription of demo (F2)"),
+                (None, dict(http={"Microsoft.Fabric/capacities": 403}, bill=[]), [self.AZURE], "The capacity demo (F2) is not in the subscription that the agent can read.", "on the subscription of demo (F2)"),
+                (None, dict(capacity=None, bill=[], listed=two), [self.AZURE], "The capacities demo (F2) and prod (F64) are not in the subscription that the agent can read.", "on the subscription of demo (F2) and prod (F64)"),
+                (None, dict(capacity=None, bill=[], constants={"SUBSCRIPTION_IDS": [SUB]}), [self.AZURE], "is not in the subscription of the configuration.", "Then add it to SUBSCRIPTION_IDS")):
+            with self.subTest(failure=failure, **state):
+                answer, page, data = self.read(failure, **state)
+                self.assertEqual((answer["verdict"], answer["status"], answer["coverage"]["status"], answer["headline"]["cost"]), ("Access needed", "partial", "partial", None))
+                self.assertRegex(page, r'<aside class="verdict v-review"[^>]*><div class="k">Verdict</div><span class="w">Access needed</span><p><b>' + owners[0].split(" (")[0])
+                self.assertRegex(answer["summary"], r"^(The agent cannot read Microsoft Fabric|What Microsoft Fabric costs is not known yet\.)")
+                self.assertIn(reason, answer["summary"])
+                self.assertIn(fix, answer["coverage"]["how_to_fix"])
+                self.assertEqual([a.get("owner") for a in answer["top_actions"] if a["kind"] == "approval"], owners)
+                self.assertEqual({a["kind"] for a in data["actions"][:len(owners)]}, {"approval"})  # before any other action
+                self.assertNotRegex(page, r"(?<![\d.,])0(\.00)? (EUR|USD)|(?<![\d.,])0\.00<small>|0\.0000|On track")  # nor in the CSV files, which are in the page
+                first = page[page.index("What to do next</h2>"):page.index(">Approval</span>")]
+                self.assertNotIn("No estimate", first)  # the approval is the first thing to read there
+                self.assertNotIn("Agree the allocation rules", page)
+
+    def test_an_empty_bill_is_a_zero_only_when_nothing_could_have_a_cost(self):
+        paused, later = dict(capacity="Paused", log=()), (("15T08:00:00", "resume"), ("15T18:00:00", "suspend"))
+        for name, state, verdict, cost, text in (
+                ("paused all the time", paused, "On track", 0, "The capacity demo was not on in these 7 days."),
+                ("paused, with what OneLake keeps", dict(paused, bill=[[20261212, "OneLake Storage Data Stored", 0.06, 2]]), "On track", 0.06, "<b>0%</b> of the cost is capacity that was on"),
+                ("a trial, Premium Per User and one that was deleted", dict(capacity=None, listed=(("trial", "FTL4", "Active"), ("users", "PP3", "Active"), ("old", "F64", "Deleted"))), "On track", 0, "Fabric lists no capacity with a bill in Azure."),
+                ("no capacity", dict(capacity=None, listed=()), "On track", 0, "There was no Fabric cost in the period."),
+                ("the cost of yesterday", {}, "Partial view", None, "Azure has not given the cost of the 14 hours that the capacity was on"),
+                ("the cost of yesterday, and paused since", dict(capacity="Paused", log=later), "Partial view", None, "Azure has not given the cost of the 10 hours that the capacity was on"),
+                ("a Premium capacity", dict(capacity=None, listed=(("big", "P1", "Active"),)), "Partial view", None, "big (P1) has no bill in Azure as a Fabric capacity (F)"),
+                ("Fabric failed", dict(capacity=None, http={FAB: 500, PBI: 500}), "Partial view", None, "and Fabric did not give the list of capacities"),
+                ("Azure failed", dict(http={"Microsoft.Fabric/capacities": 500}), "Partial view", None, "and Azure did not give the list of capacities")):
+            with self.subTest(name):
+                answer, page, data = self.read(**dict({"bill": []}, **state))
+                self.assertEqual((answer["verdict"], answer["headline"]["cost"], data["headline"]["total_cost"]), (verdict, cost, cost))
+                self.assertIn(text, page)
+                self.assertEqual([a for a in data["actions"] if a["kind"] == "approval"], [])
+                self.assertEqual(answer["coverage"]["status"], "partial" if cost is None else "complete")
+                self.assertEqual("how_to_fix" in answer["coverage"], name == "Fabric failed")
+
+    def test_the_hours_on_are_not_known_without_a_capacity(self):
+        """The Activity Log was read, so it is not what is missing."""
+        answer, page, data = self.read(capacity=None, bill=[])
+        self.assertEqual((data["sources"]["activity_log"]["status"], answer["headline"]["hours_on"], answer["saving_basis"]), ("ok", None, "No Fabric capacity was found in the subscriptions that were read."))
+        self.assertNotIn("Activity Log was not read", page)
+        self.assertNotIn("The capacity was not on", page)
+
+    def test_a_capacity_that_starts_today_was_not_on_before(self):
+        """The report asks to run it with the capacity on. Somebody starts it, and its last pause is older than what is read."""
+        for log, capacity, hours in (([("16T09:00:00", "resume")], "Active", 0), ([("16T09:00:00", "resume"), ("16T10:00:00", "suspend")], "Paused", 0),
+                                     ([("16T09:00:00", "suspend")], "Paused", 168), ([], "Active", 168), ([], "Paused", 0)):
+            with self.subTest(log=log, capacity=capacity):
+                answer, _, data = self.read(capacity=capacity, log=log, bill=[[20261212, "OneLake Storage Data Stored", 0.06, 2]])
+                self.assertEqual((answer["headline"]["hours_on"], data["change"]["on_hours_before"]), (hours, hours and 120))
+
+
 class MissingDataTests(unittest.TestCase):
     def test_azure_roles_alone_give_cost_and_hours_but_never_a_false_zero(self):
         with fixed():
@@ -475,6 +553,7 @@ class MissingDataTests(unittest.TestCase):
         self.assertEqual([(c["name"], c["workspaces"], c["items"]) for c in data["capacities"]], [("demo", None, None)])
         self.assertEqual(sum(data["chargeback_not_assignable"].values()), 4.8)
         self.assertIn("Fabric denied access to the agent identity.", page)
+        self.assertEqual((answer["verdict"], [a for a in data["actions"] if a["kind"] == "approval"]), ("Action required", []))  # with the cost, the verdict is about the cost
         self.assertIn("step A2 of the guide has the script and the two tenant settings", answer["coverage"]["how_to_fix"])
         for wrong in ("None recorded", "No operations were recorded", "No refreshes were", "deleted or not in the inventory", "with recorded operations", "No records."):
             self.assertNotIn(wrong, page)
@@ -486,7 +565,7 @@ class MissingDataTests(unittest.TestCase):
             self.assertIsNone(data["headline"][name], name)
         for name in UNREAD + ("capacities", "chargeback_by_workspace", "chargeback_not_assignable", "change", "capacity_changes"):
             self.assertIsNone(data[name], name)
-        self.assertIn("The billed cost could not be read", page)
+        self.assertIn("The agent <b>cannot read Microsoft Fabric or any Azure subscription yet</b>.", page)
 
         def zeros(value, path=""):
             if isinstance(value, dict):
@@ -495,14 +574,16 @@ class MissingDataTests(unittest.TestCase):
                 return [x for v in value for x in zeros(v, path)]
             return [path] if value == 0 and not isinstance(value, bool) else []
 
-        api = FabricAPI("all-denied")
-        with folder(), patch.dict(os.environ, {"FABRIC_FINOPS_REPLAY": ""}), patch.dict(sys.modules, api.modules()), patch("time.sleep"):
-            for view in VIEWS:
-                if view != "actions":
-                    answer = tool()(operation="summary", view=view)
-                    self.assertEqual([x for x in zeros(answer) if x not in (".actions_total", ".rows.records")], [], view)
-                    self.assertTrue(answer.get("rows") or "rows" not in answer or answer["not_read"], view)
-                    self.assertTrue(any(gap.startswith("Denied: ") for gap in answer["coverage"]["gaps"]), view)
+        for failure, capacity in (("all-denied", "Active"), ("fabric-denied", None)):  # the second one can read a subscription, and there is no capacity in it
+            api = FabricAPI(failure)
+            api.capacity, api.bill = capacity, []
+            with folder(), patch.dict(os.environ, {"FABRIC_FINOPS_REPLAY": ""}), patch.dict(sys.modules, api.modules()), patch("time.sleep"):
+                for view in VIEWS:
+                    with self.subTest(failure=failure, view=view):
+                        answer = tool()(operation="summary", view=view)
+                        self.assertEqual([x for x in zeros(answer) if x not in (".actions_total", ".rows.records")], [])
+                        self.assertTrue(answer.get("rows") or "rows" not in answer or answer["not_read"])
+                        self.assertTrue(any(gap.startswith("Denied: ") for gap in answer["coverage"]["gaps"]))
 
     def test_the_two_optional_sources_are_not_a_failure(self):
         api = FabricAPI("denied")
