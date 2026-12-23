@@ -17,9 +17,9 @@
     It does NOT grant any write role on Fabric items, capacities, billing or tenant settings to the identity.
 
 .NOTES
-    Run as a person who is Fabric Administrator, can create security groups in Entra ID and is Owner or
-    User Access Administrator on the capacity subscription(s). Azure CLI 2.60+. Works in Windows PowerShell 5.1,
-    PowerShell 7 and Azure Cloud Shell.
+    Run as a person who is Fabric Administrator and has a Fabric license (the free one is enough), can create security
+    groups in Entra ID and is Owner or User Access Administrator on the capacity subscription(s). Azure CLI 2.60+.
+    Works in Windows PowerShell 5.1, PowerShell 7 and Azure Cloud Shell.
 
 .EXAMPLE
     # Option A - same tenant
@@ -68,6 +68,10 @@ function AzRest($method, $url, $resource, $body) {
     } catch {
         $msg = $_.Exception.Message
         if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $msg = "$msg $($_.ErrorDetails.Message)" }
+        elseif ($_.Exception.Response -is [Net.HttpWebResponse]) {
+            # Windows PowerShell leaves out the text of an answer that comes in chunks.
+            $msg = "$msg $((New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd())"
+        }
         [pscustomobject]@{ ok = $false; data = $null; err = ($msg -replace "\s+", " ").Trim() }
     }
 }
@@ -101,8 +105,12 @@ if ($gid) {
 } else { Note "Group $GroupName" $false "Could not create the group. Create it in Entra ID and add the identity manually."; return }
 
 # ---------- 3. Fabric tenant settings (scoped to the group) ----------
+# To an account without a Fabric license, Fabric answers 401 UserNotLicensed and the Power BI admin API answers 404, with any role.
+$noLicense = "Your account has no Microsoft Fabric license. It is not a missing role. Sign in once at https://app.fabric.microsoft.com with this account (the free license is enough), or ask for a license, and run this script again."
 $ts = AzRest "get" "$fab/v1/admin/tenantsettings" $fab $null
-if (-not $ts.ok) {
+if ($ts.err -match "UserNotLicensed") {
+    Note "Tenant settings" $false $noLicense
+} elseif (-not $ts.ok) {
     Note "Tenant settings" $false "Could not read them ($($ts.err)). Enable them in Fabric > Admin portal > Tenant settings for $GroupName."
 } else {
     $wanted = @(
@@ -133,7 +141,9 @@ if ($SkipWorkspaces) {
     Note "Workspaces" $true "Skipped (-SkipWorkspaces). Spark and OneLake sections will show as partial."
 } else {
     $ws = AzRest "get" "https://api.powerbi.com/v1.0/myorg/admin/groups?`$top=5000&`$filter=type%20eq%20'Workspace'%20and%20state%20eq%20'Active'" $pbi $null
-    if (-not $ws.ok) {
+    if ($ts.err -match "UserNotLicensed" -or (-not $ts.ok -and $ws.err -match "\b404\b")) {
+        Note "Workspaces" $false $noLicense
+    } elseif (-not $ws.ok) {
         Note "Workspaces" $false "Could not list them ($($ws.err)). Add $GroupName as $WorkspaceRole in each workspace (Manage access)."
     } else {
         $list = @($ws.data.value)
