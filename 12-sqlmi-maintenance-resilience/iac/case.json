@@ -7,6 +7,7 @@
     "Reader",
     "Monitoring Reader"
   ],
+  "installer": { "roles": [ "Log Analytics Reader" ] },
   "grantScript": {
     "file": "grant-sqlmi-permissions.ps1",
     "args": {

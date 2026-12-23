@@ -309,6 +309,69 @@ function Get-SreSignedInUser($Account) {
     }
 }
 
+# What "az deployment sub what-if" and "create" need for agent.bicep: the arguments, with a file for the parameters, and whether
+# the agent is already there. -Name and -Options are for Install.ps1: other names, and a resource group that stays as it is.
+function New-SreAgentDeployment {
+    param(
+        [string] $Location, [string] $ResourceGroup, [string] $AgentName, [string] $DeployerObjectId, [string] $ModelProvider = 'OpenAI',
+        [string[]] $ExtraAllowedHosts, [System.Collections.IDictionary] $Tags, [string] $Name = "sre-case-$AgentName", [System.Collections.IDictionary] $Options = @{}
+    )
+    # Deploying onto an agent that already exists keeps the hosts it allows (another case may need them) and the
+    # feature flags the service set on it (experimentalSettings), which a template without them would clear.
+    $extraHosts = @($ExtraAllowedHosts | Where-Object { $_ })
+    $experimental = @{}
+    $exists = $false
+    $current = Invoke-SreAz @('resource', 'show', '-g', $ResourceGroup, '-n', $AgentName, '--resource-type', 'Microsoft.App/agents', '--api-version', '2026-07-01', '--query', '{hosts: properties.sandboxConfiguration.egress.allowedHosts, flags: properties.experimentalSettings}', '-o', 'json')
+    if ($current.Ok -and $current.Out) {
+        $exists = $true
+        $now = $current.Out | ConvertFrom-Json -AsHashtable
+        if ($now.hosts) { $extraHosts = @(@($extraHosts) + @($now.hosts) | Where-Object { $_ } | Select-Object -Unique) }
+        if ($now.flags) { $experimental = $now.flags }
+    }
+    $parameters = [ordered]@{
+        location          = @{ value = $Location }
+        resourceGroupName = @{ value = $ResourceGroup }
+        agentName         = @{ value = $AgentName }
+        deployerObjectId  = @{ value = $DeployerObjectId }
+        modelProvider     = @{ value = $ModelProvider }
+        extraAllowedHosts = @{ value = $extraHosts }
+        experimentalSettings = @{ value = $experimental }
+        tags              = @{ value = $Tags }
+    }
+    foreach ($key in $Options.Keys) { $parameters[$key] = @{ value = $Options[$key] } }
+    $parametersFile = Join-Path ([IO.Path]::GetTempPath()) "sre-case-$AgentName.parameters.json"
+    [ordered]@{
+        '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'
+        contentVersion = '1.0.0.0'
+        parameters     = $parameters
+    } | ConvertTo-Json -Depth 6 | Set-Content $parametersFile -Encoding utf8
+    [pscustomobject]@{
+        Arguments = @('--name', $Name, '--location', $Location, '--template-file', (Join-Path $PSScriptRoot 'agent.bicep'), '--parameters', "@$parametersFile")
+        File      = $parametersFile
+        Exists    = $exists
+    }
+}
+
+# Creates or updates the agent of New-SreAgentDeployment and waits until it has an address.
+function Install-SreAgent($Deployment) {
+    $result = Invoke-SreAz (@('deployment', 'sub', 'create') + $Deployment.Arguments + @('--query', 'properties.outputs', '-o', 'json'))
+    Remove-Item $Deployment.File -ErrorAction SilentlyContinue
+    if (-not $result.Ok) { Stop-SreDeploy "The deployment failed: $($result.Err)" }
+    $outputs = $result.Out | ConvertFrom-Json
+    $agent = [pscustomobject]@{
+        Id = $outputs.agentId.value; ClientId = $outputs.identityClientId.value; PrincipalId = $outputs.identityPrincipalId.value
+        Endpoint = $outputs.agentEndpoint.value
+    }
+    for ($i = 0; $i -lt 30 -and -not $agent.Endpoint; $i++) {
+        Start-Sleep -Seconds 10
+        $agent.Endpoint = (Invoke-SreAz @('resource', 'show', '--ids', $agent.Id, '--api-version', '2026-07-01', '--query', 'properties.agentEndpoint', '-o', 'tsv')).Out
+    }
+    if (-not $agent.Endpoint) { Stop-SreDeploy 'The agent has no endpoint yet. Wait a few minutes and run this again.' }
+    $agent
+}
+
+# -ForInstaller: Install.ps1 checks and creates the agent once for all its cases. Then this function only takes care of the case
+# and, instead of the summary, gives back what it did.
 function Invoke-SreCaseDeployment {
     [CmdletBinding()]
     param(
@@ -325,6 +388,7 @@ function Invoke-SreCaseDeployment {
         [switch] $SkipGrant,
         [switch] $SkipScheduledTask,
         [switch] $WhatIf,
+        [switch] $ForInstaller,
         [hashtable] $Values = @{},
         [hashtable] $Hooks = @{}
     )
@@ -378,7 +442,7 @@ function Invoke-SreCaseDeployment {
         $AgentName = $existing.name
         $ResourceGroup = $existing.resourceGroup
         Write-SreOk "Existing agent $AgentName in $ResourceGroup"
-    } else {
+    } elseif (-not $ForInstaller) {
         $agentRegions = (Invoke-SreAz @('provider', 'show', '-n', 'Microsoft.App', '--query', "resourceTypes[?resourceType=='agents'].locations | [0]", '-o', 'json')).Out | ConvertFrom-Json
         if ($agentRegions -and -not ($agentRegions | Where-Object { (Format-SreRegion $_) -eq (Format-SreRegion $Location) })) {
             Stop-SreDeploy ("Azure SRE Agent is not available in '$Location'. Regions: " + (($agentRegions | ForEach-Object { Format-SreRegion $_ }) -join ', '))
@@ -492,54 +556,23 @@ function Invoke-SreCaseDeployment {
             $missing = @($extraHosts | Where-Object { @($egress.allowedHosts) -notcontains $_ })
             if ($missing) { Write-SreNote ("The agent's outbound access is Limited. Add these hosts in Settings > Workspace configuration > Networking: " + ($missing -join ', ')) }
         }
-        if ($WhatIf) { Write-SreNote 'Existing agent: nothing is deployed in Azure; the plan follows.' }
-    } else {
-        # Deploying onto an agent that already exists keeps the hosts it allows (another case may need them) and the
-        # feature flags the service set on it (experimentalSettings), which a template without them would clear.
-        $experimental = @{}
-        $current = Invoke-SreAz @('resource', 'show', '-g', $ResourceGroup, '-n', $AgentName, '--resource-type', 'Microsoft.App/agents', '--api-version', '2026-07-01', '--query', '{hosts: properties.sandboxConfiguration.egress.allowedHosts, flags: properties.experimentalSettings}', '-o', 'json')
-        if ($current.Ok -and $current.Out) {
-            $redeployed = $true
-            $now = $current.Out | ConvertFrom-Json -AsHashtable
-            if ($now.hosts) { $extraHosts = @(@($extraHosts) + @($now.hosts) | Where-Object { $_ } | Select-Object -Unique) }
-            if ($now.flags) { $experimental = $now.flags }
-        }
-        $parametersFile = Join-Path ([IO.Path]::GetTempPath()) "sre-case-$AgentName.parameters.json"
-        [ordered]@{
-            '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#'
-            contentVersion = '1.0.0.0'
-            parameters     = [ordered]@{
-                location          = @{ value = $Location }
-                resourceGroupName = @{ value = $ResourceGroup }
-                agentName         = @{ value = $AgentName }
-                deployerObjectId  = @{ value = $me.id }
-                modelProvider     = @{ value = $ModelProvider }
-                extraAllowedHosts = @{ value = $extraHosts }
-                experimentalSettings = @{ value = $experimental }
-                tags              = @{ value = @{ 'sre-agent-use-case' = $caseName } }
-            }
-        } | ConvertTo-Json -Depth 6 | Set-Content $parametersFile -Encoding utf8
-        $deployment = @('--name', "sre-case-$AgentName", '--location', $Location,
-            '--template-file', (Join-Path $PSScriptRoot 'agent.bicep'), '--parameters', "@$parametersFile")
+        if ($WhatIf -and -not $ForInstaller) { Write-SreNote 'Existing agent: nothing is deployed in Azure; the plan follows.' }
+    } elseif (-not $ForInstaller) {
+        $deployment = New-SreAgentDeployment -Location $Location -ResourceGroup $ResourceGroup -AgentName $AgentName -DeployerObjectId $me.id `
+            -ModelProvider $ModelProvider -ExtraAllowedHosts $extraHosts -Tags @{ 'sre-agent-use-case' = $caseName }
+        $redeployed = $deployment.Exists
         if ($WhatIf) {
             Write-SreStep 'What the deployment would change (az deployment sub what-if)'
-            & az deployment sub what-if @deployment --only-show-errors
-            Remove-Item $parametersFile -ErrorAction SilentlyContinue
+            $arguments = $deployment.Arguments
+            & az deployment sub what-if @arguments --only-show-errors
+            Remove-Item $deployment.File -ErrorAction SilentlyContinue
         } else {
             Write-SreStep 'Deploying the agent (agent.bicep): about 3 minutes'
-            $result = Invoke-SreAz (@('deployment', 'sub', 'create') + $deployment + @('--query', 'properties.outputs', '-o', 'json'))
-            Remove-Item $parametersFile -ErrorAction SilentlyContinue
-            if (-not $result.Ok) { Stop-SreDeploy "The deployment failed: $($result.Err)" }
-            $outputs = $result.Out | ConvertFrom-Json
-            $agentId = $outputs.agentId.value
-            $clientId = $outputs.identityClientId.value
-            $principalId = $outputs.identityPrincipalId.value
-            $endpoint = $outputs.agentEndpoint.value
-            for ($i = 0; $i -lt 30 -and -not $endpoint; $i++) {
-                Start-Sleep -Seconds 10
-                $endpoint = (Invoke-SreAz @('resource', 'show', '--ids', $agentId, '--api-version', '2026-07-01', '--query', 'properties.agentEndpoint', '-o', 'tsv')).Out
-            }
-            if (-not $endpoint) { Stop-SreDeploy 'The agent has no endpoint yet. Wait a few minutes and run this again.' }
+            $created = Install-SreAgent $deployment
+            $agentId = $created.Id
+            $clientId = $created.ClientId
+            $principalId = $created.PrincipalId
+            $endpoint = $created.Endpoint
             Write-SreOk "Agent $AgentName ($($endpoint.TrimEnd('/')))"
             Write-SreOk "Managed identity: client ID $clientId, object ID $principalId"
         }
@@ -715,17 +748,33 @@ function Invoke-SreCaseDeployment {
     }
     if ($Hooks.AfterUpload) { & $Hooks.AfterUpload $context }
 
+    $firstAgent = @($agents)[0].Spec.name
+    $identityLabel = if ($ForInstaller) { $vars.identityName } else { "$AgentName-id" }
+    $accessLines = @(
+        foreach ($scope in $roleScopes) { foreach ($role in $roles) { "az role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal --role `"$role`" --scope $scope" } }
+        if ($graphRoles) { "Microsoft Graph $($graphRoles -join ', ') for the identity $principalId (Global Administrator or Privileged Role Administrator)." }
+        if ($grantCommand) { $grantCommand }
+    )
+    $removeLines = @(
+        if ($roles) { foreach ($scope in $roleScopes) { "az role assignment delete --assignee $principalId --scope $scope" } }
+        if ($graphRoles) { "Microsoft Graph permissions: Entra ID > Enterprise applications > Managed identities > $identityLabel > Permissions" }
+        $case.removeNotes | Where-Object { $_ }
+    )
+    if ($ForInstaller) {
+        return [pscustomobject]@{
+            PSTypeName = 'SreCaseResult'; Complete = $uploaded -notcontains $false; FirstAgent = $firstAgent; FirstPrompt = $case.firstPrompt
+            Pending = @(if ($SkipGrant -or $grantFailed) { $accessLines }); Cleanup = $removeLines
+        }
+    }
+
     # ------------------------------------------------------------------ Summary
     Write-SreStep ('Done in {0:mm\:ss}' -f $clock.Elapsed)
     if ($uploaded -contains $false) { Write-SreNote 'Some agent items failed; run the same command again to retry them.' }
     Write-Host "   Agent:    https://sre.azure.com/agents$agentId"
     if ($SkipGrant -or $grantFailed) {
         Write-Host "`n   The read-only access is not complete. Someone with the rights named above runs, from the case folder:"
-        foreach ($scope in $roleScopes) { foreach ($role in $roles) { Write-Host "   az role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal --role `"$role`" --scope $scope" } }
-        if ($graphRoles) { Write-Host "   Microsoft Graph $($graphRoles -join ', ') for the identity $principalId (Global Administrator or Privileged Role Administrator)." }
-        if ($grantCommand) { Write-Host "   $grantCommand" }
+        foreach ($line in $accessLines) { Write-Host "   $line" }
     }
-    $firstAgent = @($agents)[0].Spec.name
     if ($case.answersAtOnce) {
         Write-Host "`n   Next: in the agent open New chat, type /agent, pick $firstAgent and ask:"
     } elseif ($existing -or $redeployed) {
@@ -742,10 +791,8 @@ function Invoke-SreCaseDeployment {
     } else {
         Write-Host "`n   Remove everything:"
     }
-    if ($roles) { foreach ($scope in $roleScopes) { Write-Host "      az role assignment delete --assignee $principalId --scope $scope" } }
-    if ($graphRoles) { Write-Host "      Microsoft Graph permissions: Entra ID > Enterprise applications > Managed identities > $AgentName-id > Permissions" }
-    foreach ($note in @($case.removeNotes | Where-Object { $_ })) { Write-Host "      $note" }
+    foreach ($line in $removeLines) { Write-Host "      $line" }
     if (-not $existing) { Write-Host "      az group delete -n $ResourceGroup --yes" }
 }
 
-Export-ModuleMember -Function Invoke-SreCaseDeployment, Get-SreTextBlock, Get-SreMainParameters, Set-SreConstant, Get-SreToken, Connect-SreAgentApi, Get-SreSignedInUser, Invoke-SreRest, Invoke-SreAz, Write-SreStep, Write-SreOk, Write-SreNote, Write-SreLine
+Export-ModuleMember -Function Invoke-SreCaseDeployment, New-SreAgentDeployment, Install-SreAgent, Find-SreAgentToken, Format-SreRegion, Get-SreTextBlock, Get-SreMainParameters, Set-SreConstant, Get-SreToken, Connect-SreAgentApi, Get-SreSignedInUser, Invoke-SreRest, Invoke-SreAz, Write-SreStep, Write-SreOk, Write-SreNote, Write-SreLine

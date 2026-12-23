@@ -7,6 +7,9 @@ param modelProvider string
 param extraAllowedHosts array
 param experimentalSettings object
 param tags object
+param identityName string
+param workspaceName string
+param appInsightsName string
 
 var suffix = uniqueString(resourceGroup().id, agentName)
 var sreAgentAdministrator = 'e79298df-d852-4c6d-84f9-5d13249d1e55'
@@ -40,7 +43,7 @@ var defaultAllowedHosts = [
 ]
 
 resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
-  name: 'law-${agentName}-${suffix}'
+  name: empty(workspaceName) ? 'law-${agentName}-${suffix}' : workspaceName
   location: location
   tags: tags
   properties: {
@@ -52,7 +55,7 @@ resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
 }
 
 resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
-  name: 'appi-${agentName}-${suffix}'
+  name: empty(appInsightsName) ? 'appi-${agentName}-${suffix}' : appInsightsName
   location: location
   kind: 'web'
   tags: tags
@@ -64,7 +67,7 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
 }
 
 resource identity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
-  name: '${agentName}-id'
+  name: empty(identityName) ? '${agentName}-id' : identityName
   location: location
   tags: tags
 }

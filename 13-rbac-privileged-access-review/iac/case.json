@@ -4,6 +4,10 @@
   "agentName": "sre-rbac-review",
   "extraAllowedHosts": [],
   "roles": [],
+  "installer": {
+    "roles": [ "Reader" ],
+    "graphAppRoles": [ "User.Read.All", "Application.Read.All", "GroupMember.Read.All", "AuditLog.Read.All" ]
+  },
   "grantScript": {
     "file": "grant-rbac-review-permissions.ps1",
     "args": {

@@ -4,6 +4,7 @@
   "agentName": "sre-finops-review",
   "extraAllowedHosts": [],
   "roles": [ "Reader" ],
+  "installer": { "maxSubscriptions": 25 },
   "constants": [
     { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" },
     { "name": "SUBSCRIPTION_IDS", "value": "{subscriptionIds}", "type": "list" },

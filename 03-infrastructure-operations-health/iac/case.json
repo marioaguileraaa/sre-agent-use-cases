@@ -6,6 +6,7 @@
   "roles": [
     "Reader"
   ],
+  "installer": { "roles": [ "Log Analytics Reader" ] },
   "constants": [
     { "name": "SUBSCRIPTION_IDS", "value": "{toolSubscriptionIds}", "type": "list" },
     { "name": "TENANT_ID", "value": "{tenantId}" },

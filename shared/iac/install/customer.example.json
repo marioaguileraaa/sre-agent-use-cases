@@ -1,0 +1,12 @@
+{
+  "name": "Contoso",
+  "language": "es",
+  "cases": [5, 15],
+  "location": "westeurope",
+  "resourceGroup": "rg-contoso-sre",
+  "agentName": "sre-contoso",
+  "tags": {
+    "CostCenter": "CC-1234",
+    "Owner": "platform@contoso.com"
+  }
+}

@@ -6,6 +6,9 @@
   "roles": [
     "Reader"
   ],
+  "installer": {
+    "roles": [ "Cost Management Reader", "Azure Kubernetes Service Cluster User Role", "Azure Kubernetes Service RBAC Reader" ]
+  },
   "grantScript": {
     "file": "grant-aks-permissions.ps1",
     "args": {

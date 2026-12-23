@@ -3,6 +3,7 @@
   "resourceGroup": "rg-sre-app-reliability",
   "agentName": "sre-app-reliability",
   "extraAllowedHosts": [],
+  "installer": { "roles": [ "Monitoring Reader" ] },
   "grantScript": {
     "file": "iac/grant-monitoring-reader.ps1",
     "args": { "PrincipalId": "{identityPrincipalId}", "Scope": "{monitoringScopes}" }

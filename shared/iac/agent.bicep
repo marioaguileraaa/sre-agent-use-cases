@@ -33,7 +33,15 @@ param experimentalSettings object = {}
 
 param tags object = {}
 
-resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
+@description('Other names for the managed identity, Log Analytics and Application Insights. Empty: the usual ones, from the agent name.')
+param identityName string = ''
+param workspaceName string = ''
+param appInsightsName string = ''
+
+@description('true when the resource group is already there and has to stay as it is, with its tags and its region.')
+param reuseResourceGroup bool = false
+
+resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = if (!reuseResourceGroup) {
   name: resourceGroupName
   location: location
   tags: tags
@@ -41,7 +49,10 @@ resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
 
 module workload 'agent-resources.bicep' = {
   name: 'sre-agent-${agentName}'
-  scope: rg
+  scope: resourceGroup(resourceGroupName)
+  dependsOn: [
+    rg
+  ]
   params: {
     location: location
     agentName: agentName
@@ -51,10 +62,13 @@ module workload 'agent-resources.bicep' = {
     extraAllowedHosts: extraAllowedHosts
     experimentalSettings: experimentalSettings
     tags: tags
+    identityName: identityName
+    workspaceName: workspaceName
+    appInsightsName: appInsightsName
   }
 }
 
-output resourceGroupName string = rg.name
+output resourceGroupName string = resourceGroupName
 output agentId string = workload.outputs.agentId
 output agentEndpoint string = workload.outputs.agentEndpoint
 output identityClientId string = workload.outputs.identityClientId
