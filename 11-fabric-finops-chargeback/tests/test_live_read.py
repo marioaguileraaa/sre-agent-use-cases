@@ -545,7 +545,8 @@ class AccessTests(unittest.TestCase):
 
     def test_the_capacity_of_each_operation_is_the_one_of_the_activity_log(self):
         listed = (("demo", "F2", "Active"), ("trial", "FT1", "Active"))
-        for ran, unpaid, not_allocated in (((CAPACITY.upper(), "demo"), 0, 0), ((uid(91).upper(), None), 1, 2.4), ((uid(97).upper(), "Shared On Premium - Reserved"), 1, 2.4)):
+        for ran, unpaid, not_allocated in (((CAPACITY.upper(), "demo"), 0, 0), ((uid(91).upper(), None), 1, 2.4), ((uid(97).upper(), "Reserved Capacity for Production"), 0, 2.4),
+                                           *(((uid(97).upper(), shared), 1, 2.4) for shared in ("Shared On Premium - Reserved", "Reserved Capacity for Pro Workspaces", "Shared Capacity"))):
             with self.subTest(ran[1]):
                 _, page, data = self.read(listed=listed, ran=ran)
                 self.assertEqual((data["not_in_the_chargeback"]["operations_not_on_a_paid_capacity"], data["chargeback_not_assignable"].get("Power BI: no use was recorded", 0)), (unpaid, not_allocated))

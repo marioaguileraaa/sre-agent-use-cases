@@ -2131,8 +2131,8 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             if cid is None:  # the workspace is not in the inventory, so nobody knows where it ran
                 return "bill", first_rid
             cap, name = capacity_of(cid)
-            # Without a capacity, the activity log gives the one that Microsoft shares: "Shared On Premium - Reserved".
-            if not cid.strip("0-") or re.match("FT|PP", cap.get("sku") or "", re.I) or not cap and re.match("shared on premium|premium per user|trial", name, re.I):
+            # Without a capacity, the activity log gives the one that Microsoft shares, which Fabric does not list: "Shared On Premium - Reserved" or "Reserved Capacity for Pro Workspaces".
+            if not cid.strip("0-") or re.match("FT|PP", cap.get("sku") or "", re.I) or not cap and re.match(r"shared (on premium|capacity)\b|reserved capacity for pro\b|premium per user|trial", name, re.I):
                 return "none", ""
             if not cap and not name:
                 return ("gone" if gone_rids else "other", "") if caps_complete else ("bill", first_rid)
