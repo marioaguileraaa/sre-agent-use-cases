@@ -11,8 +11,8 @@
        for the identity on this subscription.
     3. Unless -SkipFabric: creates a workspace on the capacity with a lakehouse and a notebook, runs the notebook
        once, and runs grant-fabric-finops-access.ps1 for the identity (security group, two tenant settings, Viewer).
-    4. Uploads the tool (with the identity client ID in MANAGED_IDENTITY_CLIENT_ID), the skill, the subagent and the
-       monthly scheduled task to the agent.
+    4. Uploads the tool (with the identity client ID in MANAGED_IDENTITY_CLIENT_ID), the skill, the subagent (with the
+       built-in tools that keep the report in the portal) and the monthly scheduled task to the agent.
     Safe to run again: each step creates what is missing and updates the rest. -WhatIf shows the plan and changes
     nothing. Works in Azure Cloud Shell (PowerShell) and in PowerShell 7 with Azure CLI 2.60+.
 
@@ -29,6 +29,10 @@
 .EXAMPLE
     # Customers who already have Fabric capacities: no new capacity and no demo workspace.
     ./iac/deploy.ps1 -Location swedencentral -SkipCapacity
+
+.EXAMPLE
+    # The same, with capacities in other subscriptions too.
+    ./iac/deploy.ps1 -Location swedencentral -SkipCapacity -CapacitySubscriptionIds <subscription-1>,<subscription-2>
 #>
 [CmdletBinding()]
 param(
@@ -41,6 +45,7 @@ param(
     [string] $WorkspaceName = 'finops-demo',
     [string] $ModelProvider = 'OpenAI',
     [string] $TimeZone = 'Europe/Madrid',
+    [string[]] $CapacitySubscriptionIds,
     [switch] $SkipCapacity,
     [switch] $SkipFabric,
     [switch] $SkipScheduledTask,
@@ -186,6 +191,10 @@ if (-not $account.Ok) { Stop-Deploy 'Sign in first with az login.' }
 $account = $account.Out | ConvertFrom-Json
 $tenantId = $account.tenantId
 $subscriptionId = $account.id
+# The current subscription, and the others that have Fabric capacities.
+$capacitySubscriptions = @(@($subscriptionId) + @($CapacitySubscriptionIds -split ',') | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -Unique)
+$notIds = @($capacitySubscriptions | Where-Object { $_ -notmatch '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' })
+if ($notIds) { Stop-Deploy "-CapacitySubscriptionIds takes subscription IDs. Not one: $($notIds -join ', ')" }
 if ($account.user.type -ne 'user') { Stop-Deploy "Signed in as a $($account.user.type). Run it as a user: the capacity administrator and the Fabric administrator APIs need one." }
 if (-not $WhatIf) {
     # Before anything is created. In Azure Cloud Shell it takes one more sign-in, with a code.
@@ -293,6 +302,7 @@ if ($WhatIf) {
     if (-not $SkipFabric) {
         if (-not $SkipCapacity) { Write-Host "   - Fabric: workspace '$WorkspaceName' on $CapacityName with demo_lakehouse and demo_notebook, run once." }
         Write-Host '   - grant-fabric-finops-access.ps1 for the agent identity: group sg-sre-agent-fabric, two tenant settings, Viewer.'
+        if ($capacitySubscriptions.Count -gt 1) { Write-Host "   - Reader + Cost Management Reader also on: $(@($capacitySubscriptions | Select-Object -Skip 1) -join ', ')." }
     }
     if ($IncludeGraphPermissions) { Write-Host '   - grant-graph-read-permissions.ps1: GroupMember.Read.All and User.Read.All for the identity.' }
     Write-Host "   - Agent: tool $toolName, skill and subagent $specialist$(if (-not $SkipScheduledTask) { ", task '$taskName' (0 7 2 * *)" })."
@@ -395,7 +405,7 @@ if (-not $SkipFabric) {
         if ($sp.Ok -and $sp.Out) { break }
         Start-Sleep -Seconds 5
     }
-    & (Join-Path $caseDir 'grant-fabric-finops-access.ps1') -FabricTenantId $tenantId -SubscriptionId $subscriptionId -PrincipalObjectId $principalId -SkipLogin
+    & (Join-Path $caseDir 'grant-fabric-finops-access.ps1') -FabricTenantId $tenantId -SubscriptionId $capacitySubscriptions -PrincipalObjectId $principalId -SkipLogin
 
     if ($IncludeGraphPermissions) {
         Write-Step 'Granting Microsoft Graph read permissions for group members (grant-graph-read-permissions.ps1)'
@@ -412,18 +422,18 @@ if ([regex]::Matches($code, $identityLine).Count -ne 1) { Stop-Deploy "MANAGED_I
 $code = $code -replace $identityLine, ('${1}"' + $clientId + '"')
 $code = $code -replace '(?m)^(\s*LOCAL_TIMEZONE\s*=\s*)"[^"]*"', ('${1}"' + $TimeZone + '"')
 $skill = Get-Content (Join-Path $caseDir "skills/$specialist/SKILL.md") -Raw
+# After READ_SECONDS the tool stops reading; it needs some more time to write the report.
+$readSeconds = [int][regex]::Match($code, '(?m)^\s*READ_SECONDS\s*=\s*(\d+)').Groups[1].Value
+if (-not $readSeconds) { Stop-Deploy "READ_SECONDS is not set in $toolName.py." }
 
 $script:agentToken = Get-AgentToken
 $uploaded = @(
     Set-AgentItem 'tools' $toolName 'ExtendedAgentTool' ([ordered]@{
             type           = 'PythonFunctionTool'
             functionCode   = $code
-            timeoutSeconds = 150
+            timeoutSeconds = $readSeconds + 120
             description    = [regex]::Match($prompts, '(?m)^\| Description \| `([^`]+)` \|').Groups[1].Value
-            parameters     = @(
-                [ordered]@{ name = 'operation'; type = 'string'; description = 'Operation (str) - default: "report"'; required = $false }
-                [ordered]@{ name = 'period'; type = 'string'; description = 'Period (str) - default: "last_30d"'; required = $false }
-                [ordered]@{ name = 'identities'; type = 'string'; description = 'Identities (str) - default: "masked"'; required = $false })
+            parameters     = Get-SreMainParameters $code (Join-Path $caseDir 'tool-parameters.schema.json')
             dependencies   = @()
             attributes     = @()
             authEnabled    = $false
@@ -435,23 +445,34 @@ $uploaded = @(
             skillContent    = $skill
             additionalFiles = @()
         })
-    Set-AgentItem 'agents' $specialist 'ExtendedAgent' ([ordered]@{
-            instructions           = Get-Section $prompts 'Copy-ready subagent instructions'
-            handoffDescription     = ''
-            handoffs               = @()
-            tools                  = @($toolName)
-            mcpTools               = @()
-            allowParallelToolCalls = $true
-            allowAsTopLevelAgent   = $true
-            allowAsSubagent        = $true
-            enableSkills           = $true
-            allowedSkills          = @($specialist)
-        })
 )
+# Built-in tools of the platform that keep the report in the portal. The case works without them.
+$portalTools = 'ListReports', 'SaveReport'
+$subagent = [ordered]@{
+    instructions             = Get-Section $prompts 'Copy-ready subagent instructions'
+    handoffDescription       = [regex]::Match($prompts, '(?m)^\| Handoff description [^|]*\| `([^`]+)` \|').Groups[1].Value
+    handoffs                 = @()
+    tools                    = @($toolName) + $portalTools
+    mcpTools                 = @()
+    allowParallelToolCalls   = $false
+    allowAsTopLevelAgent     = $true
+    allowAsSubagent          = $true
+    enableSkills             = $true
+    addSystemSkills          = $false
+    disableDocumentRetrieval = $true
+    allowedSkills            = @($specialist)
+}
+$saved = Set-AgentItem 'agents' $specialist 'ExtendedAgent' $subagent
+if (-not $saved) {
+    $subagent.tools = @($toolName)
+    $saved = Set-AgentItem 'agents' $specialist 'ExtendedAgent' $subagent
+    if ($saved) { Write-Note "agents/$specialist was saved without the platform tools $($portalTools -join ', '): this agent does not have them, so the report is not kept in the portal." }
+}
+$uploaded += $saved
 if (-not $SkipScheduledTask) {
     $uploaded += Set-AgentItem 'scheduledtasks' $taskName 'ScheduledTask' ([ordered]@{
             name           = $taskName
-            description    = 'Monthly read-only Fabric FinOps report: real cost by meter, idle capacity, savings and chargeback by workspace.'
+            description    = [regex]::Match($prompts, '(?m)^\| Description \(not a field[^|]*\| `([^`]+)` \|').Groups[1].Value
             cronExpression = '0 7 2 * *'
             agentPrompt    = Get-Section $prompts 'Scheduled task prompt'
             agent          = $specialist
@@ -479,10 +500,12 @@ if (-not $SkipCapacity) {
 }
 if ($SkipFabric) {
     Write-Host "`n   A Fabric administrator still has to run, from this folder:"
-    Write-Host "   ./grant-fabric-finops-access.ps1 -FabricTenantId $tenantId -SubscriptionId $subscriptionId -PrincipalObjectId $principalId"
+    Write-Host "   ./grant-fabric-finops-access.ps1 -FabricTenantId $tenantId -SubscriptionId $($capacitySubscriptions -join ',') -PrincipalObjectId $principalId"
 }
 Write-Host "`n   Next: wait about 15 minutes for the tenant settings, then in the agent open New chat, type /agent, pick"
 Write-Host "   $specialist and ask: Generate the Fabric FinOps report for the last 7 days."
+Write-Host "   To see the report before that: Show me a demo of the Fabric report with simulated data."
 Write-Host "   Cost Management publishes each day 24-48 h later: give a new capacity a few days of use (README, step D4)."
 Write-Host "`n   Remove everything: az role assignment delete --assignee $principalId --scope /subscriptions/$subscriptionId"
+foreach ($other in @($capacitySubscriptions | Select-Object -Skip 1)) { Write-Host "                      az role assignment delete --assignee $principalId --scope /subscriptions/$other" }
 Write-Host "                      az group delete -n $ResourceGroup --yes"

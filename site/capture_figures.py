@@ -70,6 +70,7 @@ DO_NOW = 'div.card:has(> h3:text-is("What to do now"))'
 CHECKS = 'div.card:has(> h3:text-is("Owner checks by reason"))'
 LOAD = 'div.card:has(> h3:text-is("sqlmi-core-prd"))'
 ACT_NOW = 'div.card:has(> h3:text-is("Who must act now"))'
+WHY = 'div.card:has(> div > h3:text-is("What explains the change"))'
 
 CASES = {
     "00": Figure(Part("#start h2", "#start .start-row:nth-child(2)")),
@@ -87,8 +88,7 @@ CASES = {
     "09": Figure(Part("#machines-table tbody tr:nth-child(1)", "#machines-table tbody tr:nth-child(2)"),
                  Part("#machines-table tbody tr:nth-child(2)", view=PHONE), screen="#cover-tags .on"),
     "10": Figure(Part(DO_NOW), Part(DO_NOW, "#top-actions > li:nth-child(3)", PHONE), screen="#hero-meta .on"),
-    "11": Figure(Part("#acciones .save-strip", "#acciones ol.actions > li:nth-child(1)"),
-                 Part("#acciones .save-strip", "#acciones ol.actions > li:nth-child(1) .val", PHONE), screen=".prov"),
+    "11": Figure(Part("#changes .tiles", WHY), Part(WHY, view=PHONE), screen=".prov"),
     "12": Figure(Part(LOAD)),
     "13": Figure(Part("section#actions"), Part("section#actions", "#actions .steps > li:nth-child(3)", PHONE)),
     "14": Figure(Part("#rc-1 .events > li:nth-child(2)"),

@@ -1,0 +1,3148 @@
+{
+ "status": "ok",
+ "data_mode": "synthetic",
+ "tool": "generate-fabric-chargeback-report",
+ "version": "6.0",
+ "optional_sources_not_read": [],
+ "note": "Simulated data as of 18 Dec 2026. This demo includes the two optional sources: OneLake sizes and the members of each group.",
+ "auth_mode": "none (simulated data)",
+ "generated_utc": "2026-12-22T07:00:00Z",
+ "period": "Last 30 closed UTC days",
+ "window_utc": [
+  "2026-11-18",
+  "2026-12-18"
+ ],
+ "window_end_exclusive": true,
+ "window_hours": 720,
+ "currency": "USD",
+ "identities": "masked",
+ "settled_through": "2026-12-15",
+ "cost_note": "The last 2 days can still change",
+ "days_to_watch": [],
+ "change": {
+  "summary": "The last 28 settled days cost 1,833 USD more than the 28 before (+56%), mostly because of the size: F32 to F64 on 09 Nov, by Person 002.",
+  "days_compared": 28,
+  "from": "2026-11-18",
+  "to": "2026-12-15",
+  "before_from": "2026-10-21",
+  "before_to": "2026-11-17",
+  "cost": 5082.27,
+  "cost_before": 3249.75,
+  "delta": 1832.52,
+  "delta_pct": 56.4,
+  "on_hours": 349.2,
+  "on_hours_before": 329.8,
+  "reasons": [
+   {
+    "reason": "Size of the capacity",
+    "detail": "F32 to F64 on 09 Nov, by Person 002",
+    "effect": 1644.03
+   },
+   {
+    "reason": "Hours on",
+    "detail": "330 h to 349 h",
+    "effect": 183.46
+   },
+   {
+    "reason": "Small differences",
+    "detail": "",
+    "effect": 5.03
+   }
+  ]
+ },
+ "capacity_changes": [
+  {
+   "when_utc": "2026-11-09 09:40",
+   "until_utc": null,
+   "kind": "size",
+   "what": "Size changed from F32 to F64",
+   "who": "changed by Person 002",
+   "hours_on": null,
+   "extra_cost": null
+  },
+  {
+   "when_utc": "2026-12-04 06:04",
+   "until_utc": "2026-12-05 14:00",
+   "kind": "no pause",
+   "what": "Not paused for 31.9 h: it is usually on for 16.5 h",
+   "who": "paused by App 001",
+   "hours_on": 31.9,
+   "extra_cost": 217.62
+  },
+  {
+   "when_utc": "2026-12-13 09:42",
+   "until_utc": "2026-12-13 14:00",
+   "kind": "start",
+   "what": "Started outside the routine: App 001 usually does it",
+   "who": "started by Person 003",
+   "hours_on": 4.3,
+   "extra_cost": 60.54
+  }
+ ],
+ "activity_coverage": {
+  "period_days": 30,
+  "requested_days": 27,
+  "complete_days": 27,
+  "incomplete_dates": [
+   "20261118",
+   "20261119",
+   "20261120"
+  ]
+ },
+ "cost_available": true,
+ "cost_unavailable_reason": null,
+ "headline": {
+  "total_cost": 5559.2,
+  "consumed_by_workloads": 1296.48,
+  "on_without_use": 4124.41,
+  "storage": 138.32,
+  "on_hours": 382.2,
+  "uptime_pct": 53.1,
+  "utilization_pct_while_on": 23.8,
+  "hourly_cost_when_on": 14.08,
+  "on_hours_x_public_price": 5380.93,
+  "idle_after_last_work_hours": 81.0,
+  "monthly_saving_identified": 965.1
+ },
+ "pause_analysis": {
+  "evaluable": true,
+  "reason": null,
+  "intervals_used": 17,
+  "intervals_without_recorded_activity": 1,
+  "intervals_on_days_without_activity_data": 3,
+  "days_with_complete_activity_data": 27,
+  "days_in_period": 30
+ },
+ "focus_capacity": {
+  "name": "fabprodweu",
+  "sku": "F64",
+  "region": "westeurope",
+  "state": "Active",
+  "price_per_cu_hour": 0.22,
+  "price_source": "Fictional price (simulated data)",
+  "public_price_per_cu_hour": 0.22,
+  "reservation_suspected": false,
+  "auto_suspend_utc": "22:39"
+ },
+ "cost_by_category": {
+  "On without use (Compute Pool)": 4124.41,
+  "Power BI": 418.79,
+  "Spark and notebooks": 311.4,
+  "Warehouse and SQL": 211.22,
+  "Data Factory": 101.03,
+  "Real-Time Intelligence": 100.86,
+  "AI · Copilot and data agents": 90.54,
+  "OneLake transactions": 62.63,
+  "OneLake storage": 138.32
+ },
+ "meters": [
+  {
+   "meter": "Compute Pool",
+   "category": "On without use (Compute Pool)",
+   "quantity": 18747.31,
+   "unit": "CU-h",
+   "cost": 4124.41,
+   "explanation": "Capacity that was on and that no work used. Fabric bills the whole capacity while it is on."
+  },
+  {
+   "meter": "Power BI",
+   "category": "Power BI",
+   "quantity": 1903.6,
+   "unit": "CU-h",
+   "cost": 418.79,
+   "explanation": "Reports, queries and model refreshes."
+  },
+  {
+   "meter": "Spark Memory Optimized",
+   "category": "Spark and notebooks",
+   "quantity": 1415.46,
+   "unit": "CU-h",
+   "cost": 311.4,
+   "explanation": "Notebooks, Spark jobs and lakehouse loads."
+  },
+  {
+   "meter": "Data Warehouse",
+   "category": "Warehouse and SQL",
+   "quantity": 960.1,
+   "unit": "CU-h",
+   "cost": 211.22,
+   "explanation": "Warehouse queries and SQL queries on lakehouses."
+  },
+  {
+   "meter": "OneLake Storage Data Stored",
+   "category": "OneLake storage",
+   "quantity": 5645.68,
+   "unit": "GB-month",
+   "cost": 138.32,
+   "explanation": "Data stored in OneLake."
+  },
+  {
+   "meter": "Eventhouse",
+   "category": "Real-Time Intelligence",
+   "quantity": 458.44,
+   "unit": "CU-h",
+   "cost": 100.86,
+   "explanation": "Real-time database: running time and queries."
+  },
+  {
+   "meter": "Copilot and AI",
+   "category": "AI · Copilot and data agents",
+   "quantity": 411.57,
+   "unit": "CU-h",
+   "cost": 90.54,
+   "explanation": "Copilot, data agents and other AI features."
+  },
+  {
+   "meter": "Data Movement",
+   "category": "Data Factory",
+   "quantity": 328.57,
+   "unit": "CU-h",
+   "cost": 72.29,
+   "explanation": "Copy steps in pipelines."
+  },
+  {
+   "meter": "OneLake Read Operations",
+   "category": "OneLake transactions",
+   "quantity": 177.12,
+   "unit": "CU-h",
+   "cost": 38.97,
+   "explanation": "Reads and writes in OneLake."
+  },
+  {
+   "meter": "Data Orchestration",
+   "category": "Data Factory",
+   "quantity": 130.65,
+   "unit": "CU-h",
+   "cost": 28.74,
+   "explanation": "Running and coordinating pipelines."
+  },
+  {
+   "meter": "OneLake Write Operations",
+   "category": "OneLake transactions",
+   "quantity": 107.59,
+   "unit": "CU-h",
+   "cost": 23.67,
+   "explanation": "Reads and writes in OneLake."
+  }
+ ],
+ "cost_daily": [
+  {
+   "date": "20261118",
+   "on_hours": 16.41,
+   "activity_complete": false,
+   "cost": 237.74,
+   "cu_h_billed": 1060.1,
+   "cu_h_used": 248.1,
+   "utilization_pct": 23.4,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261119",
+   "on_hours": 16.37,
+   "activity_complete": false,
+   "cost": 237.25,
+   "cu_h_billed": 1057.8,
+   "cu_h_used": 249.3,
+   "utilization_pct": 23.6,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261120",
+   "on_hours": 16.59,
+   "activity_complete": false,
+   "cost": 239.12,
+   "cu_h_billed": 1066.3,
+   "cu_h_used": 221.3,
+   "utilization_pct": 20.8,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261121",
+   "on_hours": 0.0,
+   "activity_complete": true,
+   "cost": 4.54,
+   "cu_h_billed": 0.0,
+   "cu_h_used": 0.0,
+   "utilization_pct": null,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261122",
+   "on_hours": 0.0,
+   "activity_complete": true,
+   "cost": 4.54,
+   "cu_h_billed": 0.0,
+   "cu_h_used": 0.0,
+   "utilization_pct": null,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261123",
+   "on_hours": 16.45,
+   "activity_complete": true,
+   "cost": 237.99,
+   "cu_h_billed": 1061.1,
+   "cu_h_used": 297.2,
+   "utilization_pct": 28.0,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261124",
+   "on_hours": 16.51,
+   "activity_complete": true,
+   "cost": 240.15,
+   "cu_h_billed": 1070.9,
+   "cu_h_used": 277.6,
+   "utilization_pct": 25.9,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261125",
+   "on_hours": 16.35,
+   "activity_complete": true,
+   "cost": 236.66,
+   "cu_h_billed": 1055.0,
+   "cu_h_used": 288.4,
+   "utilization_pct": 27.3,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261126",
+   "on_hours": 16.43,
+   "activity_complete": true,
+   "cost": 237.3,
+   "cu_h_billed": 1057.9,
+   "cu_h_used": 255.9,
+   "utilization_pct": 24.2,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261127",
+   "on_hours": 16.45,
+   "activity_complete": true,
+   "cost": 236.98,
+   "cu_h_billed": 1056.4,
+   "cu_h_used": 224.3,
+   "utilization_pct": 21.2,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261128",
+   "on_hours": 0.0,
+   "activity_complete": true,
+   "cost": 4.58,
+   "cu_h_billed": 0.0,
+   "cu_h_used": 0.0,
+   "utilization_pct": null,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261129",
+   "on_hours": 0.0,
+   "activity_complete": true,
+   "cost": 4.59,
+   "cu_h_billed": 0.0,
+   "cu_h_used": 0.0,
+   "utilization_pct": null,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261130",
+   "on_hours": 16.41,
+   "activity_complete": true,
+   "cost": 236.27,
+   "cu_h_billed": 1053.1,
+   "cu_h_used": 315.7,
+   "utilization_pct": 30.0,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261201",
+   "on_hours": 16.34,
+   "activity_complete": true,
+   "cost": 235.65,
+   "cu_h_billed": 1050.2,
+   "cu_h_used": 268.0,
+   "utilization_pct": 25.5,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261202",
+   "on_hours": 16.54,
+   "activity_complete": true,
+   "cost": 240.41,
+   "cu_h_billed": 1071.8,
+   "cu_h_used": 273.9,
+   "utilization_pct": 25.6,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261203",
+   "on_hours": 16.38,
+   "activity_complete": true,
+   "cost": 238.38,
+   "cu_h_billed": 1062.6,
+   "cu_h_used": 285.8,
+   "utilization_pct": 26.9,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261204",
+   "on_hours": 17.93,
+   "activity_complete": true,
+   "cost": 258.36,
+   "cu_h_billed": 1153.4,
+   "cu_h_used": 228.5,
+   "utilization_pct": 19.8,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261205",
+   "on_hours": 14.0,
+   "activity_complete": true,
+   "cost": 201.83,
+   "cu_h_billed": 896.4,
+   "cu_h_used": 5.4,
+   "utilization_pct": 0.6,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261206",
+   "on_hours": 0.0,
+   "activity_complete": true,
+   "cost": 4.63,
+   "cu_h_billed": 0.0,
+   "cu_h_used": 0.0,
+   "utilization_pct": null,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261207",
+   "on_hours": 16.62,
+   "activity_complete": true,
+   "cost": 240.0,
+   "cu_h_billed": 1069.8,
+   "cu_h_used": 320.1,
+   "utilization_pct": 29.9,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261208",
+   "on_hours": 16.65,
+   "activity_complete": true,
+   "cost": 240.71,
+   "cu_h_billed": 1073.0,
+   "cu_h_used": 271.3,
+   "utilization_pct": 25.3,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261209",
+   "on_hours": 16.54,
+   "activity_complete": true,
+   "cost": 240.42,
+   "cu_h_billed": 1071.7,
+   "cu_h_used": 246.5,
+   "utilization_pct": 23.0,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261210",
+   "on_hours": 16.49,
+   "activity_complete": true,
+   "cost": 238.44,
+   "cu_h_billed": 1062.6,
+   "cu_h_used": 255.6,
+   "utilization_pct": 24.1,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261211",
+   "on_hours": 16.45,
+   "activity_complete": true,
+   "cost": 238.3,
+   "cu_h_billed": 1062.0,
+   "cu_h_used": 212.4,
+   "utilization_pct": 20.0,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261212",
+   "on_hours": 0.0,
+   "activity_complete": true,
+   "cost": 4.67,
+   "cu_h_billed": 0.0,
+   "cu_h_used": 0.0,
+   "utilization_pct": null,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261213",
+   "on_hours": 4.3,
+   "activity_complete": true,
+   "cost": 65.25,
+   "cu_h_billed": 275.3,
+   "cu_h_used": 1.7,
+   "utilization_pct": 0.6,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261214",
+   "on_hours": 16.41,
+   "activity_complete": true,
+   "cost": 238.72,
+   "cu_h_billed": 1063.8,
+   "cu_h_used": 327.9,
+   "utilization_pct": 30.8,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261215",
+   "on_hours": 16.55,
+   "activity_complete": true,
+   "cost": 238.8,
+   "cu_h_billed": 1064.1,
+   "cu_h_used": 292.5,
+   "utilization_pct": 27.5,
+   "cost_pending": false,
+   "settled": true
+  },
+  {
+   "date": "20261216",
+   "on_hours": 16.38,
+   "activity_complete": true,
+   "cost": 236.38,
+   "cu_h_billed": 1053.1,
+   "cu_h_used": 246.5,
+   "utilization_pct": 23.4,
+   "cost_pending": false,
+   "settled": false
+  },
+  {
+   "date": "20261217",
+   "on_hours": 16.58,
+   "activity_complete": true,
+   "cost": 240.56,
+   "cu_h_billed": 1072.1,
+   "cu_h_used": 279.5,
+   "utilization_pct": 26.1,
+   "cost_pending": false,
+   "settled": false
+  }
+ ],
+ "low_use_days": [
+  "20261205",
+  "20261213"
+ ],
+ "history_period_utc_inclusive": {
+  "from": "2026-01-01T00:00:00Z",
+  "to": "2026-12-17T23:59:59Z"
+ },
+ "cost_monthly": [
+  {
+   "month": "2026-01",
+   "cost": 2226.22,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 1838.14,
+    "fabdevweu": 388.08
+   }
+  },
+  {
+   "month": "2026-02",
+   "cost": 2196.19,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 1826.59,
+    "fabdevweu": 369.6
+   }
+  },
+  {
+   "month": "2026-03",
+   "cost": 2506.28,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2099.72,
+    "fabdevweu": 406.56
+   }
+  },
+  {
+   "month": "2026-04",
+   "cost": 2595.26,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2188.7,
+    "fabdevweu": 406.56
+   }
+  },
+  {
+   "month": "2026-05",
+   "cost": 2572.82,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2184.74,
+    "fabdevweu": 388.08
+   }
+  },
+  {
+   "month": "2026-06",
+   "cost": 2779.28,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2372.72,
+    "fabdevweu": 406.56
+   }
+  },
+  {
+   "month": "2026-07",
+   "cost": 3011.07,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2586.03,
+    "fabdevweu": 425.04
+   }
+  },
+  {
+   "month": "2026-08",
+   "cost": 2849.63,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2461.55,
+    "fabdevweu": 388.08
+   }
+  },
+  {
+   "month": "2026-09",
+   "cost": 2771.24,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2660.36,
+    "fabdevweu": 110.88
+   }
+  },
+  {
+   "month": "2026-10",
+   "cost": 2711.04,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 2711.04
+   }
+  },
+  {
+   "month": "2026-11",
+   "cost": 4424.82,
+   "in_progress": false,
+   "by_capacity": {
+    "fabprodweu": 4424.82
+   }
+  },
+  {
+   "month": "2026-12",
+   "cost": 3401.5,
+   "in_progress": true,
+   "by_capacity": {
+    "fabprodweu": 3401.5
+   }
+  }
+ ],
+ "subscription_context": {
+  "total": 12399.2,
+  "fabric_share_pct": 44.8,
+  "by_service": {
+   "Microsoft Fabric": 5559.2,
+   "Virtual Machines": 3720.0,
+   "SQL Database": 1956.0,
+   "Storage": 702.0,
+   "Log Analytics": 423.0,
+   "Functions": 27.0,
+   "Key Vault": 12.0
+  },
+  "fabric_named_resources": [
+   {
+    "resource": "stfabriclanding",
+    "service": "Storage",
+    "cost": 63.0
+   },
+   {
+    "resource": "func-fabric-ingest",
+    "service": "Functions",
+    "cost": 27.0
+   }
+  ]
+ },
+ "actions": [
+  {
+   "kind": "saving",
+   "title": "Pause the capacity sooner after work ends",
+   "why": "The capacity stayed on for 81.0 h after the last recorded activity. With a margin of one hour, the estimated saving is 64.0 h at 14.08 USD per hour. It is based on 17 start-to-pause intervals with recorded activity, in the 25 settled days with complete activity data.",
+   "evidence": "last activity Fri 04 Dec 18:27, paused Sat 05 Dec 14:00 UTC (19.5 h); last activity Wed 09 Dec 18:23, paused Wed 09 Dec 22:32 UTC (4.2 h); last activity Fri 27 Nov 18:28, paused Fri 27 Nov 22:30 UTC (4.0 h).",
+   "value": 965.1,
+   "unit": "USD/month",
+   "basis": "estimate",
+   "source": "Activity Log, Fabric activity and Spark",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "saving",
+   "title": "Alternative: test a fixed pause at 20:00 UTC (21:00 Madrid)",
+   "why": "No recorded activity was affected at that time, and 40.2 h would have been avoided. It replaces the previous action: do not add both savings.",
+   "evidence": "with a pause at 19:00 UTC, 56.2 h avoided and activity affected on 2 days; with a pause at 20:00 UTC, 40.2 h avoided and no activity affected.",
+   "value": 606.29,
+   "unit": "USD/month",
+   "basis": "alternative",
+   "source": "Activity Log and Fabric activity",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "saving",
+   "title": "Review 2 days with almost no use",
+   "why": "The capacity was on, but nearly all the cost was the Compute Pool meter. Ask who needed it and whether tests or demos can share the same days.",
+   "evidence": "Sat 05 Dec: 14.0 h on, 201.83 USD; Sun 13 Dec: 4.3 h on, 65.25 USD.",
+   "value": 267.07,
+   "unit": "USD",
+   "basis": "in the period, to check",
+   "source": "Cost Management and Activity Log",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "avoidable cost",
+   "title": "Stay on pay-as-you-go: a one-year reservation would cost more",
+   "why": "The capacity was on for 52.0% of the settled days. A one-year reservation pays off above 59.5%. Check that this pattern is stable before you decide.",
+   "evidence": "Pay-as-you-go at this rate: 64,570 USD per year. One-year reservation: 73,408 USD per year.",
+   "value": 8837.58,
+   "unit": "USD/year",
+   "basis": "estimate",
+   "source": "Public Azure prices and Cost Management",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "scenario",
+   "title": "Evaluate a smaller size: from F64 to F32",
+   "why": "Work used 15.4 CU on average while the capacity was on. On the busiest day (Mon 14 Dec) the average was 20.0 CU, 62% of an F32. Averages hide short peaks: check them in the Capacity Metrics app before you change the size.",
+   "evidence": "Billed CU-hours minus Compute Pool CU-hours, over 349.2 hours with cost.",
+   "value": 2633.98,
+   "unit": "USD/month",
+   "basis": "scenario, to check",
+   "source": "Cost Management",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "check",
+   "title": "Review how often “Data quality checks” runs",
+   "why": "220 scheduled runs and 18.4 h of Spark, 23% of all Spark time. The capacity cannot be paused while it runs.",
+   "evidence": "Workspace Data Platform; first run Wed 18 Nov 08:30, last run Thu 17 Dec 17:33 UTC.",
+   "value": 72.41,
+   "unit": "USD",
+   "basis": "Spark cost in the period",
+   "source": "Spark sessions and Spark meter",
+   "owner": "Data engineering",
+   "owner_source": "admin group of Data Platform"
+  },
+  {
+   "kind": "check",
+   "title": "Review how often “Compact tables” runs",
+   "why": "22 scheduled runs and 12.4 h of Spark, 16% of all Spark time. The capacity cannot be paused while it runs.",
+   "evidence": "Workspace Data Platform; first run Wed 18 Nov 17:55, last run Thu 17 Dec 17:51 UTC.",
+   "value": 48.83,
+   "unit": "USD",
+   "basis": "Spark cost in the period",
+   "source": "Spark sessions and Spark meter",
+   "owner": "Data engineering",
+   "owner_source": "admin group of Data Platform"
+  },
+  {
+   "kind": "risk",
+   "title": "Decide what to do with the paused capacity fabdevweu (F8)",
+   "why": "It has no workspaces and no cost in the period. If someone switched it on, it would cost about 1.76 USD per hour.",
+   "evidence": "Resource group rg-fabric-prod; no tags.",
+   "value": 1267.2,
+   "unit": "USD/month",
+   "basis": "if it stayed on",
+   "source": "Azure Resource Manager and Fabric",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "check",
+   "title": "Review 5 failed Spark sessions",
+   "why": "They used 0.9 h of Spark.",
+   "evidence": "Score customers.",
+   "value": 3.56,
+   "unit": "USD",
+   "basis": "Spark cost in the period",
+   "source": "Spark sessions",
+   "owner": null,
+   "owner_source": null
+  },
+  {
+   "kind": "governance point",
+   "title": "Evaluate a separate capacity for Copilot",
+   "why": "AI cost 90.54 USD, 1.6% of the total. On its own capacity it would be easier to charge back.",
+   "evidence": "Tenant setting “Capacities can be designated as Fabric Copilot capacities”: off.",
+   "value": null,
+   "unit": "",
+   "basis": "",
+   "source": "Cost Management and tenant settings",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "governance point",
+   "title": "Tag every capacity with its cost center",
+   "why": "Tags such as costCenter, owner and environment let you split the cost and set budgets by area in Cost Management.",
+   "evidence": "fabdevweu (F8).",
+   "value": null,
+   "unit": "",
+   "basis": "",
+   "source": "Azure Resource Manager",
+   "owner": "data-platform",
+   "owner_source": "tag owner of resource group rg-fabric-prod"
+  },
+  {
+   "kind": "governance point",
+   "title": "Fix 1 failed refresh",
+   "why": "The people who use these models may be looking at old data.",
+   "evidence": "Finance model (Finance Reporting), last run 17 Dec.",
+   "value": null,
+   "unit": "",
+   "basis": "",
+   "source": "Power BI refreshes",
+   "owner": "Finance team",
+   "owner_source": "admin group of Finance Reporting"
+  },
+  {
+   "kind": "governance point",
+   "title": "Review 1 paid workspace without recorded activity",
+   "why": "No operations or Spark sessions in the 27 days with complete activity data. Ask the owners before you archive anything.",
+   "evidence": "Legacy Reports.",
+   "value": null,
+   "unit": "",
+   "basis": "",
+   "source": "Fabric inventory and activity",
+   "owner": null,
+   "owner_source": null
+  },
+  {
+   "kind": "governance point",
+   "title": "Plan the end of the trial capacity",
+   "why": "Decide which work needs a paid capacity before the trial ends.",
+   "evidence": "Trial-demo (1 workspace, 3 items).",
+   "value": null,
+   "unit": "",
+   "basis": "",
+   "source": "Fabric capacities",
+   "owner": null,
+   "owner_source": null
+  },
+  {
+   "kind": "governance point",
+   "title": "Review 5 items unchanged for more than 90 days",
+   "why": "Check whether people still use them before you retire them.",
+   "evidence": "Report: 3, Semantic model: 1, Dashboard: 1.",
+   "value": null,
+   "unit": "",
+   "basis": "",
+   "source": "Fabric inventory",
+   "owner": null,
+   "owner_source": null
+  }
+ ],
+ "pause_whatif": [
+  {
+   "pause_hour_utc": 17,
+   "hours_saved": 88.2,
+   "saving_per_month": 1330.4,
+   "days_with_work_cut": 16
+  },
+  {
+   "pause_hour_utc": 18,
+   "hours_saved": 72.2,
+   "saving_per_month": 1089.03,
+   "days_with_work_cut": 16
+  },
+  {
+   "pause_hour_utc": 19,
+   "hours_saved": 56.2,
+   "saving_per_month": 847.66,
+   "days_with_work_cut": 2
+  },
+  {
+   "pause_hour_utc": 20,
+   "hours_saved": 40.2,
+   "saving_per_month": 606.29,
+   "days_with_work_cut": 0
+  },
+  {
+   "pause_hour_utc": 21,
+   "hours_saved": 24.2,
+   "saving_per_month": 364.92,
+   "days_with_work_cut": 0
+  },
+  {
+   "pause_hour_utc": 22,
+   "hours_saved": 8.2,
+   "saving_per_month": 123.55,
+   "days_with_work_cut": 0
+  },
+  {
+   "pause_hour_utc": 23,
+   "hours_saved": 0.0,
+   "saving_per_month": 0.0,
+   "days_with_work_cut": 0
+  }
+ ],
+ "reservation": {
+  "evaluable": true,
+  "assessment": "The time on is below every break-even point: with this pattern, pay-as-you-go is cheaper.",
+  "time_on_pct_settled_days": 52.0,
+  "breakeven_uptime_pct": {
+   "1y": 59.5,
+   "3y": 57.1
+  },
+  "annual_payg_current": 64570.42,
+  "annual_reservation": {
+   "1y": 73408.0,
+   "3y": 70400.0
+  }
+ },
+ "size_scenarios": [
+  {
+   "sku": "F32",
+   "avg_load_pct": 48,
+   "peak_day_load_pct": 62,
+   "saving_per_month": 2633.98
+  },
+  {
+   "sku": "F16",
+   "avg_load_pct": 96,
+   "peak_day_load_pct": 125,
+   "saving_per_month": 3950.97
+  },
+  {
+   "sku": "F8",
+   "avg_load_pct": 192,
+   "peak_day_load_pct": 250,
+   "saving_per_month": 4609.46
+  }
+ ],
+ "chargeback_by_workspace": [
+  {
+   "workspace": "Data Platform",
+   "capacity": "fabprodweu",
+   "operations": 610,
+   "ai_queries": 0,
+   "spark_hours": 61.43,
+   "direct": 378.85,
+   "idle_share": 1278.6,
+   "total": 1657.45
+  },
+  {
+   "workspace": "Sales Analytics",
+   "capacity": "fabprodweu",
+   "operations": 1470,
+   "ai_queries": 155,
+   "spark_hours": 4.55,
+   "direct": 271.67,
+   "idle_share": 916.86,
+   "total": 1188.53
+  },
+  {
+   "workspace": "Marketing Insights",
+   "capacity": "fabprodweu",
+   "operations": 1291,
+   "ai_queries": 226,
+   "spark_hours": 9.7,
+   "direct": 224.93,
+   "idle_share": 759.12,
+   "total": 984.05
+  },
+  {
+   "workspace": "Supply Chain",
+   "capacity": "fabprodweu",
+   "operations": 1017,
+   "ai_queries": 0,
+   "spark_hours": 0.0,
+   "direct": 207.09,
+   "idle_share": 698.93,
+   "total": 906.02
+  },
+  {
+   "workspace": "Finance Reporting",
+   "capacity": "fabprodweu",
+   "operations": 709,
+   "ai_queries": 0,
+   "spark_hours": 3.28,
+   "direct": 137.42,
+   "idle_share": 463.8,
+   "total": 601.22
+  }
+ ],
+ "chargeback_not_assignable": {
+  "Operations without a workspace in the event": 11.78,
+  "Workspaces deleted or not in the inventory": 9.2,
+  "Shared platform cost: OneLake storage": 138.32,
+  "Shared platform cost: OneLake transactions": 62.63
+ },
+ "access_by_group": [
+  {
+   "group": "Data engineering",
+   "workspaces": [
+    "Data Platform",
+    "Sales Analytics",
+    "Finance Reporting",
+    "Marketing Insights",
+    "Supply Chain",
+    "Data Science Sandbox"
+   ],
+   "roles": [
+    {
+     "workspace": "Data Platform",
+     "role": "Admin"
+    },
+    {
+     "workspace": "Sales Analytics",
+     "role": "Contributor"
+    },
+    {
+     "workspace": "Finance Reporting",
+     "role": "Contributor"
+    },
+    {
+     "workspace": "Marketing Insights",
+     "role": "Contributor"
+    },
+    {
+     "workspace": "Supply Chain",
+     "role": "Contributor"
+    },
+    {
+     "workspace": "Data Science Sandbox",
+     "role": "Admin"
+    }
+   ],
+   "items": [],
+   "members": 3,
+   "workspaces_without_spark_data": 0,
+   "active_members": 3,
+   "new_members": 0,
+   "member_operations": 960,
+   "member_cost": 1793.24,
+   "member_scope": "operations of the group members on the workspaces and items granted to the group",
+   "cost_of_accessible_resources": 5337.27,
+   "resources_consumed_by_members": [
+    {
+     "item": "Data quality checks",
+     "workspace": "Data Platform",
+     "operations": 220,
+     "cost": 316.79
+    },
+    {
+     "item": "GoldWarehouse",
+     "workspace": "Data Platform",
+     "operations": 285,
+     "cost": 311.67
+    },
+    {
+     "item": "Explore tables",
+     "workspace": "Data Platform",
+     "operations": 22,
+     "cost": 242.2
+    },
+    {
+     "item": "Compact tables",
+     "workspace": "Data Platform",
+     "operations": 22,
+     "cost": 213.63
+    },
+    {
+     "item": "Ingest CRM data",
+     "workspace": "Data Platform",
+     "operations": 22,
+     "cost": 167.82
+    },
+    {
+     "item": "Score customers",
+     "workspace": "Marketing Insights",
+     "operations": 22,
+     "cost": 167.39
+    },
+    {
+     "item": "Build customer dimension",
+     "workspace": "Data Platform",
+     "operations": 22,
+     "cost": 119.34
+    },
+    {
+     "item": "SalesWarehouse",
+     "workspace": "Sales Analytics",
+     "operations": 109,
+     "cost": 119.2
+    },
+    {
+     "item": "Prepare sales orders",
+     "workspace": "Sales Analytics",
+     "operations": 22,
+     "cost": 78.56
+    },
+    {
+     "item": "Reconcile ledgers",
+     "workspace": "Finance Reporting",
+     "operations": 22,
+     "cost": 56.64
+    },
+    {
+     "item": "BronzeLakehouse",
+     "workspace": "Data Platform",
+     "operations": 116,
+     "cost": 0.0
+    },
+    {
+     "item": "Demand forecast experiment",
+     "workspace": "Data Science Sandbox",
+     "operations": 76,
+     "cost": 0.0
+    }
+   ],
+   "members_consumption": [
+    {
+     "person": "Person 002",
+     "operations": 383,
+     "cost": 897.41,
+     "top_resources": [
+      {
+       "item": "Data quality checks",
+       "workspace": "Data Platform",
+       "operations": 220,
+       "cost": 316.79
+      },
+      {
+       "item": "Compact tables",
+       "workspace": "Data Platform",
+       "operations": 22,
+       "cost": 213.63
+      },
+      {
+       "item": "Ingest CRM data",
+       "workspace": "Data Platform",
+       "operations": 22,
+       "cost": 167.82
+      },
+      {
+       "item": "Build customer dimension",
+       "workspace": "Data Platform",
+       "operations": 22,
+       "cost": 119.34
+      },
+      {
+       "item": "GoldWarehouse",
+       "workspace": "Data Platform",
+       "operations": 73,
+       "cost": 79.83
+      }
+     ]
+    },
+    {
+     "person": "Person 005",
+     "operations": 450,
+     "cost": 728.44,
+     "top_resources": [
+      {
+       "item": "Explore tables",
+       "workspace": "Data Platform",
+       "operations": 22,
+       "cost": 242.2
+      },
+      {
+       "item": "GoldWarehouse",
+       "workspace": "Data Platform",
+       "operations": 212,
+       "cost": 231.84
+      },
+      {
+       "item": "SalesWarehouse",
+       "workspace": "Sales Analytics",
+       "operations": 109,
+       "cost": 119.2
+      },
+      {
+       "item": "Prepare sales orders",
+       "workspace": "Sales Analytics",
+       "operations": 22,
+       "cost": 78.56
+      },
+      {
+       "item": "Reconcile ledgers",
+       "workspace": "Finance Reporting",
+       "operations": 22,
+       "cost": 56.64
+      }
+     ]
+    },
+    {
+     "person": "Person 020",
+     "operations": 127,
+     "cost": 167.39,
+     "top_resources": [
+      {
+       "item": "Score customers",
+       "workspace": "Marketing Insights",
+       "operations": 22,
+       "cost": 167.39
+      },
+      {
+       "item": "Demand forecast experiment",
+       "workspace": "Data Science Sandbox",
+       "operations": 76,
+       "cost": 0.0
+      },
+      {
+       "item": "BronzeLakehouse",
+       "workspace": "Data Platform",
+       "operations": 29,
+       "cost": 0.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Sales team",
+   "workspaces": [
+    "Sales Analytics"
+   ],
+   "roles": [
+    {
+     "workspace": "Sales Analytics",
+     "role": "Viewer"
+    }
+   ],
+   "items": [],
+   "members": 7,
+   "workspaces_without_spark_data": 0,
+   "active_members": 6,
+   "new_members": 0,
+   "member_operations": 1242,
+   "member_cost": 877.13,
+   "member_scope": "operations of the group members on the workspaces and items granted to the group",
+   "cost_of_accessible_resources": 1188.53,
+   "resources_consumed_by_members": [
+    {
+     "item": "Sales performance",
+     "workspace": "Sales Analytics",
+     "operations": 627,
+     "cost": 360.46
+    },
+    {
+     "item": "SalesWarehouse",
+     "workspace": "Sales Analytics",
+     "operations": 216,
+     "cost": 236.22
+    },
+    {
+     "item": "Pipeline review",
+     "workspace": "Sales Analytics",
+     "operations": 244,
+     "cost": 140.27
+    },
+    {
+     "item": "Sales assistant",
+     "workspace": "Sales Analytics",
+     "operations": 155,
+     "cost": 140.18
+    }
+   ],
+   "members_consumption": [
+    {
+     "person": "Person 007",
+     "operations": 334,
+     "cost": 282.38,
+     "top_resources": [
+      {
+       "item": "SalesWarehouse",
+       "workspace": "Sales Analytics",
+       "operations": 138,
+       "cost": 150.92
+      },
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 139,
+       "cost": 79.91
+      },
+      {
+       "item": "Sales assistant",
+       "workspace": "Sales Analytics",
+       "operations": 57,
+       "cost": 51.55
+      }
+     ]
+    },
+    {
+     "person": "Person 011",
+     "operations": 300,
+     "cost": 191.91,
+     "top_resources": [
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 133,
+       "cost": 76.46
+      },
+      {
+       "item": "Pipeline review",
+       "workspace": "Sales Analytics",
+       "operations": 108,
+       "cost": 62.09
+      },
+      {
+       "item": "Sales assistant",
+       "workspace": "Sales Analytics",
+       "operations": 59,
+       "cost": 53.36
+      }
+     ]
+    },
+    {
+     "person": "Person 018",
+     "operations": 166,
+     "cost": 135.89,
+     "top_resources": [
+      {
+       "item": "SalesWarehouse",
+       "workspace": "Sales Analytics",
+       "operations": 78,
+       "cost": 85.3
+      },
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 88,
+       "cost": 50.59
+      }
+     ]
+    },
+    {
+     "person": "Person 015",
+     "operations": 165,
+     "cost": 94.86,
+     "top_resources": [
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 93,
+       "cost": 53.47
+      },
+      {
+       "item": "Pipeline review",
+       "workspace": "Sales Analytics",
+       "operations": 72,
+       "cost": 41.39
+      }
+     ]
+    },
+    {
+     "person": "Person 016",
+     "operations": 157,
+     "cost": 90.26,
+     "top_resources": [
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 93,
+       "cost": 53.47
+      },
+      {
+       "item": "Pipeline review",
+       "workspace": "Sales Analytics",
+       "operations": 64,
+       "cost": 36.79
+      }
+     ]
+    },
+    {
+     "person": "Person 021",
+     "operations": 120,
+     "cost": 81.84,
+     "top_resources": [
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 81,
+       "cost": 46.57
+      },
+      {
+       "item": "Sales assistant",
+       "workspace": "Sales Analytics",
+       "operations": 39,
+       "cost": 35.27
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Supply team",
+   "workspaces": [
+    "Supply Chain"
+   ],
+   "roles": [
+    {
+     "workspace": "Supply Chain",
+     "role": "Viewer"
+    }
+   ],
+   "items": [],
+   "members": 4,
+   "workspaces_without_spark_data": 0,
+   "active_members": 3,
+   "new_members": 0,
+   "member_operations": 979,
+   "member_cost": 854.02,
+   "member_scope": "operations of the group members on the workspaces and items granted to the group",
+   "cost_of_accessible_resources": 906.02,
+   "resources_consumed_by_members": [
+    {
+     "item": "SupplyEventhouse",
+     "workspace": "Supply Chain",
+     "operations": 261,
+     "cost": 441.24
+    },
+    {
+     "item": "Stock and deliveries",
+     "workspace": "Supply Chain",
+     "operations": 531,
+     "cost": 305.27
+    },
+    {
+     "item": "Delivery planning",
+     "workspace": "Supply Chain",
+     "operations": 187,
+     "cost": 107.51
+    }
+   ],
+   "members_consumption": [
+    {
+     "person": "Person 004",
+     "operations": 478,
+     "cost": 448.85,
+     "top_resources": [
+      {
+       "item": "SupplyEventhouse",
+       "workspace": "Supply Chain",
+       "operations": 156,
+       "cost": 263.73
+      },
+      {
+       "item": "Stock and deliveries",
+       "workspace": "Supply Chain",
+       "operations": 209,
+       "cost": 120.15
+      },
+      {
+       "item": "Delivery planning",
+       "workspace": "Supply Chain",
+       "operations": 113,
+       "cost": 64.96
+      }
+     ]
+    },
+    {
+     "person": "Person 010",
+     "operations": 288,
+     "cost": 282.72,
+     "top_resources": [
+      {
+       "item": "SupplyEventhouse",
+       "workspace": "Supply Chain",
+       "operations": 105,
+       "cost": 177.51
+      },
+      {
+       "item": "Stock and deliveries",
+       "workspace": "Supply Chain",
+       "operations": 183,
+       "cost": 105.21
+      }
+     ]
+    },
+    {
+     "person": "Person 003",
+     "operations": 213,
+     "cost": 122.45,
+     "top_resources": [
+      {
+       "item": "Stock and deliveries",
+       "workspace": "Supply Chain",
+       "operations": 139,
+       "cost": 79.91
+      },
+      {
+       "item": "Delivery planning",
+       "workspace": "Supply Chain",
+       "operations": 74,
+       "cost": 42.54
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Marketing team",
+   "workspaces": [
+    "Marketing Insights"
+   ],
+   "roles": [
+    {
+     "workspace": "Marketing Insights",
+     "role": "Viewer"
+    }
+   ],
+   "items": [],
+   "members": 7,
+   "workspaces_without_spark_data": 0,
+   "active_members": 6,
+   "new_members": 1,
+   "member_operations": 1291,
+   "member_cost": 816.66,
+   "member_scope": "operations of the group members on the workspaces and items granted to the group",
+   "cost_of_accessible_resources": 984.05,
+   "resources_consumed_by_members": [
+    {
+     "item": "Campaign performance",
+     "workspace": "Marketing Insights",
+     "operations": 789,
+     "cost": 453.59
+    },
+    {
+     "item": "Marketing assistant",
+     "workspace": "Marketing Insights",
+     "operations": 226,
+     "cost": 204.39
+    },
+    {
+     "item": "Customer segments",
+     "workspace": "Marketing Insights",
+     "operations": 276,
+     "cost": 158.67
+    }
+   ],
+   "members_consumption": [
+    {
+     "person": "Person 006",
+     "operations": 431,
+     "cost": 277.11,
+     "top_resources": [
+      {
+       "item": "Campaign performance",
+       "workspace": "Marketing Insights",
+       "operations": 199,
+       "cost": 114.4
+      },
+      {
+       "item": "Customer segments",
+       "workspace": "Marketing Insights",
+       "operations": 143,
+       "cost": 82.21
+      },
+      {
+       "item": "Marketing assistant",
+       "workspace": "Marketing Insights",
+       "operations": 89,
+       "cost": 80.49
+      }
+     ]
+    },
+    {
+     "person": "Person 014",
+     "operations": 231,
+     "cost": 151.58,
+     "top_resources": [
+      {
+       "item": "Campaign performance",
+       "workspace": "Marketing Insights",
+       "operations": 174,
+       "cost": 100.03
+      },
+      {
+       "item": "Marketing assistant",
+       "workspace": "Marketing Insights",
+       "operations": 57,
+       "cost": 51.55
+      }
+     ]
+    },
+    {
+     "person": "Person 013",
+     "operations": 238,
+     "cost": 136.83,
+     "top_resources": [
+      {
+       "item": "Campaign performance",
+       "workspace": "Marketing Insights",
+       "operations": 137,
+       "cost": 78.76
+      },
+      {
+       "item": "Customer segments",
+       "workspace": "Marketing Insights",
+       "operations": 101,
+       "cost": 58.06
+      }
+     ]
+    },
+    {
+     "person": "Person 017",
+     "operations": 173,
+     "cost": 113.96,
+     "top_resources": [
+      {
+       "item": "Campaign performance",
+       "workspace": "Marketing Insights",
+       "operations": 129,
+       "cost": 74.16
+      },
+      {
+       "item": "Marketing assistant",
+       "workspace": "Marketing Insights",
+       "operations": 44,
+       "cost": 39.79
+      }
+     ]
+    },
+    {
+     "person": "Person 019",
+     "operations": 133,
+     "cost": 88.32,
+     "top_resources": [
+      {
+       "item": "Campaign performance",
+       "workspace": "Marketing Insights",
+       "operations": 97,
+       "cost": 55.77
+      },
+      {
+       "item": "Marketing assistant",
+       "workspace": "Marketing Insights",
+       "operations": 36,
+       "cost": 32.56
+      }
+     ]
+    },
+    {
+     "person": "Person 024",
+     "operations": 85,
+     "cost": 48.87,
+     "top_resources": [
+      {
+       "item": "Campaign performance",
+       "workspace": "Marketing Insights",
+       "operations": 53,
+       "cost": 30.47
+      },
+      {
+       "item": "Customer segments",
+       "workspace": "Marketing Insights",
+       "operations": 32,
+       "cost": 18.4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Finance team",
+   "workspaces": [
+    "Finance Reporting"
+   ],
+   "roles": [
+    {
+     "workspace": "Finance Reporting",
+     "role": "Admin"
+    }
+   ],
+   "items": [],
+   "members": 4,
+   "workspaces_without_spark_data": 0,
+   "active_members": 3,
+   "new_members": 0,
+   "member_operations": 632,
+   "member_cost": 485.23,
+   "member_scope": "operations of the group members on the workspaces and items granted to the group",
+   "cost_of_accessible_resources": 601.22,
+   "resources_consumed_by_members": [
+    {
+     "item": "FinanceWarehouse",
+     "workspace": "Finance Reporting",
+     "operations": 235,
+     "cost": 256.99
+    },
+    {
+     "item": "Monthly close",
+     "workspace": "Finance Reporting",
+     "operations": 286,
+     "cost": 164.42
+    },
+    {
+     "item": "Budget versus actual",
+     "workspace": "Finance Reporting",
+     "operations": 111,
+     "cost": 63.81
+    }
+   ],
+   "members_consumption": [
+    {
+     "person": "Person 009",
+     "operations": 288,
+     "cost": 264.12,
+     "top_resources": [
+      {
+       "item": "FinanceWarehouse",
+       "workspace": "Finance Reporting",
+       "operations": 190,
+       "cost": 207.78
+      },
+      {
+       "item": "Monthly close",
+       "workspace": "Finance Reporting",
+       "operations": 98,
+       "cost": 56.34
+      }
+     ]
+    },
+    {
+     "person": "Person 012",
+     "operations": 238,
+     "cost": 136.83,
+     "top_resources": [
+      {
+       "item": "Monthly close",
+       "workspace": "Finance Reporting",
+       "operations": 146,
+       "cost": 83.93
+      },
+      {
+       "item": "Budget versus actual",
+       "workspace": "Finance Reporting",
+       "operations": 92,
+       "cost": 52.89
+      }
+     ]
+    },
+    {
+     "person": "Person 023",
+     "operations": 106,
+     "cost": 84.28,
+     "top_resources": [
+      {
+       "item": "FinanceWarehouse",
+       "workspace": "Finance Reporting",
+       "operations": 45,
+       "cost": 49.21
+      },
+      {
+       "item": "Monthly close",
+       "workspace": "Finance Reporting",
+       "operations": 42,
+       "cost": 24.15
+      },
+      {
+       "item": "Budget versus actual",
+       "workspace": "Finance Reporting",
+       "operations": 19,
+       "cost": 10.92
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Business analysts",
+   "workspaces": [],
+   "roles": [],
+   "items": [
+    {
+     "item": "Sales performance",
+     "type": "Report",
+     "workspace": "Sales Analytics",
+     "permission": "Read"
+    },
+    {
+     "item": "Budget versus actual",
+     "type": "Report",
+     "workspace": "Finance Reporting",
+     "permission": "Read"
+    }
+   ],
+   "members": 4,
+   "workspaces_without_spark_data": 0,
+   "active_members": 2,
+   "new_members": 0,
+   "member_operations": 208,
+   "member_cost": 119.58,
+   "member_scope": "operations of the group members on the workspaces and items granted to the group",
+   "cost_of_accessible_resources": 493.26,
+   "resources_consumed_by_members": [
+    {
+     "item": "Sales performance",
+     "workspace": "Sales Analytics",
+     "operations": 150,
+     "cost": 86.23
+    },
+    {
+     "item": "Budget versus actual",
+     "workspace": "Finance Reporting",
+     "operations": 58,
+     "cost": 33.34
+    }
+   ],
+   "members_consumption": [
+    {
+     "person": "Person 022",
+     "operations": 120,
+     "cost": 68.99,
+     "top_resources": [
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 62,
+       "cost": 35.64
+      },
+      {
+       "item": "Budget versus actual",
+       "workspace": "Finance Reporting",
+       "operations": 58,
+       "cost": 33.34
+      }
+     ]
+    },
+    {
+     "person": "Person 018",
+     "operations": 88,
+     "cost": 50.59,
+     "top_resources": [
+      {
+       "item": "Sales performance",
+       "workspace": "Sales Analytics",
+       "operations": 88,
+       "cost": 50.59
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "people_with_access": {
+  "total": 28,
+  "without_activity": 6,
+  "activity_not_known": 0,
+  "without_activity_basis": "in the 27 days with complete activity data",
+  "new": 1,
+  "group_membership": "read",
+  "without_activity_list": [
+   "Person 025",
+   "Person 026",
+   "Person 027",
+   "Person 028",
+   "Person 029",
+   "Person 030"
+  ],
+  "consumers": [
+   {
+    "person": "Person 004",
+    "via": [
+     "Supply team"
+    ],
+    "operations": 478,
+    "cost": 448.85,
+    "top_resources": [
+     {
+      "item": "SupplyEventhouse",
+      "workspace": "Supply Chain",
+      "operations": 156,
+      "cost": 263.73
+     },
+     {
+      "item": "Stock and deliveries",
+      "workspace": "Supply Chain",
+      "operations": 209,
+      "cost": 120.15
+     },
+     {
+      "item": "Delivery planning",
+      "workspace": "Supply Chain",
+      "operations": 113,
+      "cost": 64.96
+     }
+    ]
+   },
+   {
+    "person": "Person 005",
+    "via": [
+     "Data engineering"
+    ],
+    "operations": 450,
+    "cost": 728.44,
+    "top_resources": [
+     {
+      "item": "Explore tables",
+      "workspace": "Data Platform",
+      "operations": 22,
+      "cost": 242.2
+     },
+     {
+      "item": "GoldWarehouse",
+      "workspace": "Data Platform",
+      "operations": 212,
+      "cost": 231.84
+     },
+     {
+      "item": "SalesWarehouse",
+      "workspace": "Sales Analytics",
+      "operations": 109,
+      "cost": 119.2
+     }
+    ]
+   },
+   {
+    "person": "Person 006",
+    "via": [
+     "Marketing team"
+    ],
+    "operations": 431,
+    "cost": 277.11,
+    "top_resources": [
+     {
+      "item": "Campaign performance",
+      "workspace": "Marketing Insights",
+      "operations": 199,
+      "cost": 114.4
+     },
+     {
+      "item": "Customer segments",
+      "workspace": "Marketing Insights",
+      "operations": 143,
+      "cost": 82.21
+     },
+     {
+      "item": "Marketing assistant",
+      "workspace": "Marketing Insights",
+      "operations": 89,
+      "cost": 80.49
+     }
+    ]
+   },
+   {
+    "person": "Person 002",
+    "via": [
+     "direct",
+     "Data engineering"
+    ],
+    "operations": 383,
+    "cost": 897.41,
+    "top_resources": [
+     {
+      "item": "Data quality checks",
+      "workspace": "Data Platform",
+      "operations": 220,
+      "cost": 316.79
+     },
+     {
+      "item": "Compact tables",
+      "workspace": "Data Platform",
+      "operations": 22,
+      "cost": 213.63
+     },
+     {
+      "item": "Ingest CRM data",
+      "workspace": "Data Platform",
+      "operations": 22,
+      "cost": 167.82
+     }
+    ]
+   },
+   {
+    "person": "Person 007",
+    "via": [
+     "Sales team"
+    ],
+    "operations": 334,
+    "cost": 282.38,
+    "top_resources": [
+     {
+      "item": "SalesWarehouse",
+      "workspace": "Sales Analytics",
+      "operations": 138,
+      "cost": 150.92
+     },
+     {
+      "item": "Sales performance",
+      "workspace": "Sales Analytics",
+      "operations": 139,
+      "cost": 79.91
+     },
+     {
+      "item": "Sales assistant",
+      "workspace": "Sales Analytics",
+      "operations": 57,
+      "cost": 51.55
+     }
+    ]
+   },
+   {
+    "person": "Person 011",
+    "via": [
+     "Sales team"
+    ],
+    "operations": 300,
+    "cost": 191.91,
+    "top_resources": [
+     {
+      "item": "Sales performance",
+      "workspace": "Sales Analytics",
+      "operations": 133,
+      "cost": 76.46
+     },
+     {
+      "item": "Pipeline review",
+      "workspace": "Sales Analytics",
+      "operations": 108,
+      "cost": 62.09
+     },
+     {
+      "item": "Sales assistant",
+      "workspace": "Sales Analytics",
+      "operations": 59,
+      "cost": 53.36
+     }
+    ]
+   },
+   {
+    "person": "Person 009",
+    "via": [
+     "Business analysts",
+     "Finance team"
+    ],
+    "operations": 288,
+    "cost": 264.12,
+    "top_resources": [
+     {
+      "item": "FinanceWarehouse",
+      "workspace": "Finance Reporting",
+      "operations": 190,
+      "cost": 207.78
+     },
+     {
+      "item": "Monthly close",
+      "workspace": "Finance Reporting",
+      "operations": 98,
+      "cost": 56.34
+     }
+    ]
+   },
+   {
+    "person": "Person 010",
+    "via": [
+     "Supply team"
+    ],
+    "operations": 288,
+    "cost": 282.72,
+    "top_resources": [
+     {
+      "item": "SupplyEventhouse",
+      "workspace": "Supply Chain",
+      "operations": 105,
+      "cost": 177.51
+     },
+     {
+      "item": "Stock and deliveries",
+      "workspace": "Supply Chain",
+      "operations": 183,
+      "cost": 105.21
+     }
+    ]
+   },
+   {
+    "person": "Person 012",
+    "via": [
+     "Finance team"
+    ],
+    "operations": 238,
+    "cost": 136.83,
+    "top_resources": [
+     {
+      "item": "Monthly close",
+      "workspace": "Finance Reporting",
+      "operations": 146,
+      "cost": 83.93
+     },
+     {
+      "item": "Budget versus actual",
+      "workspace": "Finance Reporting",
+      "operations": 92,
+      "cost": 52.89
+     }
+    ]
+   },
+   {
+    "person": "Person 013",
+    "via": [
+     "Marketing team"
+    ],
+    "operations": 238,
+    "cost": 136.83,
+    "top_resources": [
+     {
+      "item": "Campaign performance",
+      "workspace": "Marketing Insights",
+      "operations": 137,
+      "cost": 78.76
+     },
+     {
+      "item": "Customer segments",
+      "workspace": "Marketing Insights",
+      "operations": 101,
+      "cost": 58.06
+     }
+    ]
+   },
+   {
+    "person": "Person 014",
+    "via": [
+     "Marketing team"
+    ],
+    "operations": 231,
+    "cost": 151.58,
+    "top_resources": [
+     {
+      "item": "Campaign performance",
+      "workspace": "Marketing Insights",
+      "operations": 174,
+      "cost": 100.03
+     },
+     {
+      "item": "Marketing assistant",
+      "workspace": "Marketing Insights",
+      "operations": 57,
+      "cost": 51.55
+     }
+    ]
+   },
+   {
+    "person": "Person 003",
+    "via": [
+     "Supply team"
+    ],
+    "operations": 213,
+    "cost": 122.45,
+    "top_resources": [
+     {
+      "item": "Stock and deliveries",
+      "workspace": "Supply Chain",
+      "operations": 139,
+      "cost": 79.91
+     },
+     {
+      "item": "Delivery planning",
+      "workspace": "Supply Chain",
+      "operations": 74,
+      "cost": 42.54
+     }
+    ]
+   },
+   {
+    "person": "Person 017",
+    "via": [
+     "Marketing team"
+    ],
+    "operations": 173,
+    "cost": 113.96,
+    "top_resources": [
+     {
+      "item": "Campaign performance",
+      "workspace": "Marketing Insights",
+      "operations": 129,
+      "cost": 74.16
+     },
+     {
+      "item": "Marketing assistant",
+      "workspace": "Marketing Insights",
+      "operations": 44,
+      "cost": 39.79
+     }
+    ]
+   },
+   {
+    "person": "Person 018",
+    "via": [
+     "Business analysts",
+     "Sales team"
+    ],
+    "operations": 166,
+    "cost": 135.89,
+    "top_resources": [
+     {
+      "item": "SalesWarehouse",
+      "workspace": "Sales Analytics",
+      "operations": 78,
+      "cost": 85.3
+     },
+     {
+      "item": "Sales performance",
+      "workspace": "Sales Analytics",
+      "operations": 88,
+      "cost": 50.59
+     }
+    ]
+   },
+   {
+    "person": "Person 015",
+    "via": [
+     "Sales team"
+    ],
+    "operations": 165,
+    "cost": 94.86,
+    "top_resources": [
+     {
+      "item": "Sales performance",
+      "workspace": "Sales Analytics",
+      "operations": 93,
+      "cost": 53.47
+     },
+     {
+      "item": "Pipeline review",
+      "workspace": "Sales Analytics",
+      "operations": 72,
+      "cost": 41.39
+     }
+    ]
+   },
+   {
+    "person": "Person 016",
+    "via": [
+     "Sales team"
+    ],
+    "operations": 157,
+    "cost": 90.26,
+    "top_resources": [
+     {
+      "item": "Sales performance",
+      "workspace": "Sales Analytics",
+      "operations": 93,
+      "cost": 53.47
+     },
+     {
+      "item": "Pipeline review",
+      "workspace": "Sales Analytics",
+      "operations": 64,
+      "cost": 36.79
+     }
+    ]
+   },
+   {
+    "person": "Person 019",
+    "via": [
+     "Marketing team"
+    ],
+    "operations": 133,
+    "cost": 88.32,
+    "top_resources": [
+     {
+      "item": "Campaign performance",
+      "workspace": "Marketing Insights",
+      "operations": 97,
+      "cost": 55.77
+     },
+     {
+      "item": "Marketing assistant",
+      "workspace": "Marketing Insights",
+      "operations": 36,
+      "cost": 32.56
+     }
+    ]
+   },
+   {
+    "person": "Person 020",
+    "via": [
+     "Data engineering"
+    ],
+    "operations": 127,
+    "cost": 167.39,
+    "top_resources": [
+     {
+      "item": "Score customers",
+      "workspace": "Marketing Insights",
+      "operations": 22,
+      "cost": 167.39
+     },
+     {
+      "item": "Demand forecast experiment",
+      "workspace": "Data Science Sandbox",
+      "operations": 76,
+      "cost": 0.0
+     },
+     {
+      "item": "BronzeLakehouse",
+      "workspace": "Data Platform",
+      "operations": 29,
+      "cost": 0.0
+     }
+    ]
+   },
+   {
+    "person": "Person 021",
+    "via": [
+     "Sales team"
+    ],
+    "operations": 120,
+    "cost": 81.84,
+    "top_resources": [
+     {
+      "item": "Sales performance",
+      "workspace": "Sales Analytics",
+      "operations": 81,
+      "cost": 46.57
+     },
+     {
+      "item": "Sales assistant",
+      "workspace": "Sales Analytics",
+      "operations": 39,
+      "cost": 35.27
+     }
+    ]
+   },
+   {
+    "person": "Person 022",
+    "via": [
+     "Business analysts"
+    ],
+    "operations": 120,
+    "cost": 68.99,
+    "top_resources": [
+     {
+      "item": "Sales performance",
+      "workspace": "Sales Analytics",
+      "operations": 62,
+      "cost": 35.64
+     },
+     {
+      "item": "Budget versus actual",
+      "workspace": "Finance Reporting",
+      "operations": 58,
+      "cost": 33.34
+     }
+    ]
+   },
+   {
+    "person": "Person 023",
+    "via": [
+     "Finance team"
+    ],
+    "operations": 106,
+    "cost": 84.28,
+    "top_resources": [
+     {
+      "item": "FinanceWarehouse",
+      "workspace": "Finance Reporting",
+      "operations": 45,
+      "cost": 49.21
+     },
+     {
+      "item": "Monthly close",
+      "workspace": "Finance Reporting",
+      "operations": 42,
+      "cost": 24.15
+     },
+     {
+      "item": "Budget versus actual",
+      "workspace": "Finance Reporting",
+      "operations": 19,
+      "cost": 10.92
+     }
+    ]
+   },
+   {
+    "person": "Person 024",
+    "via": [
+     "Marketing team"
+    ],
+    "operations": 85,
+    "cost": 48.87,
+    "top_resources": [
+     {
+      "item": "Campaign performance",
+      "workspace": "Marketing Insights",
+      "operations": 53,
+      "cost": 30.47
+     },
+     {
+      "item": "Customer segments",
+      "workspace": "Marketing Insights",
+      "operations": 32,
+      "cost": 18.4
+     }
+    ]
+   }
+  ]
+ },
+ "top_identities": [
+  {
+   "identity": "Person 004",
+   "kind": "user",
+   "operations": 478,
+   "active_days": 17,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Supply Chain"
+   ]
+  },
+  {
+   "identity": "Person 005",
+   "kind": "user",
+   "operations": 384,
+   "active_days": 16,
+   "spark_hours": 21.88,
+   "workspaces": [
+    "Data Platform",
+    "Sales Analytics"
+   ]
+  },
+  {
+   "identity": "Person 006",
+   "kind": "user",
+   "operations": 431,
+   "active_days": 18,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Marketing Insights"
+   ]
+  },
+  {
+   "identity": "Person 002",
+   "kind": "user",
+   "operations": 97,
+   "active_days": 6,
+   "spark_hours": 47.39,
+   "workspaces": [
+    "Data Platform"
+   ]
+  },
+  {
+   "identity": "Person 007",
+   "kind": "user",
+   "operations": 334,
+   "active_days": 19,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Sales Analytics"
+   ]
+  },
+  {
+   "identity": "App 008",
+   "kind": "app",
+   "operations": 323,
+   "active_days": 19,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Data Platform",
+    "Sales Analytics",
+    "Supply Chain"
+   ]
+  },
+  {
+   "identity": "Person 009",
+   "kind": "user",
+   "operations": 307,
+   "active_days": 19,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Finance Reporting"
+   ]
+  },
+  {
+   "identity": "Person 010",
+   "kind": "user",
+   "operations": 307,
+   "active_days": 19,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Supply Chain"
+   ]
+  },
+  {
+   "identity": "Person 011",
+   "kind": "user",
+   "operations": 300,
+   "active_days": 17,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Sales Analytics"
+   ]
+  },
+  {
+   "identity": "Person 012",
+   "kind": "user",
+   "operations": 238,
+   "active_days": 17,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Finance Reporting"
+   ]
+  },
+  {
+   "identity": "Person 013",
+   "kind": "user",
+   "operations": 238,
+   "active_days": 15,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Marketing Insights"
+   ]
+  },
+  {
+   "identity": "Person 014",
+   "kind": "user",
+   "operations": 231,
+   "active_days": 18,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Marketing Insights"
+   ]
+  },
+  {
+   "identity": "Person 003",
+   "kind": "user",
+   "operations": 213,
+   "active_days": 14,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Supply Chain"
+   ]
+  },
+  {
+   "identity": "Person 015",
+   "kind": "user",
+   "operations": 181,
+   "active_days": 17,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Sales Analytics",
+    "Not in the inventory"
+   ]
+  },
+  {
+   "identity": "Person 016",
+   "kind": "user",
+   "operations": 176,
+   "active_days": 19,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Sales Analytics"
+   ]
+  },
+  {
+   "identity": "Person 017",
+   "kind": "user",
+   "operations": 173,
+   "active_days": 15,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Marketing Insights"
+   ]
+  },
+  {
+   "identity": "Person 018",
+   "kind": "user",
+   "operations": 166,
+   "active_days": 11,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Sales Analytics"
+   ]
+  },
+  {
+   "identity": "Person 019",
+   "kind": "user",
+   "operations": 133,
+   "active_days": 13,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Marketing Insights"
+   ]
+  },
+  {
+   "identity": "Person 020",
+   "kind": "user",
+   "operations": 105,
+   "active_days": 19,
+   "spark_hours": 9.7,
+   "workspaces": [
+    "Data Science Sandbox",
+    "Data Platform"
+   ]
+  },
+  {
+   "identity": "Person 021",
+   "kind": "user",
+   "operations": 120,
+   "active_days": 13,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Sales Analytics"
+   ]
+  },
+  {
+   "identity": "Person 022",
+   "kind": "user",
+   "operations": 120,
+   "active_days": 11,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Sales Analytics",
+    "Finance Reporting"
+   ]
+  },
+  {
+   "identity": "Person 023",
+   "kind": "user",
+   "operations": 106,
+   "active_days": 6,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Finance Reporting"
+   ]
+  },
+  {
+   "identity": "Person 024",
+   "kind": "user",
+   "operations": 85,
+   "active_days": 6,
+   "spark_hours": 0.0,
+   "workspaces": [
+    "Marketing Insights"
+   ]
+  }
+ ],
+ "top_items": [
+  {
+   "item": "Campaign performance",
+   "type": "Report",
+   "workspace": "Marketing Insights",
+   "operations": 789,
+   "identities": 6
+  },
+  {
+   "item": "Sales performance",
+   "type": "Report",
+   "workspace": "Sales Analytics",
+   "operations": 689,
+   "identities": 7
+  },
+  {
+   "item": "Stock and deliveries",
+   "type": "Report",
+   "workspace": "Supply Chain",
+   "operations": 531,
+   "identities": 3
+  },
+  {
+   "item": "SalesWarehouse",
+   "type": "Warehouse",
+   "workspace": "Sales Analytics",
+   "operations": 325,
+   "identities": 3
+  },
+  {
+   "item": "Monthly close",
+   "type": "Report",
+   "workspace": "Finance Reporting",
+   "operations": 286,
+   "identities": 3
+  },
+  {
+   "item": "GoldWarehouse",
+   "type": "Warehouse",
+   "workspace": "Data Platform",
+   "operations": 285,
+   "identities": 2
+  },
+  {
+   "item": "Customer segments",
+   "type": "Report",
+   "workspace": "Marketing Insights",
+   "operations": 276,
+   "identities": 3
+  },
+  {
+   "item": "SupplyEventhouse",
+   "type": "Eventhouse",
+   "workspace": "Supply Chain",
+   "operations": 261,
+   "identities": 2
+  },
+  {
+   "item": "Pipeline review",
+   "type": "Report",
+   "workspace": "Sales Analytics",
+   "operations": 244,
+   "identities": 3
+  },
+  {
+   "item": "FinanceWarehouse",
+   "type": "Warehouse",
+   "workspace": "Finance Reporting",
+   "operations": 235,
+   "identities": 2
+  },
+  {
+   "item": "Marketing assistant",
+   "type": "DataAgent",
+   "workspace": "Marketing Insights",
+   "operations": 226,
+   "identities": 4
+  },
+  {
+   "item": "Hourly order copy",
+   "type": "DataPipeline",
+   "workspace": "Data Platform",
+   "operations": 190,
+   "identities": 1
+  },
+  {
+   "item": "Delivery planning",
+   "type": "Report",
+   "workspace": "Supply Chain",
+   "operations": 187,
+   "identities": 2
+  },
+  {
+   "item": "Budget versus actual",
+   "type": "Report",
+   "workspace": "Finance Reporting",
+   "operations": 169,
+   "identities": 3
+  },
+  {
+   "item": "Sales assistant",
+   "type": "DataAgent",
+   "workspace": "Sales Analytics",
+   "operations": 155,
+   "identities": 3
+  }
+ ],
+ "spark_notebooks": [
+  {
+   "notebook": "Data quality checks",
+   "workspace": "Data Platform",
+   "sessions": 220,
+   "scheduled": 220,
+   "failed": 0,
+   "hours": 18.36,
+   "cost": 72.41
+  },
+  {
+   "notebook": "Explore tables",
+   "workspace": "Data Platform",
+   "sessions": 22,
+   "scheduled": 0,
+   "failed": 0,
+   "hours": 14.04,
+   "cost": 55.36
+  },
+  {
+   "notebook": "Compact tables",
+   "workspace": "Data Platform",
+   "sessions": 22,
+   "scheduled": 22,
+   "failed": 0,
+   "hours": 12.38,
+   "cost": 48.83
+  },
+  {
+   "notebook": "Ingest CRM data",
+   "workspace": "Data Platform",
+   "sessions": 22,
+   "scheduled": 22,
+   "failed": 0,
+   "hours": 9.73,
+   "cost": 38.36
+  },
+  {
+   "notebook": "Score customers",
+   "workspace": "Marketing Insights",
+   "sessions": 22,
+   "scheduled": 22,
+   "failed": 5,
+   "hours": 9.7,
+   "cost": 38.26
+  },
+  {
+   "notebook": "Build customer dimension",
+   "workspace": "Data Platform",
+   "sessions": 22,
+   "scheduled": 0,
+   "failed": 0,
+   "hours": 6.92,
+   "cost": 27.28
+  },
+  {
+   "notebook": "Prepare sales orders",
+   "workspace": "Sales Analytics",
+   "sessions": 22,
+   "scheduled": 0,
+   "failed": 0,
+   "hours": 4.55,
+   "cost": 17.96
+  },
+  {
+   "notebook": "Reconcile ledgers",
+   "workspace": "Finance Reporting",
+   "sessions": 22,
+   "scheduled": 22,
+   "failed": 0,
+   "hours": 3.28,
+   "cost": 12.95
+  }
+ ],
+ "capacities": [
+  {
+   "name": "fabprodweu",
+   "sku": "F64",
+   "state": "Active",
+   "workspaces": 6,
+   "items": 43,
+   "cost": 5559.2,
+   "finding": "On 53% of the period, 24% used",
+   "tags": "2 tags"
+  },
+  {
+   "name": "fabdevweu",
+   "sku": "F8",
+   "state": "Suspended",
+   "workspaces": 0,
+   "items": 0,
+   "cost": 0.0,
+   "finding": "Paused, no workspaces and no cost: still needed?",
+   "tags": "No tags"
+  },
+  {
+   "name": "Trial-demo",
+   "sku": "FT1",
+   "state": "Active",
+   "workspaces": 1,
+   "items": 3,
+   "cost": 0.0,
+   "finding": "Trial capacity",
+   "tags": "No Azure resource found"
+  }
+ ],
+ "failed_refreshes": [
+  {
+   "item": "Finance model",
+   "workspace": "Finance Reporting",
+   "last": "2026-12-17",
+   "error": "Error detail withheld"
+  }
+ ],
+ "stale_refreshes": [
+  {
+   "item": "Legacy model",
+   "workspace": "Legacy Reports",
+   "last": "2026-07-27",
+   "days": 143
+  }
+ ],
+ "idle_workspaces_on_paid_capacity": [
+  "Legacy Reports"
+ ],
+ "items_unchanged_90_days": 5,
+ "tenant_settings": [
+  {
+   "setting": "Users can use Copilot, AI agents and other AI experiences powered by Azure OpenAI",
+   "enabled": true,
+   "scope": "1 security group"
+  },
+  {
+   "setting": "Capacities can be designated as Fabric Copilot capacities",
+   "enabled": false,
+   "scope": "—"
+  },
+  {
+   "setting": "Users can create Fabric items",
+   "enabled": true,
+   "scope": "Entire organization"
+  },
+  {
+   "setting": "Service principals can access read-only admin APIs",
+   "enabled": true,
+   "scope": "1 security group"
+  },
+  {
+   "setting": "Show user data in the Fabric Capacity Metrics app and reports",
+   "enabled": false,
+   "scope": "—"
+  },
+  {
+   "setting": "Users can access a standalone, cross-item Power BI Copilot experience",
+   "enabled": true,
+   "scope": "1 security group"
+  },
+  {
+   "setting": "Publish to web",
+   "enabled": true,
+   "scope": "1 security group"
+  },
+  {
+   "setting": "Guest users can access Microsoft Fabric",
+   "enabled": true,
+   "scope": "Entire organization"
+  },
+  {
+   "setting": "Users can access data stored in OneLake with apps external to Fabric",
+   "enabled": true,
+   "scope": "Entire organization"
+  }
+ ],
+ "onelake": {
+  "status": "ok",
+  "bytes": 6352256630784,
+  "objects_complete": 9,
+  "objects_targeted": 9,
+  "objects": [
+   {
+    "workspace": "Sales Analytics",
+    "item": "SalesWarehouse",
+    "type": "Warehouse",
+    "files": 5210,
+    "bytes": 687194767360
+   },
+   {
+    "workspace": "Sales Analytics",
+    "item": "SalesLakehouse",
+    "type": "Lakehouse",
+    "files": 18420,
+    "bytes": 977105059840
+   },
+   {
+    "workspace": "Finance Reporting",
+    "item": "FinanceWarehouse",
+    "type": "Warehouse",
+    "files": 2940,
+    "bytes": 343597383680
+   },
+   {
+    "workspace": "Marketing Insights",
+    "item": "MarketingLakehouse",
+    "type": "Lakehouse",
+    "files": 15380,
+    "bytes": 816043786240
+   },
+   {
+    "workspace": "Supply Chain",
+    "item": "SupplyLakehouse",
+    "type": "Lakehouse",
+    "files": 9760,
+    "bytes": 579820584960
+   },
+   {
+    "workspace": "Data Platform",
+    "item": "BronzeLakehouse",
+    "type": "Lakehouse",
+    "files": 41250,
+    "bytes": 1589137899520
+   },
+   {
+    "workspace": "Data Platform",
+    "item": "SilverLakehouse",
+    "type": "Lakehouse",
+    "files": 22600,
+    "bytes": 880468295680
+   },
+   {
+    "workspace": "Data Platform",
+    "item": "GoldWarehouse",
+    "type": "Warehouse",
+    "files": 3870,
+    "bytes": 440234147840
+   },
+   {
+    "workspace": "Data Science Sandbox",
+    "item": "SandboxLakehouse",
+    "type": "Lakehouse",
+    "files": 610,
+    "bytes": 38654705664
+   }
+  ]
+ },
+ "capacity_metrics_app": "found; this tool does not read it",
+ "sources": {
+  "subscriptions": {
+   "status": "ok",
+   "http": null,
+   "count": 1,
+   "note": null
+  },
+  "cost": {
+   "status": "ok",
+   "http": null,
+   "count": 484,
+   "note": "1/1 subscriptions complete."
+  },
+  "cost_monthly": {
+   "status": "ok",
+   "http": null,
+   "count": 21,
+   "note": "1/1 subscriptions complete."
+  },
+  "sub_costs": {
+   "status": "ok",
+   "http": null,
+   "count": 8,
+   "note": "1/1 subscriptions complete."
+  },
+  "arm": {
+   "status": "ok",
+   "http": null,
+   "count": 2,
+   "note": "1/1 subscriptions complete."
+  },
+  "activity_log": {
+   "status": "ok",
+   "http": null,
+   "count": 88,
+   "note": "1/1 subscriptions complete."
+  },
+  "prices": {
+   "status": "ok",
+   "http": null,
+   "count": 3,
+   "note": "1/1 regions complete"
+  },
+  "workspace_discovery": {
+   "status": "ok",
+   "http": null,
+   "count": 8,
+   "note": null
+  },
+  "capacities": {
+   "status": "ok",
+   "http": null,
+   "count": 3,
+   "note": null
+  },
+  "workspaces": {
+   "status": "ok",
+   "http": null,
+   "count": 8,
+   "note": null
+  },
+  "items": {
+   "status": "ok",
+   "http": null,
+   "count": 48,
+   "note": null
+  },
+  "activity": {
+   "status": "ok",
+   "http": null,
+   "count": 5341,
+   "note": "27/27 days read · Fabric keeps 27 closed days"
+  },
+  "refreshables": {
+   "status": "ok",
+   "http": null,
+   "count": 6,
+   "note": null
+  },
+  "tenant_settings": {
+   "status": "ok",
+   "http": null,
+   "count": 9,
+   "note": null
+  },
+  "spark": {
+   "status": "ok",
+   "http": null,
+   "count": 374,
+   "note": "7/7 workspaces read"
+  },
+  "access_workspaces": {
+   "status": "ok",
+   "http": null,
+   "count": 21,
+   "note": "8/8 workspaces read."
+  },
+  "access_items": {
+   "status": "ok",
+   "http": null,
+   "count": 2,
+   "note": "8/8 workspaces scanned"
+  },
+  "onelake": {
+   "status": "ok",
+   "http": null,
+   "count": 9,
+   "note": "9/9 items read · names and sizes only"
+  },
+  "group_members": {
+   "status": "ok",
+   "http": null,
+   "count": 29,
+   "note": "7/7 groups complete"
+  }
+ },
+ "raw_counts": {
+  "scope": 8,
+  "activity_dates_ok": 27,
+  "workspaces": 8,
+  "pbi_capacities": 3,
+  "arm_capacities": 2,
+  "subscriptions": 1,
+  "group_tags": 1,
+  "items": 48,
+  "events": 5341,
+  "livy": 374,
+  "cost_rows": 484,
+  "onelake": 9,
+  "access": 23,
+  "cost_monthly": 21,
+  "sub_costs": 8,
+  "activity_log": 88,
+  "prices": 3,
+  "tenant_settings": 9,
+  "refreshables": 6
+ },
+ "analysis_seconds": 0.0,
+ "operation": "self_test"
+}

@@ -1,0 +1,257 @@
+﻿date,capacity,meter,type_of_use,quantity,cost,currency
+2026-11-18,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),812.0180,178.6440,USD
+2026-11-18,fabprodweu,Power BI Capacity Usage CU,Power BI,85.0360,18.7079,USD
+2026-11-18,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,56.5000,12.4300,USD
+2026-11-18,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,39.4310,8.6748,USD
+2026-11-18,fabprodweu,OneLake Storage Data Stored,OneLake storage,184.3920,4.5176,USD
+2026-11-18,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,18.2610,4.0174,USD
+2026-11-18,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,16.9710,3.7336,USD
+2026-11-18,fabprodweu,Data Movement Capacity Usage CU,Data Factory,14.0320,3.0870,USD
+2026-11-18,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.6090,1.6740,USD
+2026-11-18,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,5.6720,1.2478,USD
+2026-11-18,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.5900,1.0098,USD
+2026-11-19,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),808.5330,177.8773,USD
+2026-11-19,fabprodweu,Power BI Capacity Usage CU,Power BI,78.2000,17.2040,USD
+2026-11-19,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,61.5640,13.5441,USD
+2026-11-19,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,42.3790,9.3234,USD
+2026-11-19,fabprodweu,OneLake Storage Data Stored,OneLake storage,184.6540,4.5240,USD
+2026-11-19,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,18.2460,4.0141,USD
+2026-11-19,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,18.1100,3.9842,USD
+2026-11-19,fabprodweu,Data Movement Capacity Usage CU,Data Factory,13.7830,3.0323,USD
+2026-11-19,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.3240,1.6113,USD
+2026-11-19,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,5.2670,1.1587,USD
+2026-11-19,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.4240,0.9733,USD
+2026-11-20,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),845.0210,185.9046,USD
+2026-11-20,fabprodweu,Power BI Capacity Usage CU,Power BI,73.9810,16.2758,USD
+2026-11-20,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,52.4940,11.5487,USD
+2026-11-20,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,33.6710,7.4076,USD
+2026-11-20,fabprodweu,OneLake Storage Data Stored,OneLake storage,184.9160,4.5304,USD
+2026-11-20,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,17.9280,3.9442,USD
+2026-11-20,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,15.8310,3.4828,USD
+2026-11-20,fabprodweu,Data Movement Capacity Usage CU,Data Factory,11.8560,2.6083,USD
+2026-11-20,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,6.9260,1.5237,USD
+2026-11-20,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,4.6380,1.0204,USD
+2026-11-20,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,3.9590,0.8710,USD
+2026-11-21,fabprodweu,OneLake Storage Data Stored,OneLake storage,185.1780,4.5369,USD
+2026-11-22,fabprodweu,OneLake Storage Data Stored,OneLake storage,185.4400,4.5433,USD
+2026-11-23,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),763.9150,168.0613,USD
+2026-11-23,fabprodweu,Power BI Capacity Usage CU,Power BI,92.8080,20.4178,USD
+2026-11-23,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,70.2470,15.4543,USD
+2026-11-23,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,48.7520,10.7254,USD
+2026-11-23,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,24.2370,5.3321,USD
+2026-11-23,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,21.2500,4.6750,USD
+2026-11-23,fabprodweu,OneLake Storage Data Stored,OneLake storage,185.7010,4.5497,USD
+2026-11-23,fabprodweu,Data Movement Capacity Usage CU,Data Factory,18.0440,3.9697,USD
+2026-11-23,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,9.5020,2.0904,USD
+2026-11-23,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,7.0730,1.5561,USD
+2026-11-23,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.2790,1.1614,USD
+2026-11-24,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),793.2420,174.5132,USD
+2026-11-24,fabprodweu,Power BI Capacity Usage CU,Power BI,88.6220,19.4968,USD
+2026-11-24,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,66.9280,14.7242,USD
+2026-11-24,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,46.0630,10.1339,USD
+2026-11-24,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,21.1020,4.6424,USD
+2026-11-24,fabprodweu,OneLake Storage Data Stored,OneLake storage,185.9630,4.5561,USD
+2026-11-24,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,19.8490,4.3668,USD
+2026-11-24,fabprodweu,Data Movement Capacity Usage CU,Data Factory,15.3620,3.3796,USD
+2026-11-24,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.9960,1.7591,USD
+2026-11-24,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.1100,1.3442,USD
+2026-11-24,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.5910,1.2300,USD
+2026-11-25,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),766.6230,168.6571,USD
+2026-11-25,fabprodweu,Power BI Capacity Usage CU,Power BI,96.7980,21.2956,USD
+2026-11-25,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,68.0360,14.9679,USD
+2026-11-25,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,47.1440,10.3717,USD
+2026-11-25,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,21.5860,4.7489,USD
+2026-11-25,fabprodweu,OneLake Storage Data Stored,OneLake storage,186.2250,4.5625,USD
+2026-11-25,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,19.3010,4.2462,USD
+2026-11-25,fabprodweu,Data Movement Capacity Usage CU,Data Factory,16.0340,3.5275,USD
+2026-11-25,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,8.4290,1.8544,USD
+2026-11-25,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.0160,1.3235,USD
+2026-11-25,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.0130,1.1029,USD
+2026-11-26,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),802.0150,176.4433,USD
+2026-11-26,fabprodweu,Power BI Capacity Usage CU,Power BI,79.2950,17.4449,USD
+2026-11-26,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,65.3160,14.3695,USD
+2026-11-26,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,40.2440,8.8537,USD
+2026-11-26,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,21.2120,4.6666,USD
+2026-11-26,fabprodweu,OneLake Storage Data Stored,OneLake storage,186.4870,4.5689,USD
+2026-11-26,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,16.9480,3.7286,USD
+2026-11-26,fabprodweu,Data Movement Capacity Usage CU,Data Factory,14.8860,3.2749,USD
+2026-11-26,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.8950,1.7369,USD
+2026-11-26,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,5.3230,1.1711,USD
+2026-11-26,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.7320,1.0410,USD
+2026-11-27,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),832.0930,183.0605,USD
+2026-11-27,fabprodweu,Power BI Capacity Usage CU,Power BI,77.1940,16.9827,USD
+2026-11-27,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,51.4010,11.3082,USD
+2026-11-27,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,35.3970,7.7873,USD
+2026-11-27,fabprodweu,OneLake Storage Data Stored,OneLake storage,186.7490,4.5754,USD
+2026-11-27,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,17.4000,3.8280,USD
+2026-11-27,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,14.9640,3.2921,USD
+2026-11-27,fabprodweu,Data Movement Capacity Usage CU,Data Factory,12.4630,2.7419,USD
+2026-11-27,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,6.7060,1.4753,USD
+2026-11-27,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,4.7980,1.0556,USD
+2026-11-27,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,3.9720,0.8738,USD
+2026-11-28,fabprodweu,OneLake Storage Data Stored,OneLake storage,187.0110,4.5818,USD
+2026-11-29,fabprodweu,OneLake Storage Data Stored,OneLake storage,187.2730,4.5882,USD
+2026-11-30,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),737.3510,162.2172,USD
+2026-11-30,fabprodweu,Power BI Capacity Usage CU,Power BI,104.5250,22.9955,USD
+2026-11-30,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,78.8370,17.3441,USD
+2026-11-30,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,49.4090,10.8700,USD
+2026-11-30,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,22.9260,5.0437,USD
+2026-11-30,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,20.9310,4.6048,USD
+2026-11-30,fabprodweu,OneLake Storage Data Stored,OneLake storage,187.5350,4.5946,USD
+2026-11-30,fabprodweu,Data Movement Capacity Usage CU,Data Factory,17.4740,3.8443,USD
+2026-11-30,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,9.2580,2.0368,USD
+2026-11-30,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,7.0360,1.5479,USD
+2026-11-30,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.3240,1.1713,USD
+2026-12-01,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),782.2460,172.0941,USD
+2026-12-01,fabprodweu,Power BI Capacity Usage CU,Power BI,82.9650,18.2523,USD
+2026-12-01,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,68.4460,15.0581,USD
+2026-12-01,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,43.1530,9.4937,USD
+2026-12-01,fabprodweu,OneLake Storage Data Stored,OneLake storage,187.7960,4.6010,USD
+2026-12-01,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,20.1580,4.4348,USD
+2026-12-01,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,18.6590,4.1050,USD
+2026-12-01,fabprodweu,Data Movement Capacity Usage CU,Data Factory,15.2110,3.3464,USD
+2026-12-01,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.7890,1.7136,USD
+2026-12-01,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.3790,1.4034,USD
+2026-12-01,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.2010,1.1442,USD
+2026-12-02,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),797.9430,175.5475,USD
+2026-12-02,fabprodweu,Power BI Capacity Usage CU,Power BI,89.9150,19.7813,USD
+2026-12-02,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,67.7210,14.8986,USD
+2026-12-02,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,43.1400,9.4908,USD
+2026-12-02,fabprodweu,OneLake Storage Data Stored,OneLake storage,188.0580,4.6074,USD
+2026-12-02,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,20.4730,4.5041,USD
+2026-12-02,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,18.5470,4.0803,USD
+2026-12-02,fabprodweu,Data Movement Capacity Usage CU,Data Factory,14.8050,3.2571,USD
+2026-12-02,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.8840,1.7345,USD
+2026-12-02,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.4840,1.4265,USD
+2026-12-02,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.9080,1.0798,USD
+2026-12-03,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),776.8160,170.8995,USD
+2026-12-03,fabprodweu,Power BI Capacity Usage CU,Power BI,92.0770,20.2569,USD
+2026-12-03,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,67.9680,14.9530,USD
+2026-12-03,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,47.0060,10.3413,USD
+2026-12-03,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,22.8020,5.0164,USD
+2026-12-03,fabprodweu,OneLake Storage Data Stored,OneLake storage,188.3200,4.6138,USD
+2026-12-03,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,19.9290,4.3844,USD
+2026-12-03,fabprodweu,Data Movement Capacity Usage CU,Data Factory,16.0860,3.5389,USD
+2026-12-03,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,8.0720,1.7758,USD
+2026-12-03,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.4680,1.4230,USD
+2026-12-03,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.3490,1.1768,USD
+2026-12-04,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),924.8680,203.4710,USD
+2026-12-04,fabprodweu,Power BI Capacity Usage CU,Power BI,71.6630,15.7659,USD
+2026-12-04,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,54.9620,12.0916,USD
+2026-12-04,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,38.7980,8.5356,USD
+2026-12-04,fabprodweu,OneLake Storage Data Stored,OneLake storage,188.5820,4.6203,USD
+2026-12-04,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,18.0480,3.9706,USD
+2026-12-04,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,15.7380,3.4624,USD
+2026-12-04,fabprodweu,Data Movement Capacity Usage CU,Data Factory,13.1790,2.8994,USD
+2026-12-04,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,6.9530,1.5297,USD
+2026-12-04,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,4.9040,1.0789,USD
+2026-12-04,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.2560,0.9363,USD
+2026-12-05,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),890.9820,196.0160,USD
+2026-12-05,fabprodweu,OneLake Storage Data Stored,OneLake storage,188.8440,4.6267,USD
+2026-12-05,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,3.5840,0.7885,USD
+2026-12-05,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,1.7920,0.3942,USD
+2026-12-06,fabprodweu,OneLake Storage Data Stored,OneLake storage,189.1060,4.6331,USD
+2026-12-07,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),749.7180,164.9380,USD
+2026-12-07,fabprodweu,Power BI Capacity Usage CU,Power BI,103.6550,22.8041,USD
+2026-12-07,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,79.7930,17.5545,USD
+2026-12-07,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,53.0220,11.6648,USD
+2026-12-07,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,24.3100,5.3482,USD
+2026-12-07,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,22.0110,4.8424,USD
+2026-12-07,fabprodweu,OneLake Storage Data Stored,OneLake storage,189.3680,4.6395,USD
+2026-12-07,fabprodweu,Data Movement Capacity Usage CU,Data Factory,16.2810,3.5818,USD
+2026-12-07,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,8.9170,1.9617,USD
+2026-12-07,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.7040,1.4749,USD
+2026-12-07,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.4160,1.1915,USD
+2026-12-08,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),801.7140,176.3771,USD
+2026-12-08,fabprodweu,Power BI Capacity Usage CU,Power BI,87.9710,19.3536,USD
+2026-12-08,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,64.5220,14.1948,USD
+2026-12-08,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,45.5090,10.0120,USD
+2026-12-08,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,21.3560,4.6983,USD
+2026-12-08,fabprodweu,OneLake Storage Data Stored,OneLake storage,189.6300,4.6459,USD
+2026-12-08,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,18.4730,4.0641,USD
+2026-12-08,fabprodweu,Data Movement Capacity Usage CU,Data Factory,14.0550,3.0921,USD
+2026-12-08,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,8.1790,1.7994,USD
+2026-12-08,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.2400,1.3728,USD
+2026-12-08,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.9860,1.0969,USD
+2026-12-09,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),825.1630,181.5359,USD
+2026-12-09,fabprodweu,Power BI Capacity Usage CU,Power BI,78.5730,17.2861,USD
+2026-12-09,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,64.4680,14.1830,USD
+2026-12-09,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,38.4530,8.4597,USD
+2026-12-09,fabprodweu,OneLake Storage Data Stored,OneLake storage,189.8910,4.6523,USD
+2026-12-09,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,17.9990,3.9598,USD
+2026-12-09,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,16.9130,3.7209,USD
+2026-12-09,fabprodweu,Data Movement Capacity Usage CU,Data Factory,12.9600,2.8512,USD
+2026-12-09,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.3380,1.6144,USD
+2026-12-09,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,5.2960,1.1651,USD
+2026-12-09,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.5170,0.9937,USD
+2026-12-10,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),807.0600,177.5532,USD
+2026-12-10,fabprodweu,Power BI Capacity Usage CU,Power BI,84.1930,18.5225,USD
+2026-12-10,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,57.2650,12.5983,USD
+2026-12-10,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,43.3240,9.5313,USD
+2026-12-10,fabprodweu,OneLake Storage Data Stored,OneLake storage,190.1530,4.6587,USD
+2026-12-10,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,20.5720,4.5258,USD
+2026-12-10,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,18.5720,4.0858,USD
+2026-12-10,fabprodweu,Data Movement Capacity Usage CU,Data Factory,14.6630,3.2259,USD
+2026-12-10,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.3310,1.6128,USD
+2026-12-10,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,5.2780,1.1612,USD
+2026-12-10,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.3800,0.9636,USD
+2026-12-11,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),849.5980,186.9116,USD
+2026-12-11,fabprodweu,Power BI Capacity Usage CU,Power BI,65.0450,14.3099,USD
+2026-12-11,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,50.8970,11.1973,USD
+2026-12-11,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,37.0690,8.1552,USD
+2026-12-11,fabprodweu,OneLake Storage Data Stored,OneLake storage,190.4150,4.6652,USD
+2026-12-11,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,16.9440,3.7277,USD
+2026-12-11,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,15.7540,3.4659,USD
+2026-12-11,fabprodweu,Data Movement Capacity Usage CU,Data Factory,11.2400,2.4728,USD
+2026-12-11,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,6.7260,1.4797,USD
+2026-12-11,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,4.7020,1.0344,USD
+2026-12-11,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,3.9930,0.8785,USD
+2026-12-12,fabprodweu,OneLake Storage Data Stored,OneLake storage,190.6770,4.6716,USD
+2026-12-13,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),273.6590,60.2050,USD
+2026-12-13,fabprodweu,OneLake Storage Data Stored,OneLake storage,190.9390,4.6780,USD
+2026-12-13,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,1.1010,0.2422,USD
+2026-12-13,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,0.5500,0.1210,USD
+2026-12-14,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),735.8970,161.8973,USD
+2026-12-14,fabprodweu,Power BI Capacity Usage CU,Power BI,101.7980,22.3956,USD
+2026-12-14,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,80.4970,17.7093,USD
+2026-12-14,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,54.2160,11.9275,USD
+2026-12-14,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,24.5550,5.4021,USD
+2026-12-14,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,23.8720,5.2518,USD
+2026-12-14,fabprodweu,OneLake Storage Data Stored,OneLake storage,191.2010,4.6844,USD
+2026-12-14,fabprodweu,Data Movement Capacity Usage CU,Data Factory,19.0670,4.1947,USD
+2026-12-14,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,9.8810,2.1738,USD
+2026-12-14,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,7.5320,1.6570,USD
+2026-12-14,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,6.4770,1.4249,USD
+2026-12-15,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),771.6420,169.7612,USD
+2026-12-15,fabprodweu,Power BI Capacity Usage CU,Power BI,95.8570,21.0885,USD
+2026-12-15,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,65.6510,14.4432,USD
+2026-12-15,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,49.6250,10.9175,USD
+2026-12-15,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,22.7420,5.0032,USD
+2026-12-15,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,21.3560,4.6983,USD
+2026-12-15,fabprodweu,OneLake Storage Data Stored,OneLake storage,191.4630,4.6908,USD
+2026-12-15,fabprodweu,Data Movement Capacity Usage CU,Data Factory,16.7730,3.6901,USD
+2026-12-15,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,8.3340,1.8335,USD
+2026-12-15,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.5980,1.4516,USD
+2026-12-15,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.5570,1.2225,USD
+2026-12-16,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),806.6160,177.4555,USD
+2026-12-16,fabprodweu,Power BI Capacity Usage CU,Power BI,79.5140,17.4931,USD
+2026-12-16,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,58.0050,12.7611,USD
+2026-12-16,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,39.8150,8.7593,USD
+2026-12-16,fabprodweu,OneLake Storage Data Stored,OneLake storage,191.7250,4.6973,USD
+2026-12-16,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,19.1770,4.2189,USD
+2026-12-16,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,18.0060,3.9613,USD
+2026-12-16,fabprodweu,Data Movement Capacity Usage CU,Data Factory,14.2390,3.1326,USD
+2026-12-16,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,7.3760,1.6227,USD
+2026-12-16,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,5.7660,1.2685,USD
+2026-12-16,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,4.5740,1.0063,USD
+2026-12-17,fabprodweu,Compute Pool Capacity Usage CU,On without use (Compute Pool),792.5730,174.3661,USD
+2026-12-17,fabprodweu,Power BI Capacity Usage CU,Power BI,93.9110,20.6604,USD
+2026-12-17,fabprodweu,Spark Memory Optimized Capacity Usage CU,Spark and notebooks,63.9380,14.0664,USD
+2026-12-17,fabprodweu,Data Warehouse Capacity Usage CU,Warehouse and SQL,44.4770,9.7849,USD
+2026-12-17,fabprodweu,Eventhouse Capacity Usage CU,Real-Time Intelligence,21.7210,4.7786,USD
+2026-12-17,fabprodweu,OneLake Storage Data Stored,OneLake storage,191.9860,4.7037,USD
+2026-12-17,fabprodweu,Copilot and AI Capacity Usage CU,AI · Copilot and data agents,19.5800,4.3076,USD
+2026-12-17,fabprodweu,Data Movement Capacity Usage CU,Data Factory,16.0780,3.5372,USD
+2026-12-17,fabprodweu,OneLake Read Operations Capacity Usage CU,OneLake transactions,8.3510,1.8372,USD
+2026-12-17,fabprodweu,Data Orchestration Capacity Usage CU,Data Factory,6.3630,1.3999,USD
+2026-12-17,fabprodweu,OneLake Write Operations Capacity Usage CU,OneLake transactions,5.0880,1.1194,USD

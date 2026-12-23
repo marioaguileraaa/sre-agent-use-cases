@@ -380,19 +380,19 @@
       "name": "Microsoft Fabric costs and savings",
       "latin": "fabric-chargeback-live",
       "key": "Fabric capacity costs more than it is used",
-      "symptom": "We pay for Microsoft Fabric every month, but we don't know what is really used, which teams and people use it, or how much we could save.",
-      "does": "It reads the real bill, the hours the capacity is switched on and who uses what, then shows idle time, savings options (pause, resize or reserve), a cost split per workspace, and what each user group and person consumes on the resources they can access.",
+      "symptom": "We pay for Microsoft Fabric every month, but we don't know what is really used, why the cost went up, which teams use it, or how much we could save.",
+      "does": "It reads the real bill, the hours the capacity is on and who uses what. It says why the cost changed and who started, paused or resized the capacity, and what to do first with the owner of each action: pause sooner, a smaller size or a reservation. It also splits the cost by workspace and shows what each group uses. You can see it first with simulated data, without Fabric.",
       "runs": "Monthly, on the 2nd",
       "reads": "Azure Cost Management, Microsoft Fabric and Microsoft Graph",
-      "delivers": "HTML report, two CSVs and JSON",
+      "delivers": "HTML report, also in the portal, two CSVs and JSON",
       "image": "site/img/plates/11.webp",
       "thumb": "site/img/plates/11-thumb.webp",
-      "full": "11-fabric-finops-chargeback/sample-run/fabric-finops-20261106T095840Z.html",
+      "full": "11-fabric-finops-chargeback/sample-report/fabric-finops-simulated.html",
       "detail": {
-        "caption": "The estimated saving and the first action behind it. Anonymised data.",
-        "alt": "The estimated monthly saving, and the first action: pause the capacity once it is no longer in use, with how its saving is calculated."
+        "caption": "Why the cost went up, with who resized the capacity and when. Simulated data.",
+        "alt": "The last 28 settled days against the 28 before: 1,833 USD more. Moving the capacity from F32 to F64 on 9 November explains 1,644 of them, and more hours on another 183."
       },
-      "caption": "Sample report with anonymised data."
+      "caption": "Sample report with simulated data."
     },
     "15-azure-finops-monthly-review": {
       "iac": { "needs": "Owner on the subscription or the management group." },

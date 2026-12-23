@@ -177,13 +177,26 @@ try {
     Assert-True ($run.Logins.Count -eq 1 -and $run.Output -match 'Done in') "the whole deployment must finish with one sign-in. $($run.Output)"
     Assert-True (-not ($run.Output -match 'failed|not readable') -and @($Sim.Saved.Keys -match '/tools/|/skills/|/agents/|/scheduledtasks/').Count -ge 4) 'the tool, skill, subagent and task must reach the agent'
 
-    # Case 15 asks for built-in tools of the platform. An agent that does not have them still gets the rest of the case.
-    foreach ($missing in $false, $true) {
-        $run = Invoke-Deployment (Join-Path $root '15-azure-finops-monthly-review/iac/deploy.ps1') @{ SkipGrant = $true } -AgentApi -Deploys -NoPlatformTools:$missing
-        $tools = ($Sim.Saved.GetEnumerator() | Where-Object Key -Match '/agents/' | Select-Object -First 1).Value | ConvertFrom-Json | ForEach-Object { $_.properties.tools }
-        Assert-True ($run.Output -match 'Done in' -and $tools -contains 'generate-azure-finops-review' -and ($tools -contains 'SaveReport') -ne $missing) "platform tools, missing=${missing}: $($tools -join ', '). $($run.Output)"
-        Assert-True (($run.Output -match 'saved without the platform tools') -eq $missing) 'it must say when the agent does not have them'
+    # Cases 15 (shared engine) and 11 (its own script) ask for built-in tools of the platform. An agent that does not have
+    # them still gets the rest of the case.
+    foreach ($case in @(
+            @{ Name = '15-azure-finops-monthly-review'; Tool = 'generate-azure-finops-review'; Seconds = 600; With = @{ SkipGrant = $true } },
+            @{ Name = '11-fabric-finops-chargeback'; Tool = 'generate-fabric-chargeback-report'; Seconds = 300; With = @{ SkipFabric = $true; SkipCapacity = $true; CapacitySubscriptionIds = '33333333-3333-3333-3333-333333333333' } })) {
+        foreach ($missing in $false, $true) {
+            $run = Invoke-Deployment (Join-Path $root "$($case.Name)/iac/deploy.ps1") $case.With -AgentApi -Deploys -NoPlatformTools:$missing
+            $saved = @{}
+            foreach ($item in $Sim.Saved.GetEnumerator()) { $saved[($item.Key -split '/')[-2]] = ($item.Value | ConvertFrom-Json).properties }
+            Assert-True ($run.Output -match 'Done in' -and $saved.agents.tools -contains $case.Tool -and ($saved.agents.tools -contains 'SaveReport') -ne $missing) "$($case.Name): platform tools, missing=${missing}: $($saved.agents.tools -join ', '). $($run.Output)"
+            Assert-True (($run.Output -match 'saved without the platform tools') -eq $missing) "$($case.Name): it must say when the agent does not have them"
+            Assert-True ($saved.tools.timeoutSeconds -eq $case.Seconds -and ($saved.tools.parameters | Where-Object name -EQ 'limit').type -eq 'int' -and $saved.tools.functionCode -match '(?m)^\s*MANAGED_IDENTITY_CLIENT_ID = "client-id"') "$($case.Name): the tool needs its inputs, its time and the client ID of the agent"
+            foreach ($text in $saved.tools.description, $saved.skills.description, $saved.agents.handoffDescription, $saved.agents.instructions, $saved.scheduledtasks.description, $saved.scheduledtasks.agentPrompt) {
+                Assert-True ("$text".Length -gt 80) "$($case.Name): a text is missing or too short: '$text'"
+            }
+        }
     }
+    Assert-True ($run.Output -match '-SubscriptionId 11111111-1111-1111-1111-111111111111,33333333-3333-3333-3333-333333333333 ') "case 11 must print the grant command with every subscription. $($run.Output)"
+    $run = Invoke-Deployment (Join-Path $root '11-fabric-finops-chargeback/iac/deploy.ps1') @{ CapacitySubscriptionIds = 'my-subscription' } -AgentApi
+    Assert-True ($run.Exit -eq 1 -and $run.Change -lt 0 -and $run.Output -match 'takes subscription IDs') "case 11 must refuse a name instead of an ID. $($run.Output)"
 
     # Case 15 answers at once in a new agent and gets Reader without Microsoft Graph; the others say how long to wait.
     $run = Invoke-Deployment (Join-Path $root '15-azure-finops-monthly-review/iac/deploy.ps1') -AgentApi -Deploys -GraphDown -Claims $user

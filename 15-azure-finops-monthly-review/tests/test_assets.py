@@ -113,7 +113,7 @@ class AssetTests(unittest.TestCase):
             self.assertTrue((ROOT / target).exists(), target)
         for policy in self.t.POLICY_IDS:
             self.assertIn(policy, self.readme)
-        total = sum(len(re.findall(r"(?m)^    def test_", path.read_text(encoding="utf-8"))) for path in (ROOT / "tests").glob("test_*.py"))
+        total = unittest.TestLoader().discover(str(ROOT / "tests")).countTestCases()
         self.assertIn(f"{total} offline unit tests", self.readme)
 
     def test_deploy_script_configures_the_generic_tool(self):

@@ -1,38 +1,52 @@
-# Case 11 - Microsoft Fabric FinOps & Chargeback (real cost, idle capacity, savings, per-workspace and per-group split)
+# Case 11 - Microsoft Fabric FinOps & Chargeback (real cost, why it changed, savings with an owner, per-workspace and per-group split)
 
-> **Azure SRE Agent** · Read-only Python tool · Runtime skill · Restricted subagent · Monthly task (`0 7 2 * *`) & on-demand (`last_30d`, `last_14d`, `last_7d`) · **Same-tenant (default) or cross-tenant**, zero secrets in both · Offline HTML, full JSON and two CSVs
+> **Azure SRE Agent** · Read-only Python tool · Runtime skill · Restricted subagent · Monthly task (`0 7 2 * *`) & on-demand (`last_30d`, `last_14d`, `last_7d`) · **Same-tenant (default) or cross-tenant**, zero secrets in both · Offline HTML, full JSON and two CSVs, and the same report in the portal
 
-**What do we really pay for Microsoft Fabric, what is actually used, who uses it, and how much can we save?** A restricted SRE Agent subagent reads the Fabric tenant live from 17 read-only sources - the **real bill per meter** (Azure Cost Management), the **capacity on/off hours** (Azure Activity Log), **user activity, Spark sessions, inventory and tenant settings** (Fabric / Power BI admin APIs), and **who has access through which group** (admin scanner API and Microsoft Graph) - and returns an interactive FinOps report in English with prioritized, evidence-backed savings, a **chargeback split per workspace**, and **consumption by user group and by person**.
+**What do we really pay for Microsoft Fabric, why did it change, how much of it is used, who uses it, and what can we save?** A restricted SRE Agent subagent reads the Fabric tenant live from 19 read-only sources: the **real bill per meter** (Azure Cost Management), the **starts, pauses and changes of size** of the capacity (Azure Activity Log), **user activity, Spark sessions, inventory and tenant settings** (Fabric / Power BI admin APIs), and **who has access through which group** (admin scanner API and Microsoft Graph). It returns an interactive FinOps report in English with prioritized actions, **each one with its evidence and its owner**, a **chargeback split per workspace**, and the **use by group and by person**.
 
-Every figure comes from the tenant. **Nothing is simulated.**
+With live data, every figure comes from the tenant, and what cannot be read is shown as *not read*, never as zero. The pictures of this guide show the **built-in demo with simulated data**. Every report says which of the two it has.
 
-![Summary: real billed cost, on vs used, identified savings](images/01-summary-real-cost.png)
+![Summary of the report with simulated data: cost, hours on, how much was used, why the cost changed and the possible saving](images/01-summary.png)
 
-*Summary from the anonymized sample run: **876.15 USD** billed in 30 days, of which **90.2 % was capacity switched on with no workload**, and the actions that recover it.*
+*Demo with simulated data. The F64 capacity cost **5,559 USD** in 30 days and work used **24 %** of what was paid for while it was on. The cost went up **56 %** because somebody moved it from F32 to F64, and pausing it sooner could save about **965 USD a month**. [Open this report](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-report/fabric-finops-simulated.html).*
 
 | What you get | What it does not claim |
 |---|---|
-| Real billed cost **meter by meter** (Compute Pool, Spark, Copilot/AI, Real-Time, OneLake…), monthly trend and Fabric's weight in the subscription | A forecast or an invoice. Cost Management publishes with a 24-48 h delay and the report says so |
-| **CU-h paid vs CU-h used**, hours on, hours after the last job of the day, days on without load, fixed-time pause simulation | Real-time CU utilization from the *Capacity Metrics* app (a service principal cannot query it; see [limits](#security-and-limits)) |
-| 10-12 **FinOps actions with amount and evidence**: pause schedule, no-load days, reservation yes/no, SKU right-size, expensive notebooks, risky paused capacities, AI cost, governance | Any automatic change. The tool never pauses, resumes, resizes, re-assigns or edits settings; a person applies the actions |
-| **Chargeback per workspace**: direct consumption of each meter by its real usage + a proportional share of idle time; unassignable cost shown apart | A perfect split: storage, transactions and deleted workspaces stay **unassigned** on purpose |
-| Who consumes what: identities (**masked by default**), top items, Spark notebooks, activity heat map, governance (failed refreshes, stale items, trial capacities, sensitive tenant settings) | User names in clear text unless explicitly requested for an authorized recipient |
-| **Access and consumption by group**: which security groups and people can use each workspace and item, what each group's members consumed on the resources granted to that group, drill-down per person, people with access but no activity, and new users | Group members without the optional Microsoft Graph read permissions (the report then marks them *pending* and still shows each group's access) |
+| Real billed cost **meter by meter** (Compute Pool, Spark, Copilot/AI, Real-Time, OneLake…), by day and by month, and Fabric's weight in the subscription | A forecast or an invoice. Azure can take up to 48 h to settle the cost of a day: the last two days are in the total, with a warning, and in no conclusion |
+| **Why the cost changed** against the same weekdays just before (hours on, size, price), and what was different from the usual routine: a change of size, a night without pause, a start by somebody else, with who and when | Why a person took a decision, or what happened inside a workload |
+| **CU-h paid vs CU-h used**, hours on, time on after the last activity, days with almost no use, fixed-time pause simulation | Real-time CU utilization from the *Capacity Metrics* app (a service principal cannot query it; see [limits](#security-and-limits)) |
+| **FinOps actions with amount, evidence and owner**: pause sooner, days with almost no use, reservation yes/no, a smaller size, expensive notebooks, paused capacities, governance | Any automatic change. The tool never pauses, resumes, resizes, re-assigns or edits settings; a person applies the actions |
+| **Chargeback per workspace**: direct consumption of each meter by its real usage + a proportional share of the unused capacity; what cannot be allocated is shown apart | A perfect split: storage, transactions and deleted workspaces stay **not allocated** on purpose |
+| Who uses what: people (**masked by default**), top items, Spark notebooks, activity heat map, governance (failed refreshes, stale items, trial capacities, sensitive tenant settings) | Names of people unless explicitly requested for an authorized recipient |
+| **Access and use by group**: which groups and people can open each workspace and item, what each group's members used there, detail per person, and people with access but without activity (*not known* for those who could have run Spark where it was not read) | Group members without the optional Microsoft Graph read permissions (the report then shows what each group can open) |
+
+### What is new in version 6.0
+
+- **Why the cost changed.** The settled days against the same weekdays just before, split into hours on, size of the capacity and price. And only what was different from the routine, with who and when.
+- **An owner for each action**, from your own tags or from the group that administers the workspace. Never a guess.
+- **Days that Azure has not settled yet** stay out of the conclusions, and a note next to the cost says that it can still change.
+- **"Not read" instead of zero** when a permission is missing, and what to do about it. For example, when the capacity is in another subscription.
+- **A demo with simulated data**, without Fabric, permissions or cost ([see it first](#see-it-first-a-demo-with-simulated-data)).
+- **Short answers.** A report is answered on one screen, and 12 views answer one question each, without files.
+- **The report in the portal**, on its Live Reports page, updated by each run ([how](#the-report-in-the-portal)).
+- **The price that you pay**, taken from your bill, and a warning when a reservation probably covers the capacity already.
+
+**What was checked.** Version 5.2 read a real tenant from another one; [`sample-run/`](sample-run/) is that run, with the names replaced. Version 6.0 (December 2026) passes 95 offline tests, which imitate the answers of Azure, Fabric and Microsoft Graph and check every section with simulated data. **Not checked with live data yet:** version 6.0, and its report in the portal.
 
 ## Business value
 
 | Who | Pain today | With this case |
 |---|---|---|
-| **FinOps / Finance** | One Fabric line on the invoice, no idea what drives it | Bill per meter and per workload, monthly trend, and a CSV to reconcile against the invoice |
-| **Platform owner** | F-SKU capacities left on overnight and at weekends | Exact idle hours and cost, a pause time backed by evidence, and the monthly saving |
+| **FinOps / Finance** | One Fabric line on the invoice, no idea what drives it or why it went up | Bill per meter and per workload, monthly trend, the reason behind each change, and a CSV to reconcile against the invoice |
+| **Platform owner** | F-SKU capacities left on overnight and at weekends, or resized without notice | Exact hours on after the last activity and their cost, who left the routine and when, a pause time backed by evidence, and the monthly saving |
 | **Business units** | "Why am I being charged this?" | Defensible per-workspace chargeback, with the method written in the report |
 | **Procurement** | "Should we buy a reservation?" | Break-even point vs actual uptime: buy only if it pays off |
-| **Data platform / BI owners** | Access is granted to groups (semantic models, reports, data agents) but nobody knows which group drives the cost | Cost per group on the resources granted to it, which person consumes what, and who has access but never uses it |
+| **Data platform / BI owners** | Access is granted to groups (semantic models, reports, data agents) but nobody knows which group drives the cost | Cost per group on the resources granted to it, which person uses what, and who has access but never uses it |
 | **Governance / Security** | Tenant settings and stale content nobody reviews | Sensitive settings (Publish to web, guests, AI), failed refreshes, items untouched for 90+ days, untagged / trial capacities |
 
-In the anonymized sample run below, the report found **472 USD/month** of direct savings from pausing the capacity after the last job, avoided **19,570 USD/year** of reservation overspend, flagged an **8,294 USD/month** risk (a paused, empty F64), and showed that the members of one group (*Finance Analysts*) generated **239 USD** on the items shared with that group. It runs every month with no human effort.
+In a real, anonymized run of version 5.2 ([open it](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-run/fabric-finops-20261106T095840Z.html)), the report found **472 USD/month** of direct savings from pausing the capacity after the last job, avoided **19,570 USD/year** of reservation overspend, flagged an **8,294 USD/month** risk (a paused, empty F64), and showed that the members of one group (*Finance Analysts*) generated **239 USD** on the items shared with that group. It runs every month with no human effort.
 
-**Contents:** [How it fits together](#how-the-pieces-fit-together) · [17 sources](#17-read-only-sources-and-the-permission-each-needs) · [Choose your option](#choose-your-option-same-tenant-or-cross-tenant) · [One command (IaC)](#deploy-everything-with-one-command-iac) · [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant) · [Prerequisites](#prerequisites--files-to-download) · [Option A - same tenant](#option-a---same-tenant-recommended-for-customers) · [Option B - cross-tenant](#option-b---cross-tenant-sre-agent-in-tenant-a-fabric-in-tenant-b) · [Group members (optional)](#step-2b---optional-let-the-report-read-group-members-both-options) · [Build in SRE Agent](#step-3---configure-the-tool-the-constants) · [Report tour](#step-9---read-the-report-section-by-section) · [Formulas](#how-each-figure-is-calculated) · [Troubleshooting](#troubleshooting) · [Prompts](#copy-ready-bilingual-qa-prompt-pack-castellano--english)
+**Contents:** [How it fits together](#how-the-pieces-fit-together) · [19 sources](#19-read-only-sources-and-the-permission-each-needs) · [Choose your option](#choose-your-option-same-tenant-or-cross-tenant) · [See it first (demo)](#see-it-first-a-demo-with-simulated-data) · [One command (IaC)](#deploy-everything-with-one-command-iac) · [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant) · [Prerequisites](#prerequisites--files-to-download) · [Option A - same tenant](#option-a---same-tenant-recommended-for-customers) · [Option B - cross-tenant](#option-b---cross-tenant-sre-agent-in-tenant-a-fabric-in-tenant-b) · [Group members (optional)](#step-2b---optional-let-the-report-read-group-members-both-options) · [Build in SRE Agent](#step-3---configure-the-tool-the-constants) · [Report in the portal](#the-report-in-the-portal) · [Report tour](#step-9---read-the-report-section-by-section) · [Formulas](#how-each-figure-is-calculated) · [Troubleshooting](#troubleshooting) · [Prompts](#copy-ready-bilingual-qa-prompt-pack-castellano--english)
 
 ## How the pieces fit together
 
@@ -47,21 +61,23 @@ flowchart LR
     F --> B
     B --> P1["Fabric / Power BI admin APIs<br/>capacities, workspaces, items,<br/>activity, refreshes, settings"]
     B --> P2["Fabric Spark (Livy) + OneLake"]
-    B --> P3["ARM: capacities + Activity Log<br/>Cost Management (3 queries)"]
+    B --> P3["ARM: capacities, tags + Activity Log<br/>Cost Management (3 queries)"]
     B --> P5["Access: workspace roles, item permissions<br/>+ group members (Microsoft Graph, optional)"]
     T --> P4["Azure Retail Prices<br/>(public)"]
-    P1 --> R["FinOps model:<br/>cost, on vs used, actions,<br/>chargeback, groups, governance"]
+    P1 --> R["FinOps model: cost, why it changed,<br/>on vs used, actions and owners,<br/>chargeback, groups, governance"]
     P2 --> R
     P3 --> R
     P4 --> R
     P5 --> R
     R --> O["4 files in the chat thread<br/>HTML + JSON + chargeback CSV + meters CSV"]
+    C -->|SaveReport| L["The same report on the<br/>Live Reports page of the portal"]
 ```
 
-- **One tool, no secrets.** The tool reads the 17 sources in parallel (about 60-90 s), builds the model and writes the 4 files. Collection budget 105 s inside a 150 s timeout: a source that does not answer in time is marked, and the rest of the report still renders.
-- **Two auth modes in the same file.** If the two cross-tenant constants are left as placeholders, the tool uses the SRE Agent managed identity directly (Option A). If both are set, it signs in as the multi-tenant app in the Fabric tenant (Option B) with the app certificate it reads from Key Vault with the managed identity. The report header shows which mode ran.
+- **One tool, no secrets.** The tool reads the sources in parallel (about 60-90 s), builds the model and writes the 4 files. It reads for 180 s at most, inside a 300 s timeout: a source that does not answer in time is marked, and the rest of the report still renders. A very large tenant may need more time: see `READ_SECONDS` in [step 3](#step-3---configure-the-tool-the-constants).
+- **It finds the scope by itself:** the capacities in every subscription that the identity can read, the metadata of the whole tenant, and Spark and OneLake in every workspace that the identity can open. You can narrow it in step 3.
+- **Two auth modes in the same file.** If the two cross-tenant constants are left as placeholders, the tool uses the SRE Agent managed identity directly (Option A). If both are set, it signs in as the multi-tenant app in the Fabric tenant (Option B) with the app certificate it reads from Key Vault with the managed identity. `auth_mode`, in the answer and in the JSON file, says which mode ran.
 
-## 17 read-only sources and the permission each needs
+## 19 read-only sources and the permission each needs
 
 The **identity** is the SRE Agent UAMI (Option A) or the multi-tenant app service principal (Option B). Both scripts grant exactly this.
 
@@ -74,16 +90,18 @@ The **identity** is the SRE Agent UAMI (Option A) or the multi-tenant app servic
 | 5 | Activity log | Power BI `GET /admin/activityevents` (one day per call, up to 27 days) | Who did what, where, on which item | Same |
 | 6 | Refreshes | Power BI `GET /admin/capacities/refreshables` | Failed or never-run refreshes | Same |
 | 7 | Spark sessions | Fabric `GET /v1/workspaces/{id}/spark/livySessions` | Notebooks, duration, failures, who runs them | **Viewer** on the workspace + tenant setting *call Fabric public APIs* |
-| 8 | OneLake size | `onelake.dfs.fabric.microsoft.com` (listing) | Lakehouse / warehouse size | **Contributor** on the workspace (or Viewer + OneLake *ReadAll*). Optional: without it the report marks OneLake as *partial* |
-| 9 | Capacities (ARM) | `Microsoft.Fabric/capacities` | Azure resource, SKU, tags | **Reader** on the capacity subscription |
-| 10 | Activity Log | `Microsoft.Insights/eventtypes/management/values` | Resume / suspend = hours on | **Reader** on the subscription |
-| 11 | Daily cost per meter | `Microsoft.CostManagement/query` (ActualCost, daily, by `ResourceId` + `Meter`, filtered to `microsoft.fabric/capacities`) | The bill, meter by meter | **Cost Management Reader** on the subscription |
+| 8 | OneLake size | `onelake.dfs.fabric.microsoft.com` (listing) | Lakehouse / warehouse size (names and sizes, never the content) | **Optional. Contributor** on the workspace (or Viewer + OneLake *ReadAll*). Without it the source shows *Optional, not granted* |
+| 9 | Capacities (ARM) | `Microsoft.Fabric/capacities`, and `resourcegroups/{name}` for the tags of its resource group | Azure resource, SKU, tags and owner | **Reader** on the capacity subscription |
+| 10 | Activity Log | `Microsoft.Insights/eventtypes/management/values` | Starts, pauses and changes of size: the hours on, and who did each one | **Reader** on the subscription |
+| 11 | Daily cost per meter | `Microsoft.CostManagement/query` (ActualCost, daily, by `ResourceId` + `Meter`, filtered to `microsoft.fabric/capacities`) | The bill, meter by meter, of the period and of the weeks before | **Cost Management Reader** on the subscription |
 | 12 | Monthly cost | Same, monthly (current + 11 previous) | Trend | **Cost Management Reader** |
 | 13 | Subscription cost | Same, by `ServiceName` + `ResourceId` | Fabric's weight in the subscription | **Cost Management Reader** |
 | 14 | Retail prices | `prices.azure.com/api/retail/prices` | Price per CU-h, 1-year and 3-year reservations | None (public API) |
-| 15 | Workspace access | Power BI `GET /admin/groups?$expand=users` | Users, groups and apps with a role on each workspace | Tenant setting *read-only admin APIs* (via group) |
+| 15 | Workspace access | Power BI `GET /admin/groups?$expand=users` (active shared workspaces) | Users, groups and apps with a role on each workspace | Tenant setting *read-only admin APIs* (via group) |
 | 16 | Item access | Power BI admin scanner `POST /admin/workspaces/getInfo?getArtifactUsers=true` (100 workspaces per call) | Who has a permission on each item (semantic models, reports, data agents, lakehouses…) | Same. *Detailed metadata* settings are **not** needed |
-| 17 | Group members | Microsoft Graph `GET /groups/{id}/transitiveMembers/microsoft.graph.user` | Members of each group (nested included) and their creation date | **Optional.** Graph application permissions **GroupMember.Read.All** + **User.Read.All** ([step 2b](#step-2b---optional-let-the-report-read-group-members-both-options)). Without them the source shows *Permission pending* |
+| 17 | Group members | Microsoft Graph `GET /groups/{id}/transitiveMembers/microsoft.graph.user` | Members of each group (nested included) and their creation date | **Optional.** Graph application permissions **GroupMember.Read.All** + **User.Read.All** ([step 2b](#step-2b---optional-let-the-report-read-group-members-both-options)). Without them the source shows *Optional, not granted* |
+| 18 | Workspaces that the identity can open | Fabric `GET /v1/workspaces` | Where Spark (7) and OneLake (8) can be read | **Viewer** on the workspace |
+| 19 | Subscriptions | `GET /subscriptions` | Finds the capacities without a list, and the tags of the subscription | **Reader** on the subscription |
 
 > **No write permission anywhere.** The scripts never grant *Fabric Administrator*, *capacity admin*, workspace *Admin/Member*, *admin APIs used for updates*, or any Azure write role to the identity.
 
@@ -94,13 +112,29 @@ The **identity** is the SRE Agent UAMI (Option A) or the multi-tenant app servic
 | When | The SRE Agent and Fabric live in the **same Entra ID tenant**. This is the normal customer deployment | The SRE Agent is in **tenant A** (e.g. a partner / Microsoft lab) and Fabric is in **tenant B** (e.g. a colleague's or a customer's tenant for a PoC) |
 | Identity that reads Fabric | The SRE Agent **UAMI** itself | A **multi-tenant app** whose **certificate lives in a Key Vault of tenant A** that only the UAMI can read |
 | Scripts | 1: `grant-fabric-finops-access.ps1 -PrincipalObjectId` | 2: `setup-cross-tenant-app.ps1` in tenant A, then `grant-fabric-finops-access.ps1 -AppClientId` in tenant B |
-| Tool constants | Only `MANAGED_IDENTITY_CLIENT_ID` | All 5 constants |
+| Tool constants | Only `MANAGED_IDENTITY_CLIENT_ID` | The 5 of sign-in ([step 3](#step-3---configure-the-tool-the-constants)) |
 | People involved | 1 Fabric / Azure admin | Tenant A app registrant **and** tenant B Fabric / Azure admin |
 | Time | 15-20 min + 15 min propagation | 30-45 min + 15 min propagation |
 
 Steps 3 to 9 (configure the tool, Agent Canvas, first run, schedule, report) are **identical** for both options.
 
 **No SRE Agent and no Fabric capacity yet?** Deploy everything with [one command](#deploy-everything-with-one-command-iac), or build it step by step with [Demo from scratch](#demo-from-scratch-sre-agent-and-fabric-in-one-tenant). Both put the agent and Fabric in one tenant and follow Option A.
+
+## See it first: a demo with simulated data
+
+The tool has the data of a fictional company inside. It shows the complete report without Fabric, permissions, network or cost. The demo always ends on the 18th of a month, so it looks the same on any day.
+
+- **In your browser:** [open the sample report](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-report/fabric-finops-simulated.html). Its four files are in [`sample-report/`](sample-report/).
+- **On your computer**, with Python 3.10 or later and no packages:
+
+  ```powershell
+  git clone https://github.com/marioaguileraaa/sre-agent-use-cases.git
+  cd sre-agent-use-cases/11-fabric-finops-chargeback
+  python -c "import runpy; print(runpy.run_path('generate-fabric-chargeback-report.py')['main'](operation='self_test')['report_url'])"
+  ```
+
+  It writes the four files in that folder and prints the path of the report.
+- **In your agent**, as soon as it is deployed: *Show me a demo of the Fabric report with simulated data.* You do not need to wait for the Fabric permissions.
 
 ## Deploy everything with one command (IaC)
 
@@ -114,7 +148,7 @@ Steps 3 to 9 (configure the tool, Agent Canvas, first run, schedule, report) are
 | **Reader** and **Cost Management Reader** for the identity on the subscription | [`iac/main.bicep`](iac/main.bicep) |
 | Workspace `finops-demo` on the capacity, with `demo_lakehouse` and `demo_notebook`, run once | `deploy.ps1`, Fabric REST API |
 | Security group, the two tenant settings and workspace **Viewer** ([step A2](#step-a2---run-the-grant-script-fabric-admin)) | [`grant-fabric-finops-access.ps1`](grant-fabric-finops-access.ps1), called by `deploy.ps1` |
-| The tool with the identity Client ID, the skill, the subagent and the monthly task | `deploy.ps1`, agent API |
+| The tool with the identity Client ID, the skill, the subagent (with the built-in tools for the [report in the portal](#the-report-in-the-portal)) and the monthly task | `deploy.ps1`, agent API |
 
 In that tenant you need:
 
@@ -142,15 +176,16 @@ cd sre-agent-use-cases/11-fabric-finops-chargeback
 | `-CapacitySku` | `F2` | `F2` to `F64` |
 | `-TimeZone` | `Europe/Madrid` | IANA time zone of the pause recommendations |
 | `-SkipCapacity` | Off | For a tenant that already has Fabric capacities: no new capacity and no demo workspace. The report reads the capacities you have |
+| `-CapacitySubscriptionIds` | None | Other subscriptions with Fabric capacities, separated by commas. The identity also gets **Reader** and **Cost Management Reader** there |
 | `-SkipFabric` | Off | Azure and the agent only. At the end it prints the grant command for a Fabric administrator |
 | `-IncludeGraphPermissions` | Off | Also runs [step 2b](#step-2b---optional-let-the-report-read-group-members-both-options). Needs Global Administrator or Privileged Role Administrator |
 | `-SkipScheduledTask` | Off | No monthly task |
 
-Run it again at any time: each step creates what is missing and updates the rest. When it finishes, wait 15 minutes for the tenant settings, then follow [D4](#d4---use-it-for-a-few-days) and [D5](#d5---rehearse-the-day-before). The script prints the commands to pause and resume the capacity, and to remove everything.
+Run it again at any time: each step creates what is missing and updates the rest. That is also how you update an agent that has an earlier version: use the same parameters. When it finishes, wait 15 minutes for the tenant settings, then follow [D4](#d4---use-it-for-a-few-days) and [D5](#d5---rehearse-the-day-before). The script prints the commands to pause and resume the capacity, and to remove everything.
 
 ## Demo from scratch: SRE Agent and Fabric in one tenant
 
-Use this path to prepare a demo in a lab tenant that has neither an SRE Agent nor a Fabric capacity. Both live in the same tenant, so it ends in [Option A](#option-a---same-tenant-recommended-for-customers). **Start at least three days before the demo.** Cost Management publishes each day's cost 24-48 h after the day ends, and the report needs a few days in which the capacity was switched on, used and paused.
+Use this path to prepare a demo with real data in a lab tenant that has neither an SRE Agent nor a Fabric capacity. For a demo today, use the [simulated data](#see-it-first-a-demo-with-simulated-data). Both live in the same tenant, so it ends in [Option A](#option-a---same-tenant-recommended-for-customers). **Start at least three days before the demo.** Cost Management publishes each day's cost 24-48 h after the day ends, and the report needs a few days in which the capacity was switched on, used and paused. The conclusions about the pause, the size and a reservation leave out the last two days, so with five days of use the demo has more to show.
 
 | When | What | Where | How |
 |---|---|---|---|
@@ -205,7 +240,7 @@ In the [Fabric portal](https://app.fabric.microsoft.com):
    ```
 
    Each run is a Spark session for the report and writes a Delta table to OneLake. Rename the notebook `demo_notebook`.
-4. Optional, for **Access and groups**: in **Entra ID**, create a security group such as `sg-finops-demo-readers` with one or two users. In the workspace, **Manage access** > **+ Add people or groups** > the group > **Viewer**. Ask one of those users to open and run the notebook, so the report shows a second person.
+4. Optional, for **Access and use by group**: in **Entra ID**, create a security group such as `sg-finops-demo-readers` with one or two users. In the workspace, **Manage access** > **+ Add people or groups** > the group > **Viewer**. Ask one of those users to open and run the notebook, so the report shows a second person.
 
 If **+ New item** offers only Power BI items, a Fabric administrator turns on **Users can create Fabric items** in the tenant settings ([Learn](https://learn.microsoft.com/fabric/admin/fabric-switch)).
 
@@ -221,15 +256,15 @@ Then follow [step A1](#step-a1---get-the-uami-object-principal-id) and [step A2]
 The report measures what really happened, so give it a few ordinary working days:
 
 - **Morning:** **Azure portal** > the capacity > **Resume**. Run the notebook two or three times during the day.
-- **Evening:** leave the capacity on for a while after the last run, then **Pause**. The Activity Log records every resume and pause. The report turns them into hours on, idle time after the last job and a suggested pause time.
-- **One day:** keep it switched on without running anything, so the report has a day on without load.
+- **Evening:** leave the capacity on for a while after the last run, then **Pause**. The Activity Log records every resume and pause. The report turns them into hours on, time on after the last activity and a suggested pause time.
+- **One day:** keep it switched on without running anything, so the report has a day with almost no use.
 
 ### D5 - Rehearse the day before
 
 1. **Resume** the capacity. Fabric only answers the Spark and OneLake sources while it runs.
-2. In the tool's **Test playground**, type `summary`, `last_7d` and `masked`, then **Test**. Check that `auth_mode` is `same_tenant` and that the sources are OK.
-3. In **New chat**, select `/agent fabric-chargeback-live` and ask: *Generate the Fabric FinOps report for the last 7 days.* Use 7 days with a new capacity. The report counts hours on from the moment the capacity was created, and the monthly trend has only the current month.
-4. In the HTML, open **Sources**: every source should be **OK**. The cost of the last day or two may still be missing, which is expected.
+2. In the tool's **Test playground**, type `summary` in **operation**, `last_7d` in **period** and `coverage` in **view**, then **Test**. Check that `auth_mode` is `same_tenant` and that the status of each source is `ok` (`optional` for the two optional ones).
+3. In **New chat**, select `/agent fabric-chargeback-live` and ask: *Generate the Fabric FinOps report for the last 7 days.* Use 7 days with a new capacity. The report counts hours on from the moment the capacity was created, the monthly trend has only the current month, and there are no weeks before to explain the change of the cost.
+4. In the HTML, open **Coverage**: every source should be **Read**. The cost of the last day or two may still be missing, which is expected.
 
 After the demo, pause the capacity, or delete its resource group if you no longer need it.
 
@@ -253,13 +288,15 @@ Download these files with **Raw > Download raw file** (an HTML page saved as `.p
 | [`generate-fabric-chargeback-report.py`](generate-fabric-chargeback-report.py) | The Python tool (standalone, dual auth mode) |
 | [`skills/fabric-chargeback-live/SKILL.md`](skills/fabric-chargeback-live/SKILL.md) | Runtime skill |
 | [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Tool settings, subagent instructions, scheduled task and chat prompts |
-| [`tool-parameters.schema.json`](tool-parameters.schema.json) | Parameter contract (3 string parameters) |
+| [`tool-parameters.schema.json`](tool-parameters.schema.json) | Parameter contract (5 parameters, all optional) |
 | [`grant-fabric-finops-access.ps1`](grant-fabric-finops-access.ps1) | Read-only grants in the Fabric tenant (both options) |
 | [`setup-cross-tenant-app.ps1`](setup-cross-tenant-app.ps1) | Option B only: multi-tenant app + certificate in Key Vault in the SRE Agent tenant |
 | [`grant-graph-read-permissions.ps1`](grant-graph-read-permissions.ps1) | Optional, both options: Microsoft Graph read permissions to list group members |
-| [`requirements.txt`](requirements.txt) | Packages the tool imports (already present in the SRE Agent Python runtime) |
+| [`requirements.txt`](requirements.txt) | Packages the tool imports. The SRE Agent Python runtime has them some minutes after the agent is created |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1), [`main.bicep`](iac/main.bicep) and [`resources.bicep`](iac/resources.bicep). See [Deploy everything with one command](#deploy-everything-with-one-command-iac) |
-| [`sample-run/`](sample-run/) | Anonymized real run (English): HTML, snapshot JSON and both CSVs |
+| [`sample-report/`](sample-report/) | The report of version 6.0 with **simulated data**: HTML, snapshot JSON and both CSVs |
+| [`sample-run/`](sample-run/) | A **real run of version 5.2**, anonymized: HTML, snapshot JSON and both CSVs. Its layout is the one of that version |
+| [`tests/`](tests/) | Offline tests, and `render_sample.py`, which writes `sample-report/` |
 
 ---
 
@@ -293,9 +330,9 @@ What it does (idempotent, safe to re-run; each step prints `OK` or `!!` and a su
 | # | Action | Why |
 |---|---|---|
 | 1 | Creates security group `sg-sre-agent-fabric` (change with `-GroupName`) and adds the UAMI as member | Fabric tenant settings are scoped to a group, never to the whole tenant |
-| 2 | Enables **Service principals can call Fabric public APIs** and **Service principals can access read-only admin APIs**, scoped **only** to that group | Admin APIs (sources 1-6) and Fabric REST (source 7) |
+| 2 | Enables **Service principals can call Fabric public APIs** and **Service principals can access read-only admin APIs**, scoped **only** to that group | Admin APIs (sources 1-6, 15 and 16) and Fabric REST (sources 7 and 18) |
 | 3 | Adds the group as **Viewer** on every active shared workspace (`-WorkspaceRole Contributor` to also read OneLake size; `-SkipWorkspaces` to do it by hand) | Spark sessions (source 7) and optionally OneLake (source 8) |
-| 4 | Assigns **Reader** + **Cost Management Reader** on each `-SubscriptionId` | ARM, Activity Log and Cost Management (sources 9-13) |
+| 4 | Assigns **Reader** + **Cost Management Reader** on each `-SubscriptionId` | ARM, Activity Log and Cost Management (sources 9-13 and 19) |
 
 Prefer the portal? Do the same by hand:
 
@@ -399,18 +436,18 @@ Alternative to create the service principal: a Global Administrator of tenant B 
 
 - **Tenant B > Entra ID > Enterprise applications** > `sre-agent-fabric-cross-tenant-bridge` exists; **Groups** > `sg-sre-agent-fabric` > Members contains it.
 - **Tenant B > subscription > Access control (IAM) > Role assignments**: the app has *Reader* and *Cost Management Reader*.
-- After step 3 and 4, the **Test playground** of the tool (step 4, screenshot `newui-playground.png`) with `operation=summary` returns `"auth_mode": "cross_tenant"`, a `cross_tenant_auth` source with status OK (*Multi-tenant app certificate read from Key Vault*) and the other sources with status OK.
+- After step 3 and 4, the **Test playground** of the tool (step 4, screenshot `newui-playground.png`) with `operation=summary` and `view=coverage` returns `"auth_mode": "cross_tenant"`, the source *Credential of the other tenant* with status `ok` (*Application certificate read from Key Vault*) and the other sources with status `ok`.
 
 ---
 
 ## Step 2b - Optional: let the report read group members (both options)
 
-The section **Access and groups** always shows which groups and people have access to each workspace and item. To also list **who belongs to each group**, compute **consumption per group member** and flag **new users**, the identity needs two read-only Microsoft Graph application permissions in the Fabric tenant:
+The section **Access and use by group** always shows which groups and people have access to each workspace and item. To also know **who belongs to each group**, what **each member used** and which **accounts are new**, the identity needs two read-only Microsoft Graph application permissions in the Fabric tenant:
 
 | Permission | Why |
 |---|---|
 | `GroupMember.Read.All` | Members of each group with access, including nested groups |
-| `User.Read.All` | Creation date of each member, to flag new users in the period |
+| `User.Read.All` | Creation date of each member, to say which accounts are new in the period |
 
 A **Global Administrator** or **Privileged Role Administrator** of the Fabric tenant (activate it first if it is eligible in PIM) runs, in PowerShell or Azure Cloud Shell:
 
@@ -437,6 +474,13 @@ TARGET_FABRIC_TENANT_ID    = "<TARGET_FABRIC_TENANT_ID>"    # Option B only: ten
 CROSS_TENANT_CERT_KEYVAULT_URL = ""   # Option B only: printed by setup-cross-tenant-app.ps1
 CROSS_TENANT_CERT_NAME = ""           # Option B only: printed by setup-cross-tenant-app.ps1
 LOCAL_TIMEZONE = "Europe/Madrid"      # both options: time zone shown next to UTC in pause recommendations
+# Optional. Without changes, the tool finds everything that its identity can read.
+SUBSCRIPTION_IDS = []
+WORKSPACE_IDS = []
+READ_ONELAKE = True
+READ_GROUP_MEMBERS = True
+AGENT_ACCESS_GROUP = "sg-sre-agent-fabric"
+READ_SECONDS = 180
 ```
 
 | Constant | Option A - same tenant | Option B - cross-tenant |
@@ -448,9 +492,20 @@ LOCAL_TIMEZONE = "Europe/Madrid"      # both options: time zone shown next to UT
 | `CROSS_TENANT_CERT_NAME` | Leave `""` | Certificate name from step B1 (`sre-agent-fabric-cross-tenant`) |
 | `LOCAL_TIMEZONE` | Your IANA time zone, e.g. `Europe/Berlin` | Same |
 
+The rest are optional and the same in both options:
+
+| Constant | Default | When to change it |
+|---|---|---|
+| `SUBSCRIPTION_IDS` | Every subscription that the identity can read | To read only some. With more than ten, the cost is read only where there is a capacity now, and the report says how many were left out. If a capacity was deleted in the period, list its subscription here |
+| `WORKSPACE_IDS` | Every workspace | To limit Spark, OneLake, access and group members to some workspaces. The inventory and the activity log always cover the whole tenant |
+| `READ_ONELAKE` | `True` | `False` to never ask for OneLake sizes |
+| `READ_GROUP_MEMBERS` | `True` | `False` to never ask Microsoft Graph for group members |
+| `AGENT_ACCESS_GROUP` | `sg-sre-agent-fabric` | If you gave another name to the group of step A2. It is left out of the use by group |
+| `READ_SECONDS` | `180` | In a very large tenant, when the report says that the time to read was not enough. Set the **Timeout** of the tool to this value plus 120. `deploy.ps1` does it for you |
+
 ![The CONFIGURE block in the Code tab: the constants and which ones each option fills in](images/newui-code-config.png)
 
-*The `CONFIGURE` block in today's **Code** tab (`newui-code-config.png`, the guide file with its placeholders): **(1)** `MANAGED_IDENTITY_CLIENT_ID`, the UAMI Client ID, required in both options; **(2)** `FEDERATED_APP_CLIENT_ID` and `TARGET_FABRIC_TENANT_ID`, only for cross-tenant (Option B) - leave the placeholders for same tenant; **(3)** `CROSS_TENANT_CERT_KEYVAULT_URL` and `CROSS_TENANT_CERT_NAME`, the Key Vault certificate of Option B - leave them `""` for same tenant. Keep these values in your private deployment copy, never in a public repository.*
+*The `CONFIGURE` block in today's **Code** tab (`newui-code-config.png`, the guide file with its placeholders; the optional constants are below these): **(1)** `MANAGED_IDENTITY_CLIENT_ID`, the UAMI Client ID, required in both options; **(2)** `FEDERATED_APP_CLIENT_ID` and `TARGET_FABRIC_TENANT_ID`, only for cross-tenant (Option B) - leave the placeholders for same tenant; **(3)** `CROSS_TENANT_CERT_KEYVAULT_URL` and `CROSS_TENANT_CERT_NAME`, the Key Vault certificate of Option B - leave them `""` for same tenant. Keep these values in your private deployment copy, never in a public repository.*
 
 ## Step 4 - Create the Python tool
 
@@ -466,14 +521,14 @@ Fill in the **Code** tab with the values from [`subagent-instructions-and-prompt
 |---|---|
 | Tool Name | `generate-fabric-chargeback-report` (33 characters; the field accepts 36 at most) |
 | Description | Copy from the settings table |
-| Timeout (seconds) | **150** (the default is 120) |
+| Timeout (seconds) | **300** (the default is 120) |
 | Code | The whole `.py` file, with the constants from step 3: click in the editor, `Ctrl+A`, paste |
 
-There is no *Requirements* field: the packages in [`requirements.txt`](requirements.txt) are already in the SRE Agent Python runtime.
+There is no *Requirements* field: the packages in [`requirements.txt`](requirements.txt) are already in the SRE Agent Python runtime. A new agent takes about 5 minutes to have them.
 
 ![Create a Python tool, Code tab: name, timeout, description and code](images/newui-code.png)
 
-*(1) **Tool Name** (the narrow field cuts it on screen); (2) **Timeout (seconds)** 150; (3) **Description**; (4) the complete file pasted in the **Code** tab (top shown); (5) **Create tool**, grey until a **Test** has run.*
+*(1) **Tool Name** (the narrow field cuts it on screen); (2) **Timeout (seconds)**: type 300 (the picture shows the value of version 5); (3) **Description**; (4) the complete file pasted in the **Code** tab (top shown); (5) **Create tool**, grey until a **Test** has run.*
 
 Open the **Identity** tab and leave **Enable Azure Identity** **OFF**: the tool authenticates itself with the constant `MANAGED_IDENTITY_CLIENT_ID` (`ManagedIdentityCredential`), in both options. Do not switch it on to look: it inserts four lines at the top of the code, and they stay there.
 
@@ -481,19 +536,34 @@ Open the **Identity** tab and leave **Enable Azure Identity** **OFF**: the tool 
 
 *(1) **Identity** tab; (2) **Enable Azure Identity** **Off**.*
 
-The 3 parameters are detected from the `main()` signature; there is no parameter editor. All are optional `string`s ([`tool-parameters.schema.json`](tool-parameters.schema.json)):
+The 5 parameters are detected from the `main()` signature; there is no parameter editor. All are optional ([`tool-parameters.schema.json`](tool-parameters.schema.json)):
 
 | Parameter | Default | Allowed values | Meaning |
 |---|---|---|---|
-| `operation` | `report` | `report`, `summary` | `report` writes the 4 files (60-120 s); `summary` returns a compact JSON only, for quick questions |
-| `period` | `last_30d` | `last_30d`, `last_14d`, `last_7d` | Analysis window |
+| `operation` | `report` | `report`, `summary`, `self_test` | `report` writes the 4 files (60-120 s); `summary` answers one question, without files; `self_test` does the same with **simulated data** |
+| `period` | `last_30d` | `last_30d`, `last_14d`, `last_7d` | Closed UTC days. Today is not included |
 | `identities` | `masked` | `masked`, `visible` | `visible` only when the user explicitly asks and the recipient is authorized |
+| `view` | `overview` | See the table below | With `summary` or `self_test`: the question to answer |
+| `limit` | `15` | `1` to `50` (whole number) | Rows of a view |
 
-In **Test playground** the three boxes start empty: type `summary` in **operation**, `last_30d` in **period** and `masked` in **identities**, and click **Test**. A JSON with `auth_mode` and the source statuses confirms permissions before you go further. Then **Create tool**: it stays grey until a test has run.
+| `view` | It answers |
+|---|---|
+| `overview` | Verdict, summary, three actions and the main workspaces |
+| `actions` | What to do, in order, with the value, the evidence and the owner |
+| `changes` | Why the cost changed, and who started, paused or resized the capacity outside the routine |
+| `capacity` | Hours on, pause times, reservation and size |
+| `meters`, `daily` | Cost by meter; cost and hours on by day |
+| `chargeback` | Cost by workspace, and what is not allocated |
+| `people`, `groups` | Who uses Fabric; what each group used and can open |
+| `items` | Most used items, and Spark notebooks |
+| `governance` | Capacities, refreshes, unchanged items and tenant settings |
+| `coverage` | Status of every source |
 
-![Test playground: the 3 parameters typed and Test](images/newui-playground.png)
+In **Test playground** the boxes start empty, and an empty box takes the default value. Type `summary` in **operation** and `coverage` in **view**, and click **Test**. The answer has `auth_mode` and the status of every source, so it confirms the permissions before you go further. To test without permissions, type `self_test` in **operation**. Then **Create tool**: it stays grey until a test has run.
 
-*(1) **Test playground**; (2) **Test**; (3) `operation` = `summary`; (4) `period` = `last_30d`; (5) `identities` = `masked`; (6) **Create tool**, grey until the test has run. In the result, check `auth_mode` and that sources are OK; then **Create tool**.*
+![Test playground: the parameters typed and Test](images/newui-playground.png)
+
+*(1) **Test playground**; (2) **Test**; (3) `operation`; (4) `period`; (5) `identities`; (6) **Create tool**, grey until the test has run. The pictures of the portal show version 5 of the tool: today there are two more boxes, **view** and **limit**.*
 
 > **Outbound access.** New agents can start in **Limited** outbound mode, which allows only a list of hosts. The tool also calls `prices.azure.com` (price per CU and reservations) and `onelake.dfs.fabric.microsoft.com` (OneLake size), and neither is in the default list. In the Azure portal, open the agent, then **Settings** > **Workspace configuration** > **Networking**. If the mode is **Limited**, add both hosts ([Learn](https://learn.microsoft.com/azure/sre-agent/configure-network-controls)). The [one-command deployment](#deploy-everything-with-one-command-iac) adds them for you.
 
@@ -529,6 +599,8 @@ Then open **Choose tools** to check the selection: search `generate-fabric-charg
 
 **Choose skills** > only `fabric-chargeback-live`; **Choose tools** (scroll down) > only `generate-fabric-chargeback-report` (search, expand **PythonFunctionTool**, tick the tool, **Close panel**). Selecting them overrides the global defaults, so the subagent cannot use anything else. **Create**.
 
+To keep the [report in the portal](#the-report-in-the-portal), also search and tick the built-in tools `ListReports` and `SaveReport`, if your portal lists them (they are not in the picture). Without them everything else works the same. The one-command deployment adds them for you.
+
 ![Create a custom agent: only this skill, only this tool, Create](images/newui-agent-chips.png)
 
 *(1) Only this skill; (2) only this tool; (3) **Create**.*
@@ -557,20 +629,33 @@ For a capacity created in the last few days, such as the [demo from scratch](#de
 
 *(1) Chip **Agent: fabric-chargeback-live**; (2) prompt; (3) **Send**.*
 
-After 1-2 minutes the agent replies with an executive summary and **4 files** in the thread:
+After 1-2 minutes the agent answers on one screen: the verdict, the summary, the three first actions with their owner, the main workspaces of the chargeback, what could not be read (if anything) and the links to **4 files**. Ask for the detail and it uses the matching view.
 
 | File | Content |
 |---|---|
 | `fabric-finops-<stamp>.html` | Single-file interactive report: inline SVG, no external dependencies, print and mobile ready |
 | `fabric-finops-<stamp>-snapshot.json` | Every figure, action and source status - for automation and month-to-month comparison |
-| `fabric-finops-<stamp>-chargeback-by-workspace.csv` | Chargeback per workspace (direct, idle share, total) for Excel |
+| `fabric-finops-<stamp>-chargeback-by-workspace.csv` | Chargeback per workspace (direct cost, share of unused capacity, total) for Excel |
 | `fabric-finops-<stamp>-daily-cost-by-meter.csv` | Daily cost per meter, to reconcile with the invoice |
 
-Open the HTML and go to the **Sources** section: every source should be **OK**. Any **Error**, **Partial**, **Capacity paused** or **Permission pending** has its cause in [Troubleshooting](#troubleshooting).
+Open the HTML and go to the **Coverage** section: every source should be **Read** (or *Optional, not granted*). Any **Not read**, **Denied**, **Partial**, **Capacity paused** or **Permission pending** has its cause in [Troubleshooting](#troubleshooting).
 
-![Data sources with status, HTTP code and records](images/10-data-sources.png)
+![Coverage section with the status, records and time of each source, with simulated data](images/12-coverage.png)
 
-*Sources section: status, HTTP code and record count per source. In the sample run (cross-tenant) 17 of 18 were read, the 18th being the cross-tenant credential check; OneLake is *partial* because the identity was Viewer.*
+*Coverage section: status, HTTP code, records and time of each source. With simulated data, the status says* Simulated*.*
+
+### The report in the portal
+
+A [Live Report](https://learn.microsoft.com/azure/sre-agent/live-reports) (preview) keeps the last report one click away, on the **Live Reports** page of the portal. After each report with live data, the subagent saves the same page there with the name *Fabric FinOps report, last 30 days (fabric-chargeback-live)*. The next run updates it instead of adding another one. It recognises its own report by the name and a fixed description, so it never replaces one that somebody else made. Each period has its own report, so a weekly one does not replace the monthly one.
+
+- **Who can open it:** people with the role **SRE Agent Standard User** or **SRE Agent Administrator** on the agent. *Copy link to report* gives you a link for them.
+- **People are always masked in it.** A report with `identities=visible` is never saved in the portal.
+- **It looks like the file**, without the print, download and copy buttons, because the viewer of the portal blocks them. Use the HTML file for them.
+- **Its data is the one of the last run.** *Reload* does not run a new one: ask for it in the chat, or wait for the scheduled task.
+- **It is an extra.** The subagent uses the built-in tools `ListReports` and `SaveReport`. If one is missing or fails, you get the report as usual and the answer says that the report in the portal was not updated.
+- **A demo does not replace it.** After a `self_test` the agent saves the report only if you ask, with another name.
+
+The conversion is shared with other cases: [`shared/live-report`](../shared/live-report/README.md).
 
 ## Step 8 - Schedule the monthly report
 
@@ -593,85 +678,96 @@ Day 2 gives Cost Management the 24-48 h it needs to publish the last days of the
 
 ## Step 9 - Read the report, section by section
 
-> The report, the CSVs and the snapshot are in **English**. All screenshots come from the **anonymized** sample run: capacities, workspaces, items, groups, users and IDs are pseudonyms. The sample was generated with `identities=visible` because every identity in it is fictitious (`userNN@contoso.com`); by default the report masks people. On 14 December 2026 it was regenerated with the current tool (version 5.2) from the same anonymized data; the figures did not change.
+> The report, the CSVs and the snapshot are in **English**. All these pictures come from the **demo with simulated data**: a fictional company with an F64 capacity. By default the report masks people: *Person 002* is the same person in the whole report, and nobody can tell who.
 
-**View it yourself:** [open the sample report](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-run/fabric-finops-20261106T095840Z.html) in your browser (GitHub Pages). GitHub itself shows HTML as source: to keep a copy, open [`sample-run/fabric-finops-20261106T095840Z.html`](sample-run/fabric-finops-20261106T095840Z.html), click **Download raw file**, and double-click it. One file, no dependencies.
-
-<details>
-<summary><b>Full report (whole-page screenshot)</b></summary>
-
-![Full Fabric FinOps report](images/00-report-full-page.png)
-
-</details>
+**View it yourself:** [open the sample report](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-report/fabric-finops-simulated.html) in your browser (GitHub Pages). GitHub itself shows HTML as source: to keep a copy, open [`sample-report/fabric-finops-simulated.html`](sample-report/fabric-finops-simulated.html), click **Download raw file**, and double-click it. One file, no dependencies. To see figures of a real tenant, open the [anonymized run of version 5.2](https://marioaguileraaa.github.io/sre-agent-use-cases/11-fabric-finops-chargeback/sample-run/fabric-finops-20261106T095840Z.html).
 
 ### 9.1 Summary - the real cost
 
-![Summary](images/01-summary-real-cost.png)
+![Summary](images/01-summary.png)
 
-The opening screen leads with the verdict: a headline sentence with the billed cost, a verdict card (*Action required* when more than half of the bill is idle capacity, *Needs attention* when idle reaches 20 % or there is a saving or risk to act on, otherwise *On track*) with the action breakdown, the consumed / idle / storage bar, and five key figures: billed cost, hours on, cost per hour, CU-h paid vs used and identified saving. The top bar has a **Print / PDF** button (A4, colours kept, page footer with title and date). **Sample run:** 876.15 USD in 30 days = **68.60 consumed (7.8 %)**, **790.00 idle (90.2 %)**, 17.55 storage. The F32 capacity was on **142.9 h of 729 (20 %)** and used **8 %** while on: **4,770 CU-h paid vs 381 CU-h used**, at 5.76 USD/h.
+The opening screen leads with the answer: the cost, the hours on, how much of what was paid for was used, why the cost changed and the possible saving. The verdict is *Action required* when half of the cost or more is capacity that no work used, *Review recommended* when it is 20 % or more, or when there is a saving or a risk to act on, and otherwise *On track*. Below, where the cost goes and five key figures. When the last days can still change, the cost says so. The top bar has a **Print / PDF** button (A4, colours kept, page footer with title and date).
 
-### 9.2 FinOps actions - what to do, with amount and evidence
+### 9.2 FinOps actions - what to do, with amount, evidence and owner
 
-![Recommended actions](images/02-recommended-actions.png)
+![Actions](images/02-actions.png)
 
-10-12 actions sorted by type (saving, avoided spend, scenario, risk, governance), with one filter button per type. **Sample run (11 actions):** pause 1 h after the last job → **472.25 USD/month** (or, simpler, bring the automatic pause forward to 21:00 UTC → 168.45 USD/month with no work cut); do not switch the capacity on during the 8 days with no load → **576.61 USD** in the period; **do not buy a reservation** (break-even 59.5 % uptime vs 19.6 % actual) → avoids **19,569.68 USD/year**; F16 right-size scenario → **410.98 USD/month**; paused, empty, untagged F64 → **8,294.40 USD/month** risk if resumed by mistake; plus governance: dedicated Copilot capacity, cost-center tags, 2 failed refreshes, trial capacity end and 230 items unchanged for 90+ days.
+Actions in order, with one filter button per type: saving, avoidable cost, scenario, check, risk and governance. Each one has its value, why, the evidence, the source and its **owner**. Savings overlap: an alternative replaces another action, so never add them up.
+
+The owner comes from the tags that you already have, and the report says **which one**: *Owner: data-platform (tag owner of resource group rg-fabric-prod)*.
+
+- It looks for a tag that names an **owner** (`Owner`, `BusinessOwner`, `Responsable`, `Propietario`...); without one, a **team**; without it, a **cost center**; and last, a **department**. Names are compared without accents, case or separators.
+- It looks first on the capacity, then on its resource group and last on its subscription.
+- For something inside a workspace, such as a notebook or a refresh, it is the group that administers that workspace.
+- `TBD`, `none`, `unknown` and similar values do not count.
+- **People stay hidden.** An owner tag can have any name, so it is shown only if all its words are usual ones for a team (*Data platform*, *equipo de datos*, *BI*) or if it is the name of a group with access. Somebody of the tenant appears with the alias of the rest of the report (*Person 002*), and any other value as *Owner 003*. The report says which tag it is, without the name that some tags have in their own name, so whoever has access can read it. A tag for a team, a cost center or a department is shown, without the addresses and the people in it.
+
+If nothing names an owner, it says *No owner in the tags*. It never guesses.
 
 ### 9.3 Where the money goes - cost breakdown
 
-![Cost breakdown](images/03-cost-breakdown.png)
+![Cost breakdown](images/03-costs.png)
 
-Daily cost per meter, cost per workload type with the workspace that generates it, monthly trend (12 months), Fabric's share of the subscription, and the full meters table.
+Daily cost per meter, cost per type of use with the workspaces that generate it, monthly trend (12 months), Fabric's share of the subscription, and the full meters table. The last two days are lighter, because Azure can still change them.
 
-### 9.4 Running vs used
+### 9.4 Why the cost changed
 
-![Usage vs capacity](images/04-usage-vs-capacity.png)
+![Why the cost changed](images/04-why-it-changed.png)
 
-Timeline of resume / suspend, hours after the last job of each day, and a fixed-time pause simulation (hours saved and days on which work would have been cut at 17:00 … 23:00 UTC).
+The settled days of the period against the same weekdays just before. The difference is split in this order: **hours on**, **size** of the capacity and **price** per CU-hour, plus OneLake storage, overage and other capacities when they matter.
 
-### 9.5 Who consumes
+Below, only what was different from the usual routine, with who and when: a change of size, a capacity created in the period, a night without pause (at least 3 hours and 25 % more than usual) and a start by somebody who does not usually do it. The size is confirmed with the CU-hours of the bill. In the demo, one person moved the capacity from F32 to F64 on 9 November, and that explains 1,644 of the 1,833 USD.
 
-![Who consumes](images/05-who-consumes.png)
+### 9.5 Hours on and hours used
 
-Identities (masked by default, `u•••@c•••`), most used items, Spark notebooks (duration, failures, who runs them) and a day × hour activity heat map.
+![Hours on and hours used](images/05-hours-on.png)
 
-### 9.6 Chargeback by workspace
+Each day hour by hour: when the capacity was on, when people and jobs used it, and how long it stayed on after the last activity. Then what a fixed pause would avoid (17:00 to 23:00 UTC), with the days on which it would have affected work. A day without activity data is never treated as idle.
 
-![Chargeback by workspace](images/06-chargeback-by-workspace.png)
+### 9.6 Who uses it
 
-Direct consumption + proportional idle share = total chargeable, plus the unassigned amount. **Sample run:** *Hotels Analytics* 746.20 USD (85.2 %), *Contact Center* 111.29 (12.7 %); storage and OneLake transactions (18.65 USD) stay unassigned. Also exported to the chargeback CSV.
+![Who uses it](images/06-who-uses-it.png)
 
-### 9.7 Access and groups - who can use what, and what each group consumes
+People and applications (masked by default), the most used items and a day × hour activity heat map. The operations of administrators and the agent's own reads do not count.
 
-![Access and consumption by group](images/06b-access-by-group.png)
+### 9.7 Chargeback by workspace
 
-Groups and people with a role on each workspace or a permission on each item, read in read-only mode from the admin APIs. **Member consumption** is the cost of what the group's members did on the workspaces and items granted to that group (same per-meter allocation as the chargeback); **cost of what it can use** is the cost of everything the group can reach. A person in several groups counts in each group that grants the resource, so groups are never added together. The table *People with access* adds who has access but no activity in the window and who is a new user. **Sample run:** 2 groups and 6 people with access; *Finance Analysts* has 2 of 2 members active, who generated **239.31 USD** on the 8 items shared with the group; *Customer Service* has 1 of 2 active (0.05 USD); 3 people have access but no activity and 2 users are new.
+![Chargeback by workspace](images/07-chargeback-by-workspace.png)
 
-![Drill-down per group: resources used and what each member consumes](images/06c-group-drilldown.png)
+Direct cost + proportional share of the unused capacity = total, plus what is not allocated. The workspaces and the part not allocated always add up to the cost of the period. Then the Spark notebooks, with their time, failures and cost. Also exported to the chargeback CSV.
 
-*Expand a group to see which of its granted resources its members used, and what each member consumed there, next to that person's total across Fabric. The technical group that gives the SRE Agent read access (`sg-sre-agent-fabric`) is never shown as a business group.*
+### 9.8 Access and use by group
 
-### 9.8 Reservation and size
+![Access and use by group](images/08-access-by-group.png)
 
-![Reservation and sizing](images/07-reservation-and-sizing.png)
+Groups and people with a role on each active workspace or a permission on each item, read from the admin APIs. **Cost of its use** is the cost of what the group's members did on the workspaces and items that the group can open (same allocation as the chargeback). **Cost of what it can open** is the cost of everything that the group can reach: it is not use. A person in several groups counts in each one, so groups are never added together. *People with access* adds who has access but no recorded activity, and which accounts are new.
 
-Annual pay-as-you-go vs 1-year / 3-year reservation, break-even uptime, and F16 / F8 / F4 scenarios with average and peak CU.
+![Detail of a group: resources that its members used and the use of each member](images/08b-group-detail.png)
 
-### 9.9 Governance
+*Open a group to see which resources its members used and what each member used. The technical group that gives the SRE Agent its read access (`sg-sre-agent-fabric`) is never shown as a business group.*
 
-![Governance](images/08-governance.png)
+### 9.9 Reservation and size
 
-Capacities (state, tags, trial), failed / stale refreshes, items untouched for 90+ days, sensitive tenant settings and whether the Capacity Metrics app is installed.
+![Reservation and size](images/09-reservation-and-size.png)
 
-### 9.10 Questions and sources
+Cost per year of pay-as-you-go against a 1-year and a 3-year reservation, the time on from which each one pays off, and the smaller sizes with their average load and the load of the busiest day. When the price in your bill is far below the public one, the report warns that a reservation probably covers the capacity: then it recommends no reservation and promises no saving from a pause.
 
-![Questions to ask the agent](images/09-answers-to-questions.png)
+### 9.10 Governance
 
-Ready-made questions for the agent, and the [sources](#step-7---first-run-in-chat) section with status, HTTP code and records. The report is responsive:
+![Governance](images/10-governance.png)
+
+Capacities (state, tags, trial), items by type, OneLake sizes, failed / stale refreshes, items untouched for 90+ days and sensitive tenant settings.
+
+### 9.11 Questions and coverage
+
+![Questions to ask the agent](images/11-questions.png)
+
+Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-chat) of every source, with the method and the limits. The report is responsive:
 
 <details>
 <summary>Mobile view</summary>
 
-![Mobile view](images/11-mobile-view.png)
+![Mobile view](images/13-mobile.png)
 
 </details>
 
@@ -679,42 +775,61 @@ Ready-made questions for the agent, and the [sources](#step-7---first-run-in-cha
 
 | Figure | Formula | Source |
 |---|---|---|
-| Billed cost | Sum of ActualCost for meters of `Microsoft.Fabric/capacities` in the window | Cost Management |
-| On with no workload (idle) | The **Compute Pool** meter. Fabric bills the full capacity per hour; what no workload consumes appears as Compute Pool | Cost Management |
-| CU-h paid vs used | Paid = hours on × SKU CUs. Used = sum of CU-h of the meters other than Compute Pool | Cost Management |
-| Hours on | Intervals between `resume` and `suspend` in the Activity Log. A capacity created during the period counts from its creation (ARM `systemData.createdAt`). With no resume or suspend in the period, a running capacity counts the whole period. Cross-checked with billed hours (max. 0.8 % deviation) | Activity Log + Cost Management |
-| Hours after last job | For each on-period, from the last activity (activity log or Spark) to the suspend | Activity Log + activity + Spark |
-| Pause saving | (hours after last job − 1 h margin) × cost per hour, projected to 30 days | Above + retail price |
-| Fixed-time pause | Hours saved and days on which work would be cut if paused at 17, 18 … 23 h UTC | Same |
-| Reservation | Break-even = annual reservation price / (pay-as-you-go × 8,760 h). Pays off only if uptime exceeds it | Retail Prices |
-| SKU scenarios | Average CU per hour on and CU of the busiest day, divided by the CUs of the target SKU | Cost Management (CU-h) |
-| Group member consumption | Sum, over the members of the group, of their allocated cost on the workspaces and items granted to that group (same allocation as the chargeback, idle share included). Not additive across groups | Activity + access + Graph members |
-| Cost of what a group can use | Chargeback total of the workspaces where the group has a role + allocated cost of the items shared with it | Chargeback + access |
-| Chargeback | Each meter split by its own real usage - **Spark:** Livy seconds; **AI:** Copilot / Data Agent queries; **Real-Time, Warehouse, Power BI, IQ:** operations. Idle split in proportion to direct consumption. Storage, transactions and deleted workspaces stay **unassigned** | Cost Management + activity + Spark |
+| Billed cost | Sum of ActualCost for meters of `Microsoft.Fabric/capacities` in the closed days of the period | Cost Management |
+| Settled days | All but the last two closed days. The use, the pause, the size, the reservation, the price, the days with almost no use and the change of the cost use only these, because the cost and the activity of the last days can still change. The total has every day, and a note when one of the last two costs far more or less than its hours on explain | Cost Management + Activity Log |
+| On without use | The **Compute Pool** meter. Fabric bills the full capacity per hour; what no workload uses appears as Compute Pool | Cost Management |
+| CU-h paid vs used | Paid = CU-h of all the capacity meters. Used = the same without Compute Pool | Cost Management |
+| Hours on | Intervals between a start (`resume`) and a pause (`suspend`) in the Activity Log. A capacity created during the period counts from its creation. With no start or pause in the period, a running capacity counts the whole period. Compared with the billed CU-h of each day | Activity Log + Cost Management |
+| Change of the cost | Settled days against the same weekdays just before (28, 14 or 7 days). Hours on = difference in hours × size and price before. Size = difference in size × hours now × price before. Price = difference in price × CU-h now. The reasons always add up to the difference | Cost Management + Activity Log |
+| Size of each day | Billed CU-h ÷ hours on, confirmed by three days in a row, without the overage. The Activity Log says who changed it and when, if the bill of those days agrees with that moment: a change of tags is recorded in the same way. If two people could have done it, the report names nobody. A change of size of the last two days appears without who and when, until its bill settles | Cost Management + Activity Log |
+| Out of the routine | On at least 3 h and 25 % longer than the median interval, or started by somebody who does not usually do it (at least five starts, and 60 % of them by the same one) | Activity Log |
+| Time on after the last activity | For each interval, from the last activity (activity log or Spark) to the pause | Activity Log + activity + Spark |
+| Pause saving | (time on after the last activity − 1 h of margin) × price per hour, × 30 ÷ settled days. Only intervals that ended in a settled day and whose days have complete activity data count | Above |
+| Fixed-time pause | Hours avoided, and days on which work would be affected, with a pause at 17, 18 … 23 h UTC | Same |
+| Price per hour | What you paid per CU-h × size of the capacity. The public price is only used when there is no cost to read | Cost Management, then Retail Prices |
+| Reservation | Break-even = annual price of the reservation ÷ (pay-as-you-go × 8,760 h). It pays off only if the time on of the settled days is above it | Retail Prices |
+| A reservation probably covers it | The price in the bill is below 60 % of the public one, or the hours on have no cost | Cost Management + Retail Prices |
+| Size scenarios | Average CU used per hour on, and of the busiest day, divided by the CU of each smaller size | Cost Management (CU-h) |
+| Chargeback | Each meter split by its own real usage - **Spark:** seconds of each session; **AI:** Copilot / Data Agent requests; **Real-Time, Warehouse, Power BI, Data Factory:** operations. The unused capacity, in proportion to the direct cost. Storage, transactions and deleted workspaces stay **not allocated** | Cost Management + activity + Spark |
+| Cost of the use of a group | Sum, over its members, of their allocated cost on the workspaces and items that the group can open (same allocation as the chargeback, share of unused capacity included). Not additive across groups | Activity + access + Graph members |
+| Cost of what a group can open | Chargeback total of the workspaces where the group has a role + allocated cost of the items shared with it | Chargeback + access |
+| Paused capacity to decide on | It has no workspaces and no cost in the period. To be paused when the report runs is not enough: it could be in use every day | Azure and Fabric capacities + Cost Management |
+| Without activity | Access, and no operation and no Spark session in at least 14 days with complete data. *Not known* if the person can run Spark in a workspace where it was not read | Access + activity + Spark |
+| Owner | The tag that names an owner or, without one, a team, a cost center or a department, on the capacity, its resource group or its subscription. Inside a workspace, the group that administers it | ARM tags + access |
 
 ## Troubleshooting
 
-| Symptom in *Sources* | Cause | Fix |
+| Symptom in *Coverage* or in the answer | Cause | Fix |
 |---|---|---|
+| *The agent is new and is still preparing Python* | A new agent takes about 5 minutes to have the Python packages that the tool needs | Ask again in 5 minutes. There is nothing to install |
 | Admin APIs **401/403** (capacities, workspaces, items, activity) | Tenant setting *read-only admin APIs* does not include the group, has not propagated yet, or (Option B) the app has Power BI / Fabric API permissions with admin consent | Re-check step A2 / B2 setting 2, wait 15 min, remove any Power BI / Fabric API permission from the app |
 | Spark **403** | Tenant setting *call Fabric public APIs* missing for the group, or the identity is not on the workspace | Re-run the grant script, or add the group as Viewer in **Manage access** |
-| Cost **429** - banner *"Billed cost not available in this run"* | Cost Management throttles per subscription | Temporary. The tool honours `Retry-After`; ask again in a few minutes. Meanwhile hours, activity, pause saving (at retail price) and governance still show, and amounts are `null`, never an invented 0 |
+| Cost **429** - *The billed cost is not available* | Cost Management limits the requests per subscription | Temporary. The tool waits as long as Azure asks, if it has time; ask again in a few minutes. Meanwhile hours, activity, pause saving (at the public price) and governance still show, and amounts are `null`, never an invented 0 |
 | Cost **403** | Missing **Cost Management Reader** | Re-run the grant script with that `-SubscriptionId` |
 | No cost for the last day or two, or none yet for a capacity created yesterday | Cost Management publishes each day 24-48 h after it ends | Expected. Hours on, activity and Spark already show; ask again the next day |
-| No hours on | Missing **Reader** on the subscription, or the capacity has had no state change for 90+ days | Re-run the grant script |
-| Spark or OneLake **partial** | Identity missing on some workspaces; OneLake needs Contributor (or Viewer + OneLake *ReadAll*) | `-WorkspaceRole Contributor` only if you need OneLake size; the report lists which workspaces are missing |
-| Retail prices or OneLake in **error** while the other sources are OK | The agent's outbound access is **Limited** and `prices.azure.com` or `onelake.dfs.fabric.microsoft.com` is not allowed | Add both hosts in **Settings** > **Workspace configuration** > **Networking** ([step 4](#step-4---create-the-python-tool)) |
-| Activity **partial** | The activity API keeps about 30 days; the tool reads 27 | Expected with 30-day windows |
-| Capacity Metrics *"not queryable"* | The app's RLS/SSO model does not allow service principals | Expected. Usage is computed from Cost Management CU-h, the same billing data at hourly grain |
-| Option B: every `token_*` source in error with `AADSTS5002723` | The certificate constants are empty, so the tool tried the federated credential, which the SRE Agent sandbox cannot use | Run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
-| Option B: `cross_tenant_auth` error *Key Vault did not return the certificate* (403 / `ForbiddenByConnection`) | The UAMI lacks *Key Vault Secrets User*, or the vault's public network access is disabled (often by Azure Policy) | Re-run the setup script; enable public access or use an exempted resource group |
+| **No Fabric cost in the period**, or no capacity found | The capacity is in a subscription that the identity cannot read, or it is a trial capacity, which has no bill | Run the grant script again with that subscription in `-SubscriptionId`, or `deploy.ps1` with `-CapacitySubscriptionIds` |
+| Subscriptions **Permission pending** | The identity has no role on any subscription | Give it **Reader** and **Cost Management Reader** on the ones with capacities (grant script, step A2) |
+| Hours on not known (*The Activity Log was not read completely*) | Missing **Reader** on the subscription | Re-run the grant script |
+| *The time to read the data was not enough* | A very large tenant, or a slow source | Raise `READ_SECONDS` ([step 3](#step-3---configure-the-tool-the-constants)) and the timeout of the tool to that value plus 120 |
+| *The last 2 days can still change*, or a day *shows 200% of what its hours on explain* | Azure is still processing the cost of those days, and can repeat or miss a part for some hours | Nothing. Those days are in the total and in no conclusion. Run the report again the next day |
+| *A reservation probably covers this capacity* | The price in the bill is far below the public one | Expected with a reservation: it is billed apart, and a pause saves only what it does not cover |
+| *No owner in the tags* | Neither the capacity, nor its resource group, nor its subscription has a tag that names an owner, a team, a cost center or a department | Add `Owner` to the resource group of the capacity |
+| The answer says that the report in the portal was not updated | The subagent lacks `ListReports` or `SaveReport`, or there is already a report with that name and another description | Run the one-command deployment again or add the tools in [step 6](#step-6---create-the-restricted-subagent). On **Live Reports**, delete the other report (SRE Agent Administrator); the next run creates its own |
+| *Spark was not read in N other workspaces of this capacity* | The identity is not Viewer there, usually because the workspace is newer than the grant | Run the grant script again. Until then, the cost of Spark there is not known, and the pause saving could affect a session that the report does not see |
+| OneLake sizes **Optional, not granted** | They need Contributor (or Viewer + OneLake *ReadAll*) | Nothing, or `-WorkspaceRole Contributor` in the grant script if you want the sizes |
+| Public prices or OneLake **Not read** while the other sources are fine | The agent's outbound access is **Limited** and `prices.azure.com` or `onelake.dfs.fabric.microsoft.com` is not allowed | Add both hosts in **Settings** > **Workspace configuration** > **Networking** ([step 4](#step-4---create-the-python-tool)) |
+| Activity log **Partial** or HTTP 429 after several questions in a row | The activity API accepts [200 requests an hour](https://learn.microsoft.com/rest/api/power-bi/admin/get-activity-events), and each run uses at least one for each day: 27 with 30 days | Wait, or ask with `last_7d`. The report that you already have answers most questions |
+| Activity data of 27 of 30 days | Fabric keeps 28 days, today included | Expected with 30 days: it is complete coverage. The days without data add no saving |
+| Capacity Metrics app *Found, not read* | The app's RLS/SSO model does not allow service principals | Expected. The use is calculated from the CU-h in the bill |
+| Option B: every *Read credential* not read (`AADSTS5002723`) | The certificate constants are empty, so the tool tried the federated credential, which the SRE Agent sandbox cannot use | Run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
+| Option B: *Credential of the other tenant* not read (*Certificate not available*, HTTP 403) | The UAMI lacks *Key Vault Secrets User*, or the vault's public network access is disabled (often by Azure Policy) | Re-run the setup script; enable public access or use an exempted resource group |
 | Option B: `AADSTS700027` / `AADSTS7000222` | Certificate public key missing on the app, or certificate expired | Re-run `setup-cross-tenant-app.ps1 -KeyVaultName ...` (it adds the current certificate to the app) |
 | Option B: `AADSTS7000229` / app not found in tenant B | Service principal not created in tenant B | Re-run the grant script with `-AppClientId`, or use the admin consent URL |
-| Group members **Permission pending** | The identity has no Microsoft Graph `GroupMember.Read.All` / `User.Read.All` in the Fabric tenant | [Step 2b](#step-2b---optional-let-the-report-read-group-members-both-options). Until then the report shows each group's access and the cost of what it can use |
+| Group members **Optional, not granted** | The identity has no Microsoft Graph `GroupMember.Read.All` / `User.Read.All` in the Fabric tenant | [Step 2b](#step-2b---optional-let-the-report-read-group-members-both-options). Until then the report shows what each group can open and its cost |
 | `grant-graph-read-permissions.ps1`: *Your account cannot grant Microsoft Graph application permissions* (`Authorization_RequestDenied`) | The account is not Global Administrator or Privileged Role Administrator, or the PIM role is not active | Activate the role (Entra ID > Roles and administrators > My roles) and re-run |
 | `grant-fabric-finops-access.ps1`: *Service principals can access read-only admin APIs: API update failed* (`Bad Request`) | The group was created in the same run and Fabric does not recognise it yet. The script retries for about 90 seconds | Run the grant script again a few minutes later, or enable the setting for the group in **Admin portal** > **Tenant settings** > **Admin API settings** |
 | `grant-fabric-finops-access.ps1` on Windows: *Workspaces: Could not list them* with `'$filter' is not recognized as an internal or external command` | Older copy of the script: `az.cmd` cut the URL at `&` | `git pull` and run the grant script again. It now calls the REST APIs directly |
-| A group the customer expects is missing from *Access and groups* | The group has no role on any workspace and no permission on any item (it may be used elsewhere, e.g. in RLS or an app audience) | Expected: the report lists groups with a Fabric grant. Check the workspace **Manage access** and the item **Manage permissions** |
+| A group the customer expects is missing from *Access and use by group* | The group has no role on any workspace and no permission on any item (it may be used elsewhere, e.g. in RLS or an app audience) | Expected: the report lists groups with a Fabric grant. Check the workspace **Manage access** and the item **Manage permissions** |
 | Spark or OneLake **Capacity paused** (`CapacityNotActive`) | The capacity was paused when the report ran; Fabric only answers Spark and OneLake while it is running | Expected. Cost, hours, activity and access still render; run again with the capacity on to list Spark sessions and OneLake size |
 | 1-year and 3-year reservation cost the same | Some regions list the same per-CU/year price | Real data; the report says so |
 
@@ -723,11 +838,15 @@ Ready-made questions for the agent, and the [sources](#step-7---first-run-in-cha
 - **Read-only.** Never pauses, resumes or resizes capacities, never changes access, settings or billing. People apply the actions.
 - **No secrets in the code** in either option: managed identity (A), or managed identity → certificate in Key Vault → multi-tenant app (B). The private key never leaves Key Vault except into the tool process for the sign-in; only the managed identity can read it. Tokens, keys and headers are never printed.
 - **Least privilege:** tenant settings scoped to one security group; workspace **Viewer** by default; Reader + Cost Management Reader only on the capacity subscriptions. No Fabric Administrator, capacity admin or write role for the identity.
-- **Identities masked by default** in HTML, JSON and CSV (including personal workspace names). Group names are shown; people inside groups follow the same masking.
+- **People masked by default** in the chat, HTML, JSON and CSV: *Person 001*, *App 001*, *Personal workspace 001*. This includes who changed the capacity and the [owner tags](#92-finops-actions---what-to-do-with-amount-evidence-and-owner). Names of groups, capacities, workspaces and items are shown, unless they are the name or the address of a person.
 - **Microsoft Graph is optional and read-only**: `GroupMember.Read.All` and `User.Read.All` only list group members and user creation dates. No directory write permission is ever requested. `identities=visible` only on explicit request for an authorized recipient.
-- **Stateless.** Nothing is stored between runs; each report is built from the data of the moment. Keep the JSON snapshots if you want month-to-month comparison.
+- **Stateless.** Nothing is stored between runs, apart from the last report in the portal; each report is built from the data of the moment. Keep the JSON snapshots if you want to compare longer periods.
 - **Capacity Metrics app:** detected, not queried (service principals cannot read its semantic model).
-- **Budget:** 105 s collection within a 150 s timeout; slow sources are marked and the report still renders.
+- **Time:** 180 s to read within a 300 s timeout; slow sources are marked and the report still renders.
+- **Very large tenants.** The page shows the first 100 workspaces of the chargeback, 40 groups and 40 people. The CSV and the JSON have every workspace and every group.
+- **Several questions in a row.** Every question reads the sources again. The activity API of Power BI accepts 200 requests an hour, which is about seven questions about 30 days, or more about 7 days.
+- **Averages, not peaks.** The size scenarios use averages of an hour and of a day. Check the short peaks and the throttling in the Capacity Metrics app before you change the size.
+- **Text limit of the chat.** An answer has 3,500 bytes at most, because the platform cuts longer ones. The files have everything.
 - **Customer data:** never commit filled-in constants, real reports or tenant IDs to Git. The published sample run is pseudonymized.
 
 <!-- BILINGUAL_QA_PROMPT_PACK -->
@@ -736,11 +855,15 @@ Ready-made questions for the agent, and the [sources](#step-7---first-run-in-cha
 
 ## Copy-Ready Bilingual Q&A Prompt Pack (Castellano & English)
 
-Select `/agent fabric-chargeback-live` in **New chat**. The agent decides: a full report (`report`, 4 files) or a quick answer from `summary` (seconds, no files). More prompts with explicit parameters are in [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md#copy-ready-chat-prompts-spanish-and-english).
+Select `/agent fabric-chargeback-live` in **New chat**. The agent decides: a full report (`report`, 4 files) or an answer to one question (`summary` with a `view`, no files). More prompts with explicit parameters are in [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md#copy-ready-chat-prompts-spanish-and-english).
 
 | Topic | Castellano | English |
 |---|---|---|
 | Full report | Genera el informe FinOps de Fabric de los últimos 30 días. | Generate the Fabric FinOps report for the last 30 days. |
+| Demo | Enséñame una demo del informe de Fabric con datos simulados. | Show me a demo of the Fabric report with simulated data. |
+| First things to do | ¿Qué hacemos primero en Fabric y quién se encarga? | What should we do first in Fabric, and who does it? |
+| Why it changed | ¿Por qué ha subido el coste de Fabric y quién cambió la capacidad? | Why did the cost of Fabric go up, and who changed the capacity? |
+| Out of the routine | ¿Qué noches se quedó encendida la capacidad y quién la arrancó? | Which nights was the capacity left on, and who started it? |
 | Cost by meter | ¿Cuánto me ha costado Fabric este mes y por qué piezas? | How much did Fabric cost this month and which meters drive it? |
 | Idle capacity | ¿Cuántas horas ha estado la capacidad encendida sin trabajar y cuánto ha costado? | How many hours was the capacity on without work, and what did it cost? |
 | Pause | ¿A qué hora debería pausar la capacidad y cuánto ahorraría? | When should I pause the capacity and how much would I save? |

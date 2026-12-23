@@ -18,7 +18,8 @@ strict content security policy, so the function:
    with a name and a description that never change. Return the path from `tmp/ThreadFiles/<thread>/` on: `SaveReport`
    does not find an absolute one. The name is only for this case, for example with the name of the subagent, and the
    description says which tool makes it.
-3. Add `"platformTools": ["ListReports", "SaveReport"]` to the subagent in `iac/case.json`.
+3. Add `"platformTools": ["ListReports", "SaveReport"]` to the subagent in `iac/case.json`. A case with its own script
+   adds both tools to the subagent there, and saves it again without them if the agent does not have them.
 4. Tell the subagent to look for that name with `ListReports`. No report has it: create it. Exactly one has that name **and
    that description**: update it, with its `id` as `reportId`. Anything else belongs to somebody: save nothing and say it.
    `SaveReport` gets that path exactly as `htmlPath`, the same name, the same description and an empty `allowedTools`.
@@ -26,5 +27,5 @@ strict content security policy, so the function:
 
 `GetReport` is not needed: it returns the same fields as `ListReports` and the path of the page, not its content.
 
-Case [15](../../15-azure-finops-monthly-review) uses it. Its tests check that the copy of the block is the same and that
-the page keeps no inline style.
+Cases [11](../../11-fabric-finops-chargeback) and [15](../../15-azure-finops-monthly-review) use it. Their tests check that
+the copy of the block is the same and that the page keeps no inline style.

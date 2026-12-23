@@ -6,21 +6,48 @@
   "properties": {
     "operation": {
       "type": "string",
-      "enum": ["report", "summary"],
+      "enum": ["report", "summary", "self_test"],
       "default": "report",
-      "description": "report writes 4 files (HTML, snapshot JSON, chargeback CSV, daily cost per meter CSV); summary returns the same analysis as JSON only, faster."
+      "description": "report (default) writes the complete report in 4 files: HTML, JSON snapshot and two CSV. summary answers one question without files: choose it with view. self_test does the same with SIMULATED data, without network or configuration: the complete report or, with a view, that answer."
     },
     "period": {
       "type": "string",
       "enum": ["last_30d", "last_14d", "last_7d"],
       "default": "last_30d",
-      "description": "Evaluation window."
+      "description": "Closed UTC days: last_30d (default), last_14d or last_7d. Today is not included."
     },
     "identities": {
       "type": "string",
       "enum": ["masked", "visible"],
       "default": "masked",
-      "description": "masked by default in every file; visible only when explicitly requested and the recipient is authorized."
+      "description": "masked (default) or visible. Use visible only when the user asks for the names and the recipient is authorized."
+    },
+    "view": {
+      "type": "string",
+      "enum": ["overview", "actions", "meters", "daily", "changes", "chargeback", "capacity", "people", "groups", "items", "governance", "coverage"],
+      "default": "overview",
+      "description": "With operation=summary or self_test: overview (default), actions, meters, daily, changes (why the cost changed and what was different in the use of the capacity), chargeback, capacity (hours on, pause times, reservation and size), people, groups, items, governance or coverage."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 15,
+      "description": "With a view: maximum rows, 1-50 (default 15). Answers are capped to 3,500 bytes."
+    }
+  },
+  "if": {
+    "properties": {
+      "operation": {
+        "const": "report"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "view": {
+        "const": "overview"
+      }
     }
   }
 }

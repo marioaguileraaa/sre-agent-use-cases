@@ -260,22 +260,22 @@
       }
     },
     "11-fabric-finops-chargeback": {
-      "key": "6eb5985323c565b1",
+      "key": "b82931c5f7591995",
       "narrow": {
         "src": "site/img/plates/11-narrow.webp",
         "width": 780,
-        "height": 950
+        "height": 922
       },
       "detail": {
         "src": "site/img/plates/11-detail.webp",
         "width": 1240,
-        "height": 1060,
+        "height": 1166,
         "times": 2.3,
-        "anchor": "acciones",
+        "anchor": "changes",
         "narrow": {
           "src": "site/img/plates/11-detail-narrow.webp",
           "width": 780,
-          "height": 1178,
+          "height": 774,
           "times": 3.7
         }
       }
