@@ -98,6 +98,34 @@ class CoverageTests(unittest.TestCase):
         unread["sources"]["cost"]["status"] = "error"
         self.assertFalse(decide(run(unread)[2]))
 
+    def test_the_work_on_a_capacity_whose_bill_was_not_read_takes_no_part_of_this_one(self):
+        raw, far = small_read(), WORKSPACES[1]
+        raw["cost_rows"].append(bill(day(27), "Spark Memory Optimized", 10))
+        raw["livy"] = [{"ws": w, "item": f"Prepare {n}", "op": "Notebook", "user_id": PERSON, "state": "Failed", "start": "2026-12-13T10:00:00Z", "end": "2026-12-13T11:00:00Z", "running_s": 3600} for n, w in enumerate(WORKSPACES[:2])]
+        raw["access"] += [{"ws": w, "item_id": None, "ptype": "Group", "name": f"Unit {n}", "gid": uid(31 + n), "right": "Viewer"} for n, w in enumerate(WORKSPACES[:2])]
+        raw["group_members"] = {uid(31 + n): [{"id": uid(41), "upn": "operator@example.invalid", "name": "", "created": None}] for n in range(2)}
+        raw["sources"]["group_members"] = {"status": "ok"}
+        costs = lambda data: {r["workspace"]: r["total"] for r in data["chargeback_by_workspace"]}
+        self.assertEqual(sum(costs(run(raw)[2]).values()), 34.6)
+        raw["pbi_capacities"].append(dict(raw["pbi_capacities"][0], id=uid(90), name="prod", sku="F64"))
+        raw["workspaces"][1]["capacity_id"] = uid(90)
+        answer, page, data, table = run(raw)
+        self.assertEqual((costs(data), data["chargeback_not_assignable"], data["headline"]["total_cost"]), ({"Sales example": 34.6}, {}, 34.6))
+        self.assertIn("The cost of 1 workspace on prod (F64) is not known: its bill was not read.", answer["reading"])
+        self.assertIn("The cost of 1 workspace on prod (F64) is not known: its bill was not read.</b> The work done there takes no part of the cost below.", page)
+        self.assertNotIn("without allocated cost in the period", page)  # that would be a zero
+        self.assertRegex(table, rf"(?m)^Operations example,{far},prod,F64,1,1,0,1\.00(,)+EUR$")
+        self.assertEqual({g["group"]: (g["member_cost"], g["cost_of_accessible_resources"]) for g in data["access_by_group"]}, {"Unit 0": (2.84, 34.6), "Unit 1": (None, None)})
+        people = data["people_with_access"]["consumers"]  # one of them works in both workspaces
+        self.assertEqual({p["operations"]: p["cost"] for p in people}, {2: 31.76, 3: 2.84})
+        self.assertEqual({(r["workspace"], r["cost"]) for p in people for r in p["top_resources"]}, {("Sales example", 31.76), ("Sales example", 2.84), ("Operations example", None)})
+        self.assertEqual([(n["notebook"], n["cost"]) for n in data["spark_notebooks"]], [("Prepare 0", 1), ("Prepare 1", None)])
+        self.assertEqual([a["value"] for a in data["actions"] if "failed Spark" in a["title"]], [1])
+        raw["workspaces"][0]["capacity_id"] = uid(90)  # and now nobody works on the capacity of this bill
+        _, page, data, _ = run(raw)
+        self.assertEqual((data["chargeback_by_workspace"], round(sum(data["chargeback_not_assignable"].values()), 2)), ([], 34.6))
+        self.assertIn("All the recorded use is in the workspaces of prod (F64), and its bill was not read.", page)
+
     def test_without_a_capacity_it_says_what_to_do(self):
         answer, page, _, _ = run(dict(small_read(), cost_rows=[], arm_capacities=[]))
         for text in (page, answer["coverage"]["how_to_fix"]):

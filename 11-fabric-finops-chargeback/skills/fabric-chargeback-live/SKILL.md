@@ -54,7 +54,8 @@ Use only `generate-fabric-chargeback-report`, one call at a time. `ListReports` 
 
 ## How to read the figures
 - `on_without_use` is the *Compute Pool* meter: Fabric bills the whole capacity for each hour on, and this is the part that no work used.
-- The verdict `Access needed` means that the cost is not known because the agent lacks an access. `Partial view` means that it is not known for another reason, such as a cost that Azure has not published yet. In both, the cost is unknown: never 0.
+- The verdict `Access needed` means that the cost is not known because the agent lacks an access. `Partial view` means that it is not known for another reason, such as a cost that Azure has not published yet, or that only a part of it is known. What is not known is never 0.
+- `cost_without` names the paid capacities that no cost of the answer includes, because their subscription was not read. Say it in the same sentence as the total, never call that total the cost of all Fabric, and give the approval that includes them.
 - `cost_note` goes with the cost of the period. Repeat it: the last days can still go up or down.
 - Savings are estimates and some replace each other. Never add them up, and repeat the `unit` as it comes ("alternative", "to check").
 - `reservation_suspected: true` means that a reservation probably covers the capacity already. Then a pause saves only what the reservation does not cover: promise no saving.

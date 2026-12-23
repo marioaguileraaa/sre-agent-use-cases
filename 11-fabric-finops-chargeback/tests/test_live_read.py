@@ -542,6 +542,29 @@ class AccessTests(unittest.TestCase):
                 answer, _, data = self.read(capacity=capacity, log=log, bill=[[20261212, "OneLake Storage Data Stored", 0.06, 2]])
                 self.assertEqual((answer["headline"]["hours_on"], data["change"]["on_hours_before"]), (hours, hours and 120))
 
+    def test_the_total_says_which_paid_capacity_it_does_not_include(self):
+        """Fabric lists the capacities of the whole tenant, and the bill has only the ones of the subscriptions that the agent can read."""
+        both, idle = (("demo", "F2", "Active"), ("prod", "F64", "Paused")), dict(capacity="Paused", log=(), bill=[[20261212, "OneLake Storage Data Stored", 0.06, 2]])
+        no_access, not_asked = "the agent cannot read its subscription", "its subscription is not in the configuration"
+        for name, state, why, verdict in (("no access", {}, no_access, "Action required"), ("nothing else to say", idle, no_access, "Partial view"), ("out of the configuration", dict(constants={"SUBSCRIPTION_IDS": [SUB]}), not_asked, "Action required")):
+            with self.subTest(name):
+                answer, page, data = self.read(listed=both, **state)
+                cost = data["headline"]["total_cost"]
+                self.assertEqual((answer["verdict"], answer["status"], answer["coverage"]["status"], answer["cost_without"], data["cost_without"]), (verdict, "partial", "partial", "prod (F64)", "prod (F64)"))
+                self.assertIn(f"Microsoft Fabric cost {cost:.2f} EUR in the last 7 closed days, without prod (F64): {why}.", answer["summary"])
+                self.assertEqual(answer["coverage"]["gaps"], [f"Partial: Capacities in the subscriptions (The cost of prod (F64) is missing: {why})"])
+                self.assertRegex(answer["coverage"]["how_to_fix"], r"on the subscription of prod \(F64\): run grant-fabric-finops-access\.ps1 with that subscription\." + (" Then add it to SUBSCRIPTION_IDS" if why == not_asked else "$"))
+                self.assertEqual((answer["top_actions"][0]["title"], answer["top_actions"][0]["owner"]), ("Give the agent identity access to the subscription of prod (F64)", self.AZURE))
+                self.assertEqual([(c["name"], c["cost"]) for c in data["capacities"]], [("demo", cost), ("prod", None)])
+                for text in ('The cost of <b>prod (F64)</b> is missing.</p>', '<div class="l">Cost of the period</div><div class="s">Without prod (F64). ', "by type of use and by meter. It does not include prod (F64).", f"the {cost:.2f} EUR of the period, without prod (F64)"):
+                    self.assertIn(text, page)
+                self.assertNotIn("still needed?", page)  # it is paused and has no workspaces, but nobody knows whether it has a cost
+        for name, state, note in (("its cost was read, and not the list", dict(capacity=None), None), ("Premium, which Azure does not bill", dict(listed=both[:1] + (("big", "P1", "Active"),)), "big (P1) has no bill in Azure as a Fabric capacity (F), so its cost is not in this report.")):
+            with self.subTest(name):
+                answer, _, data = self.read(**state)
+                self.assertEqual((answer["coverage"]["status"], answer["coverage"].get("note"), data["cost_without"], data["capacities"][0]["cost"]), ("complete", note, None, 4.8))
+                self.assertEqual([a for a in data["actions"] if a["kind"] == "approval"], [])
+
 
 class MissingDataTests(unittest.TestCase):
     def test_azure_roles_alone_give_cost_and_hours_but_never_a_false_zero(self):
