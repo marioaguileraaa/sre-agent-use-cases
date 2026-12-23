@@ -72,9 +72,9 @@ parameters are described in [shared/iac](../shared/iac/README.md#parameters). Th
 [step 4](#step-4---configure-the-tool-code) keep their defaults (for example, the tool detects the project tag).
 
 When it finishes, open **New chat**, type `/agent`, pick `finops-reviewer` and ask *Run the monthly Azure FinOps review
-and give me the report.* There is no need to wait for the Python packages of a new agent. If the answer says that
-something could not be read, the permissions are still propagating: ask again in 5 minutes. It is safe to run the script
-again; it prints the commands that remove everything it created.
+and give me the report.* There is no need to wait for the Python packages of a new agent. In its first minutes, it can
+cancel a long run once while it prepares them. If that happens, or if the answer says that something could not be read, ask
+again in 5 minutes. It is safe to run the script again; it prints the commands that remove everything it created.
 
 Checked on 22 December 2026 in a lab with version 2.0, on a new agent: deployed in **4 min 24 s**, with its Python
 environment ready about 3 minutes later. In the chat, `finops-reviewer` delivered the report, its data files and the
@@ -87,6 +87,11 @@ On the same day, version 2.2 answered the whole review with live data in 129 to 
 report in the portal, and the next two updated that same report. For an unusual day, it named the resource behind it, and the
 cost by resource matched the cost of the service to the cent. **Not checked with live data yet:** the names of real AI models,
 which that subscription does not use; and the exclusions of Azure Advisor's configuration, which it does not have.
+
+On 23 December 2026, version 2.2.4 was deployed on a new agent in 4 min 22 s, with Microsoft Graph not available to Azure CLI.
+The first review, sent at that moment, was cancelled once while the agent prepared Python. The agent repeated it by itself
+and delivered the report 6 minutes after the deployment. With only the identity endpoint, without the package, the budget
+view gave the same answer with live data.
 
 ---
 

@@ -736,7 +736,7 @@ function Invoke-SreCaseDeployment {
         Write-Host "   then in the agent open New chat, type /agent, pick $firstAgent and ask:"
     }
     Write-Host "   $($case.firstPrompt)"
-    if ($case.answersAtOnce) { Write-Host '   If it could not read something, the permissions are still propagating: ask again in 5 minutes.' }
+    if ($case.answersAtOnce) { Write-Host '   If it could not read something, or the run was cancelled, the new agent is still getting ready: ask again in 5 minutes.' }
     if ($existing) {
         Write-Host "`n   Remove this case (the agent stays; keep a role if another case on this agent still uses it):"
     } else {
