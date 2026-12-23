@@ -4,14 +4,15 @@ import itertools
 import json
 import os
 import re
+import threading
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from support import (ARM, AZURE, DFS, EXCLUDED, EXCLUDED_GROUP, FAB, FOREIGN_GROUP, GRAPH, GROUP_NAME, ITEM_GROUP, LIMIT, MAIL, NAME, PAGE, PBI, PERSON, REGION, RID, SUB, VAULT, VIEWS, WORKSPACES, FabricAPI, Page, Response,
-                     bad_joins, files, fixed, folder, group, size, sys, tool, uid)
+                     bad_joins, clock, files, fixed, folder, group, in_chat, size, sys, tool, uid)
 
 UNREAD = ("top_identities", "top_items", "spark_notebooks", "access_by_group", "failed_refreshes", "stale_refreshes", "tenant_settings", "items_unchanged_90_days", "idle_workspaces_on_paid_capacity")
 
@@ -102,12 +103,6 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual((data["status"], data["optional_sources_not_read"]), ("ok", ["onelake", "group_members"]))
         self.assertIn("It is turned off in the configuration of the tool.", page)
 
-    def test_spark_is_asked_only_where_there_is_a_capacity(self):
-        api = FabricAPI("no-capacity")
-        _, _, data = run(api)
-        self.assertEqual({url.split("/")[-3] for url in urls(api) if "/spark/livySessions" in url}, {WORKSPACES[0]})
-        self.assertEqual((data["sources"]["spark"]["status"], data["sources"]["spark"]["note"]), ("ok", "1/1 workspaces read"))
-
     def test_people_are_shown_only_on_request(self):
         api = FabricAPI()
         _, page, data = run(api, identities="visible")
@@ -191,6 +186,37 @@ class RealShapeTests(unittest.TestCase):
         self.assertIn(on, answer["saving_basis"])
         self.assertIn("6 on a capacity that is paused now", data["sources"]["spark"]["note"])
 
+    def spark(self, api, **constants):
+        """The workspaces that were asked for their Spark sessions, and the status and the note of the source."""
+        _, _, data = run(api, constants=constants)
+        return {url.split("/")[-3] for url in urls(api) if "/spark/livySessions" in url}, data["sources"]["spark"]["status"], data["sources"]["spark"]["note"]
+
+    def test_a_workspace_without_capacity_is_not_asked_for_spark_nor_counted(self):
+        on_capacity, results = set(WORKSPACES[:4]), {"paused": ("paused", "0/4 workspaces read \u00b7 4 on a capacity that is paused now"), None: ("ok", "4/4 workspaces read")}
+        lists = (f"{FAB}/workspaces", f"{FAB}/admin/workspaces")
+        for (failure, result), (first, second) in itertools.product(results.items(), (lists, lists[::-1])):  # the two lists arrive in any order
+            with self.subTest(failure=failure, first=first):
+                api, over = FabricAPI(failure), threading.Event()
+                api.free, ask = WORKSPACES[4:], api.request
+
+                def request(method, url, **kwargs):
+                    if url.startswith(second + "?") or url == second:
+                        over.wait(10)
+                    answer = ask(method, url, **kwargs)
+                    if url == first + PAGE:
+                        over.set()
+                    return answer
+                api.request = request
+                self.assertEqual(self.spark(api), (on_capacity, *result))
+        for failure, result in results.items():  # with WORKSPACE_IDS there is only the list of the administrator, and Spark says that they have none
+            api = FabricAPI(failure)
+            api.free = WORKSPACES[4:]
+            self.assertEqual(self.spark(api, WORKSPACE_IDS=WORKSPACES), (set(WORKSPACES), *result))
+        self.assertEqual(self.spark(FabricAPI("no-capacity"), WORKSPACE_IDS=WORKSPACES), ({WORKSPACES[0]}, "ok", "1/1 workspaces read"))
+        api = FabricAPI()
+        api.free = WORKSPACES
+        self.assertEqual(self.spark(api), (set(), "not_applicable", "No workspace on a capacity"))
+
     def test_another_capacity_that_is_paused_does_not_hide_the_saving_of_the_main_one(self):
         api, other = FabricAPI("reservation"), WORKSPACES[5]
         ask = api.request
@@ -235,6 +261,94 @@ class RealShapeTests(unittest.TestCase):
         self.assertEqual((data["sources"]["cross_tenant_auth"]["status"], data["sources"]["cross_tenant_auth"]["note"]),
                          ("error", "No way to sign in worked. The certificate of Key Vault could not be read (HTTP 403). The federated credential was not accepted (AADSTS700027)"))
         self.assertEqual((data["status"], answer["coverage"]["status"], data["headline"]["total_cost"]), ("partial", "partial", None))
+
+
+class SavedReadingTests(unittest.TestCase):
+    """For one hour, the questions of a chat use its last report or question. A second reading would spend the requests that Power BI accepts."""
+
+    def api(self, failure=None):
+        with fixed():  # its yesterday is the one of the chat
+            return FabricAPI(failure)
+
+    @contextmanager
+    def chat(self, api, place="/root/sreagent"):
+        """A chat in its own folder, at 18:37 UTC. It gives the way to call the tool some minutes later."""
+        def ask(minutes=0, constants=None, **call):
+            moment = datetime(2026, 12, 16, 18, 37, 42) + timedelta(minutes=minutes)
+            with clock(*moment.timetuple()[:6]), patch.dict(sys.modules, api.modules()), patch("time.sleep"), in_chat(here, place):
+                return tool(**(constants or {}))(**dict({"operation": "summary", "period": "last_7d"}, **call))
+        with folder() as here, patch.dict(os.environ, {"FABRIC_FINOPS_REPLAY": ""}):
+            yield here, ask
+
+    def test_no_view_loses_anything_when_it_comes_from_a_saved_reading(self):
+        calls = [dict(view=view, limit=limit) for view in VIEWS for limit in (1, 50)]
+        for failure in (None, "reservation", "edges", "gap", "mixed", "paused", "denied", "no-reader", "all-denied"):
+            with self.subTest(failure=failure):
+                api = self.api(failure)
+                with self.chat(api) as (_, ask):
+                    fresh = [ask(data="now", **call) for call in calls]
+                for first in ({"operation": "report"}, {"view": "coverage"}):  # the file of a report, and the one that a question leaves
+                    with self.chat(api) as (_, ask):
+                        ask(**first)
+                        asked = len(api.calls), len(api.scopes)
+                        saved = [ask(minutes=30, **call) for call in calls]
+                        self.assertEqual((len(api.calls), len(api.scopes)), asked)  # not even a token
+                    for call, new, old in zip(calls, fresh, saved):
+                        self.assertEqual((new["read_from"], old["read_from"]), ("fresh", "saved"))
+                        self.assertEqual(dict(old, read_from="fresh"), new, call)
+                        self.assertEqual(old["read_at"], "2026-12-16 18:37 UTC (19:37 Madrid)")
+                        self.assertLessEqual(size(old), LIMIT)
+
+    def test_when_a_question_reads_the_sources_again(self):
+        api = self.api()
+        for place in ("/root/sreagent", "/usr"):
+            with self.chat(api, place) as (_, ask):
+                self.assertEqual([ask(operation="report")["status"], ask(59)["read_from"], ask(61)["read_from"], ask(62)["read_from"]], ["ok", "saved", "fresh", "saved"])
+        cases = (("another period", 0, {}, {"period": "last_14d"}), ("names shown", 0, {}, {"identities": "visible"}), ("names hidden again", 0, {"identities": "visible"}, {}),
+                 ("new data", 0, {}, {"data": "now"}), ("other settings", 0, {}, {"constants": {"WORKSPACE_IDS": WORKSPACES[:1]}}), ("after midnight", 320, {}, {"minutes": 325}),
+                 ("after a demo", 1793, {"operation": "self_test"}, {"minutes": 1794}))  # half past midnight of an 18th: the demo has the same days
+        for name, minutes, first, then in cases:
+            with self.subTest(name), self.chat(api) as (_, ask):
+                self.assertEqual(ask(minutes, **dict({"operation": "report"}, **first))["status"], "ok")
+                self.assertEqual(ask(**dict({"minutes": minutes}, **then))["read_from"], "fresh")
+        with self.chat(api) as (_, ask):  # each chat has its own
+            self.assertEqual(ask()["read_from"], "fresh")
+        for name, damage in (("another version", lambda text: text.replace('"version": "', '"version": "0.')), ("half a file", lambda text: text[:len(text) // 2]), ("no object", lambda text: "[1]")):
+            with self.subTest(name), self.chat(api) as (here, ask):
+                ask()
+                file, = here.iterdir()
+                file.write_text(damage(file.read_text(encoding="utf-8")), encoding="utf-8")
+                self.assertEqual(ask()["read_from"], "fresh")
+        with self.chat(api) as (here, ask), patch("pathlib.Path.write_text", side_effect=OSError("full")):
+            self.assertEqual([ask()["read_from"], ask()["read_from"], list(here.iterdir())], ["fresh", "fresh", []])
+        with fixed(), patch.dict(sys.modules, api.modules()), patch("time.sleep"), folder() as here:  # outside a chat, nothing is kept
+            self.assertEqual([tool()(operation="summary")["read_from"] for _ in range(2)] + list(here.iterdir()), ["fresh", "fresh"])
+
+    def test_the_next_questions_use_the_newest_reading(self):
+        api = self.api()
+        with self.chat(api) as (_, ask):
+            ask(operation="report")
+            api.failure = "gap"  # what the sources say changes after the report
+            before, new = ask(10, view="daily"), ask(20, data="now", view="daily")
+            self.assertNotEqual(new["rows"], before["rows"])
+            self.assertEqual((new["read_from"], new["read_at"]), ("fresh", "2026-12-16 18:57 UTC (19:57 Madrid)"))
+            self.assertEqual(ask(30, view="daily"), dict(new, read_from="saved"))
+            ask(40, operation="report")
+            self.assertEqual(ask(50)["read_at"], "2026-12-16 19:17 UTC (20:17 Madrid)")
+
+    def test_a_question_leaves_no_names_of_people(self):
+        api = self.api()
+        with self.chat(api) as (here, ask):
+            self.assertIn(MAIL, json.dumps(ask(identities="visible", view="people")))
+            self.assertEqual(list(here.iterdir()), [])
+            ask(view="people")
+            file, = here.iterdir()
+            self.assertEqual(file.name, "fabric-finops-last_7d-reading.json")
+            text = file.read_text(encoding="utf-8")
+            self.assertEqual([private for private in (NAME, PERSON, "example.invalid", "fictional-token", group(0)) if private in text], [])
+            shown = ask(operation="report", identities="visible")
+            self.assertIn(MAIL, json.dumps(ask(10, identities="visible", view="people")))
+            self.assertEqual((shown["status"], ask(10, identities="visible")["read_from"], ask(10)["read_from"]), ("ok", "saved", "saved"))
 
 
 class AzureTests(unittest.TestCase):

@@ -6,10 +6,10 @@
 # Live sources, all read-only: Power BI/Fabric admin APIs (activity, workspaces, items, refreshes, settings, access), Spark sessions,
 #   OneLake sizes, group members (Microsoft Graph), Azure Cost Management, Azure Activity Log and public Azure prices.
 # operation="self_test" builds the complete report from SIMULATED data: no network, no identity and no configuration.
-# Read-only: it never pauses, resizes or changes anything. Version 6.1, December 2026
+# Read-only: it never pauses, resizes or changes anything. Version 6.2, December 2026
 
 
-def main(operation: str = "report", period: str = "last_30d", identities: str = "masked", view: str = "overview", limit: int = 15) -> dict:
+def main(operation: str = "report", period: str = "last_30d", identities: str = "masked", view: str = "overview", limit: int = 15, data: str = "recent") -> dict:
     """Microsoft Fabric FinOps and chargeback: the report (HTML + JSON + 2 CSV) or one short answer, from live data. Read-only."""
     import bisect
     import csv
@@ -75,7 +75,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
     }
     # ------------------------------------------------------------------------------------------------
 
-    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.1"
+    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.2"
     FABRIC_API = "https://api.fabric.microsoft.com/v1"
     PBI_API = "https://api.powerbi.com/v1.0/myorg"
     ARM_API = "https://management.azure.com"
@@ -102,7 +102,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
 
     def bounded(out):
         """Final guard. Lists lose their last rows; links, status, period and coverage are never trimmed."""
-        fixed = {"status", "operation", "view", "data_mode", "sharing_mode", "period", "from", "to", "currency", "coverage", "error", "summary", "cost_note", "live_report",
+        fixed = {"status", "operation", "view", "data_mode", "sharing_mode", "period", "from", "to", "currency", "coverage", "error", "summary", "cost_note", "live_report", "read_at", "read_from",
                  "read_only", "transport_capped"}
 
         def lists():
@@ -188,7 +188,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             rows = int(rows)
         if isinstance(rows, bool) or not isinstance(rows, int) or not 1 <= rows <= 50:
             raise ToolError("invalid_parameter", "limit must be a whole number from 1 to 50.")
-        return op, days, visible, chosen, rows
+        return op, days, visible, chosen, rows, option("data", data, ("recent", "now"), "recent") == "now"
 
     def check_configuration():
         """Stop a live run before any network call when the configuration is not complete."""
@@ -210,7 +210,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
     AUTH_MODE = "cross_tenant" if CROSS_TENANT else "same_tenant"
     OWN_IDENTITY_ID = (FEDERATED_APP_CLIENT_ID if CROSS_TENANT else MANAGED_IDENTITY_CLIENT_ID or "").strip().lower()
     try:
-        run_mode, period_key, show_ids, view_key, max_rows = read_parameters()
+        run_mode, period_key, show_ids, view_key, max_rows, read_now = read_parameters()
         demo = run_mode == "self_test"
         # Test hook: build the report from a saved read. It never applies to self_test.
         replay = "" if demo else os.environ.get("FABRIC_FINOPS_REPLAY") or ""
@@ -264,6 +264,143 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
 
     def file_url(name):
         return f"/api/files/tmp/ThreadFiles/{m_tid.group(1)}/{quote(name, safe='')}" if m_tid else str(cwd / name)
+
+    # ================================================================== SHORT ANSWERS (only from the JSON of a reading, so a saved one gives the same as a new one)
+    import hashlib
+    READING = f"fabric-finops-{period_key}-reading.json"  # what a question leaves for the next ones of its chat
+    # A saved reading is good only for the same settings: with other ones, its figures could be of another tenant.
+    SETTINGS = hashlib.sha256(repr([MANAGED_IDENTITY_CLIENT_ID, FEDERATED_APP_CLIENT_ID, TARGET_FABRIC_TENANT_ID, LOCAL_TIMEZONE, SUBSCRIPTION_IDS, WORKSPACE_IDS,
+                                    READ_ONELAKE, READ_GROUP_MEMBERS, AGENT_ACCESS_GROUP]).encode("utf-8")).hexdigest()[:12]
+
+    def cut(text, size=90):
+        text = str(text or "")
+        return text if len(text) <= size else text[: size - 1].rstrip() + "…"
+
+    def last_reading():
+        """The last report or question of this chat with the same period, settings and names, and less than one hour. None: the sources have to be read."""
+        found = []
+        for path in [*cwd.glob("fabric-finops-*-snapshot.json"), cwd / READING] if m_tid else []:
+            try:
+                full = json.loads(path.read_text(encoding="utf-8"))
+                age = (now_utc - P(full["generated_utc"])).total_seconds()
+                same = (full["tool"], full["version"], full["data_mode"], full["chat"]["settings"], full["identities"], full["window_utc"]) == (
+                    TOOL_NAME, TOOL_VERSION, "live", SETTINGS, "visible" if show_ids else "masked", [win0.strftime("%Y-%m-%d"), win1.strftime("%Y-%m-%d")])
+                if same and 0 <= age < 3600:
+                    found.append((age, full))
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+        return min(found, key=lambda x: x[0])[1] if found else None
+
+    def read_on(full, source):
+        """When the data was read, in UTC and in the local time, and whether it is of this call (fresh) or of an earlier one of this chat (saved)."""
+        when, local = P(full["generated_utc"]), ""
+        try:
+            from zoneinfo import ZoneInfo
+            local = f" ({when.astimezone(ZoneInfo(LOCAL_TIMEZONE)):%H:%M} {LOCAL_TIMEZONE.split('/')[-1].replace('_', ' ')})"
+        except Exception:
+            pass  # without time zone data, only UTC
+        return {"read_at": f"{when:%Y-%m-%d %H:%M} UTC{local}", "read_from": source}
+
+    def window(full):
+        end = datetime.strptime(full["window_utc"][1], "%Y-%m-%d") - timedelta(days=1)
+        return {"period": full["period"], "from": full["window_utc"][0], "to": end.strftime("%Y-%m-%d"), "currency": full["currency"]}
+
+    def action_rows(chosen):
+        owner = lambda a: None if a["owner_source"] is None else f"{a['owner']} ({a['owner_source']})" if a["owner"] else a["owner_source"]
+        rows = [{"kind": a["kind"], "title": cut(a["title"], 100), "value": a["value"], "unit": f"{a['unit']}, {a['basis']}" if a["value"] else None, "owner": owner(a)} for a in chosen]
+        return [{k: v for k, v in row.items() if v is not None} for row in rows]
+
+    def overview(full, size):
+        h, chat, split = full["headline"], full["chat"], full["chat"]["chargeback"]
+        shown = [{"workspace": cut(r["workspace"], 60), "total": r["total"], "share_pct": r["share_pct"]} for r in (full["chargeback_by_workspace"] or [])[:min(size, 3)]]
+        out = {"verdict": chat["verdict"], "summary": chat["summary"], **({"cost_note": full["cost_note"]} if full["cost_note"] else {}),
+               "headline": {"cost": h["total_cost"], "on_without_use": h["on_without_use"], "hours_on": h["on_hours"], "time_on_pct": h["uptime_pct"], "used_while_on_pct": h["utilization_pct_while_on"],
+                            "price_per_hour_on": h["hourly_cost_when_on"], "possible_saving_per_month": h["monthly_saving_identified"]},
+               "saving_basis": chat["saving_basis"], "top_actions": action_rows([a for a in full["actions"] if a["basis"] != "alternative"][:min(size, 3)]), "actions_total": len(full["actions"])}
+        if split:
+            out["chargeback"] = {"top": shown, "other_workspaces": round(split["workspaces"] - sum(r["total"] for r in shown), 2), "not_allocated": round(split["total"] - split["workspaces"], 2), "total": split["total"]}
+        else:
+            out["cost_unavailable_reason"] = full["cost_unavailable_reason"]
+        out["reading"] = "Savings are estimates and overlap: never add them up. The chargeback is a model, not an invoice." + chat["caution"]
+        return out
+
+    def rows_answer(rows, not_read="", **extra):
+        """`not_read` explains why there are no rows: the source was not read, which is not the same as zero."""
+        if not_read:
+            return dict(extra, not_read=not_read, rows=[], rows_total=None)
+        return dict(extra, rows=rows[:max_rows], rows_shown=min(len(rows), max_rows), rows_total=len(rows))
+
+    def view_answer(full, name):
+        chat, h, cost_why = full["chat"], full["headline"], full["cost_unavailable_reason"] or ""
+        if name == "overview":
+            return overview(full, max_rows)
+        if name == "actions":
+            return rows_answer(action_rows(full["actions"][:50]), reading="Estimates, not guarantees. They overlap: never add them up.")
+        if name == "meters":
+            return rows_answer([{"meter": cut(m["meter"], 60), "type": m["category"], "quantity": m["quantity"], "unit": m["unit"], "cost": m["cost"], "share_pct": m["share_pct"]} for m in full["meters"]],
+                               not_read=cost_why, total_cost=h["total_cost"])
+        if name == "daily":
+            rows = []
+            for x in reversed(full["cost_daily"]):
+                row = {"date": f"{x['date'][:4]}-{x['date'][4:6]}-{x['date'][6:]}", "hours_on": x["on_hours"], "cost": x["cost"], "cu_h_billed": x["cu_h_billed"], "cu_h_used": x["cu_h_used"]}
+                rows.append(dict(row, **({} if x["activity_complete"] else {"activity": "not read"}), **({} if x["settled"] else {"cost_can_change": True})))
+            return rows_answer(rows, order="newest first")
+        if name == "changes":
+            c_ = full["change"]
+            rows = [{k: v for k, v in m.items() if v is not None and k != "kind"} for m in full["capacity_changes"] or []]
+            return dict({"summary": c_["summary"] if c_ else "The change cannot be explained: it needs the billed cost of the period and of the weeks before."},
+                        **({"compared": {k: c_[k] for k in ("from", "to", "before_from", "before_to", "cost", "cost_before", "delta", "on_hours", "on_hours_before")}, "reasons": c_["reasons"]} if c_ else {}),
+                        **rows_answer(rows, not_read="" if full["capacity_changes"] is not None else "The Activity Log was not read completely: who started, paused or resized the capacity is not known.",
+                                      reading="Rows are what was different from the usual routine. No rows means that nothing was different."))
+        if name == "chargeback":
+            if cost_why:
+                return rows_answer([], not_read=cost_why)
+            split = chat["chargeback"]
+            rows = [{"workspace": cut(r["workspace"], 60), "direct": r["direct"], "unused_share": r["idle_share"], "total": r["total"], "share_pct": r["share_pct"], "operations": r["operations"], "spark_h": r["spark_hours"]}
+                    for r in full["chargeback_by_workspace"] or []]
+            return rows_answer(rows, total_cost=split["total"], workspaces_total=split["workspaces"], not_allocated={cut(n, 70): v for n, v in list(full["chargeback_not_assignable"].items())[:10]},
+                               workspaces_without_cost=split["workspaces_without_cost"], reading="A model, not an invoice. Workspaces plus not allocated add up to the total." + ("" if len(rows) <= max_rows else " Not all workspaces are listed.") + chat["caution"])
+        if name == "capacity":
+            return {"main_capacity": full["focus_capacity"], "hours_on": h["on_hours"], "time_on_pct": h["uptime_pct"], "pause_basis": chat["pause_basis"],
+                    "pause_options": [{"pause_utc": f"{w['pause_hour_utc']:02d}:00", "hours_avoided": w["hours_saved"], "saving_per_month": w["saving_per_month"], "days_with_activity_affected": w["days_with_work_cut"]} for w in full["pause_whatif"]],
+                    "possible_saving_per_month": h["monthly_saving_identified"], "reservation": full["reservation"], "size_options": full["size_scenarios"], "reading": "Pause options replace each other. Check short peaks before any change of size."}
+        if name == "people":
+            p_ = full["people_with_access"]
+            return rows_answer([{"identity": x["identity"], "kind": "person" if x["kind"] == "user" else "app", "operations": x["operations"], "active_days": x["active_days"], "spark_h": x["spark_hours"], "workspaces": [cut(w, 40) for w in x["workspaces"][:2]]} for x in full["top_identities"] or []],
+                               not_read="" if full["top_identities"] is not None else "The Fabric activity was not read: who uses Fabric is not known.", people_with_access=p_["total"], without_recorded_activity=p_["without_activity"], activity_not_known=p_["activity_not_known"],
+                               without_activity_basis=p_["without_activity_basis"], new_accounts=p_["new"])
+        if name == "groups":
+            return rows_answer([{"group": g["group"], "members": g["members"], "active": g["active_members"], "operations": g["member_operations"], "cost_of_its_use": g["member_cost"], "cost_of_what_it_can_open": g["cost_of_accessible_resources"],
+                                 **({"spark_not_read_in": count(g["workspaces_without_spark_data"], "workspace")} if g["workspaces_without_spark_data"] else {}),
+                                 "scope": [cut(f"{r['workspace']} ({r['role']})", 50) for r in g["roles"][:3]] + [cut(f"{i['item']} ({i['permission']})", 50) for i in g["items"][:2]]} for g in full["access_by_group"] or []],
+                               not_read="" if full["access_by_group"] is not None else "The access lists were not read: the groups with access are not known.",
+                               members_read=full["people_with_access"]["group_membership"], reading="A person can belong to several groups: never add groups up.")
+        if name == "items":
+            return rows_answer([{"item": cut(i["item"], 60), "type": i["type"], "workspace": cut(i["workspace"], 40), "operations": i["operations"], "identities": i["identities"]} for i in full["top_items"] or []],
+                               not_read="" if full["top_items"] is not None else "The Fabric activity was not read: the most used items are not known.",
+                               spark=None if full["spark_notebooks"] is None else [{"notebook": cut(n["notebook"], 50), "workspace": cut(n["workspace"], 40), "sessions": n["sessions"], "failed": n["failed"], "hours": n["hours"], "cost": n["cost"]} for n in full["spark_notebooks"][:max_rows]])
+        if name == "governance":
+            listed = lambda key, text: None if full[key] is None else [text(r) for r in full[key][:max_rows]]
+            return {"capacities": listed("capacities", lambda c: {"name": cut(c["name"], 40), "sku": c["sku"], "state": c["state"], "workspaces": c["workspaces"], "finding": c["finding"], "tags": c["tags"]}),
+                    "failed_refreshes": listed("failed_refreshes", lambda r: cut(f"{r['item']} ({r['workspace']}), {r['last'] or 'date not known'}", 90)),
+                    "stale_refreshes": listed("stale_refreshes", lambda r: cut(f"{r['item']} ({r['workspace']}), {r['days']} days", 90)),
+                    "paid_workspaces_without_recorded_activity": listed("idle_workspaces_on_paid_capacity", lambda n: cut(n, 50)), "absence_basis": full["people_with_access"]["without_activity_basis"],
+                    "items_unchanged_90_days": full["items_unchanged_90_days"], "onelake": chat["onelake"], "tenant_settings": listed("tenant_settings", lambda r: f"{cut(r['setting'], 80)}: {'on' if r['enabled'] else 'off'}"),
+                    "reading": "null means that the source was not read."}
+        return rows_answer([{k: v for k, v in (("source", r["name"]), ("status", r["status"]), ("http", r["http"]), ("records", r["count"]), ("note", cut(r["note"], 90) or None)) if v is not None} for r in full["sources"].values()])
+
+    def question(full, **origin):
+        """The complete answer to one question. origin: when the data was read, or that it is simulated."""
+        out = dict({"status": full["status"], "operation": run_mode, "data_mode": full["data_mode"], "view": view_key}, **origin, **window(full), **view_answer(full, view_key), coverage=full["chat"]["coverage"], read_only=True)
+        if view_key == "actions":
+            # Every action is listed; the reasons and the evidence are added in order while the answer fits.
+            for row, a in zip(out["rows"], full["actions"]):
+                row.update(why=cut(a["why"], 230), evidence=cut(a["evidence"], 150))
+                if answer_size(out) > ANSWER_BYTES - 60:
+                    del row["why"], row["evidence"]
+                    out["details"] = "Reasons and evidence are given for the first actions. The report has all of them."
+                    break
+        return bounded(out)
 
     # ================================================================== 1. LIVE READ (read-only requests to approved hosts)
     def collect():
@@ -361,7 +498,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     code = detail.get("errorCode") or (detail.get("error") if isinstance(detail.get("error"), dict) else {}).get("code")
                     if code in ("MissingSubscriptionRegistration", "SubscriptionNotRegistered") and "/providers/Microsoft.Fabric/" in url:
                         return rows, 200, None  # Fabric was never used in this subscription, so it has no capacity.
-                    return rows, st, "CapacityNotActive" if code == "CapacityNotActive" else "Too many requests: run the report again later" if st == 429 else "Read not available"
+                    return rows, st, code if code in ("CapacityNotActive", "WorkspaceHasNoCapacityAssigned") else "Too many requests: run the report again later" if st == 429 else "Read not available"
                 payload = data.get("properties") if body else data
                 if not isinstance(payload, dict) or not isinstance(payload.get(field), list):
                     return rows, st, "Incomplete response"
@@ -449,7 +586,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             src("cross_tenant_auth", "ok" if signed else "error", note=". ".join([f"Signed in with the {way}" if signed else "No way to sign in worked"] + problems))
 
         raw = {"generated_utc": ref_iso, "period_days": days_n, "auth_mode": AUTH_MODE, "read_from": read_period["from"]}
-        on_capacity = {}  # Capacity of each workspace that the identity can open: without one, it has no Spark.
+        own_capacity = {}  # Capacity of each workspace that the identity can open: without one, it has no Spark.
 
         def c_capacities():
             t = time.monotonic()
@@ -486,7 +623,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     err = "Invalid workspace ID"
                     break
                 ids.add(wid.lower())
-                on_capacity[wid.lower()] = (row.get("capacityId") or "").lower()
+                own_capacity[wid.lower()] = (row.get("capacityId") or "").lower()
             if err:
                 src("workspace_discovery", result_status(ids, st, True), st, len(ids),
                     "The list of workspaces is incomplete, so none is read in detail", t)
@@ -598,9 +735,12 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                                 "cap": (s.get("capacityId") or "").lower()})
                 return st, out, err
 
-            sessions, codes, errs, unread = [], Counter(), Counter(), {}
+            sessions, codes, errs, unread, total = [], Counter(), Counter(), {}, len(win)
             with ThreadPoolExecutor(max_workers=8) as ex:
                 for wid, (st, out, err) in zip(win, ex.map(one, win.values())):
+                    if err == "WorkspaceHasNoCapacityAssigned":
+                        total -= 1  # It has no Spark, so it does not count.
+                        continue
                     codes[str(st)] += 1
                     if err:
                         unread[wid] = "paused" if err == "CapacityNotActive" else "error"
@@ -609,12 +749,12 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             raw["livy"] = sessions
             raw["livy_http"] = dict(codes)
             raw["spark_unread"] = unread
-            done = len(win) - len(unread)
-            status = ("not_applicable" if not win else "ok" if done == len(win) else "partial" if done or sessions else
+            done = total - len(unread)
+            status = ("not_applicable" if not total else "ok" if done == total else "partial" if done or sessions else
                       "paused" if set(unread.values()) == {"paused"} else
                       "denied" if codes["401"] or codes["403"] else "error")
             http = next((int(x) for x in ("403", "401", "429", "404", "200") if codes[x]), None)
-            src("spark", status, http, len(sessions), " · ".join([f"{done}/{len(win)} workspaces read" if win else "No workspace on a capacity"] + [f"{n} {reason}" for reason, n in errs.items()]), t)
+            src("spark", status, http, len(sessions), " · ".join([f"{done}/{total} workspaces read" if total else "No workspace on a capacity"] + [f"{n} {reason}" for reason, n in errs.items()]), t)
 
         def c_onelake(items):
             t = time.monotonic()
@@ -969,10 +1109,9 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             return bool(allowed)
 
         def chain_workspace_livy():
-            for w in c_workspaces():
-                on_capacity[w["id"]] = w["capacity_id"]
-            if scope_ready():
-                c_livy([{"id": wid} for wid in sorted(allowed) if on_capacity.get(wid, "not known")])
+            inventory = {w["id"]: w["capacity_id"] for w in c_workspaces()}
+            if scope_ready():  # The inventory can still have the capacity that a workspace had before: it is only for the ones that the identity does not list.
+                c_livy([{"id": wid} for wid in sorted(allowed) if own_capacity.get(wid, inventory.get(wid, "not known"))])
 
         def chain_items_onelake():
             its = c_items()
@@ -1890,13 +2029,13 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         for H in range(17, 24) if pause_evaluable else ():
             saved, conflicts, days_hit = 0.0, 0, 0
             for r in cov_runs:
-                cut = floor_day(r["b"]) + timedelta(hours=H)
-                if r["b"] <= cut:
+                stop = floor_day(r["b"]) + timedelta(hours=H)
+                if r["b"] <= stop:
                     continue
-                st = max(r["a"], cut)
+                st = max(r["a"], stop)
                 saved += (r["b"] - st).total_seconds() / 3600
                 days_hit += 1
-                if (r["last"] and r["last"] > cut):
+                if (r["last"] and r["last"] > stop):
                     conflicts += 1
             whatif.append({"hour": H, "saved_h": saved, "save": saved * hourly, "days": days_hit, "conflicts": conflicts})
         safe = [w for w in whatif if w["conflicts"] == 0 and w["saved_h"] > 0]
@@ -2396,7 +2535,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
 :root{--ink:#0f1f2e;--text:#233444;--muted:#4b5e71;--faint:#5b6f82;--soft:#f5f9f9;--line:#d9e4ea;--line2:#e8eff3;--ctl:#bccbd5;--grid:#d7e2e8;--axis:#b4c6d3;
 --shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px rgba(16,24,40,.06)}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px;scrollbar-color:#C3CCD6 var(--paper);-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--paper);color:var(--text);font:15px/1.5 var(--font);font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--paper);color:var(--text);font:15px/1.5 var(--font);font-variant-numeric:tabular-nums;overflow-wrap:break-word}
 ::selection{background:var(--accent-line);color:var(--ink)}a{color:var(--accent);text-underline-offset:3px}a:hover{color:var(--accent2)}
 button{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.top :focus-visible{outline-color:var(--bar-text)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -2412,7 +2551,7 @@ button{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--accent)
 .hero-in{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px 48px;align-items:start}
 h1{margin:0 0 14px;font-size:clamp(31px,3.3vw,44px);line-height:1.12;font-weight:700;letter-spacing:-.01em;text-wrap:balance}h1,.sh h2,.verdict .w{font-family:var(--display)}
 .lead{margin:0;max-width:64ch;font-size:17.5px;line-height:1.5;color:var(--hmuted);text-wrap:pretty}.lead b{color:var(--hero-text);font-weight:600}.lead+.lead{margin-top:10px}.prov{margin:12px 0 0;max-width:80ch;font-size:14px;color:var(--hmuted)}
-.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.meta span{font-size:12.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--hline);color:var(--hmuted)}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.meta span{max-width:100%;overflow-wrap:anywhere;font-size:12.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--hline);color:var(--hmuted)}
 .meta .sim,.meta .warn{color:var(--sim);border-color:var(--sim-line);font-weight:700}
 .verdict{border-radius:16px;padding:20px 22px;background:var(--veil);border:1px solid var(--hline)}.verdict .k{font-size:13px;font-weight:600;color:var(--hmuted)}
 .verdict .w{display:block;margin-top:2px;font-size:28px;line-height:1.15;font-weight:700}.verdict p{margin:8px 0 0;font-size:14px;color:var(--hmuted)}.verdict p b{color:var(--hero-text)}
@@ -2426,7 +2565,7 @@ h1{margin:0 0 14px;font-size:clamp(31px,3.3vw,44px);line-height:1.12;font-weight
 .kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow);min-width:0}
 .kpi .v{font-size:29px;line-height:1.1;font-weight:700;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}.kpi .v small{font-size:14px;font-weight:600;color:var(--muted);letter-spacing:0;margin-left:4px}
 .kpi .l{margin-top:8px;font-size:13.5px;line-height:1.35;font-weight:600;color:var(--ink)}.kpi .s{margin-top:4px;font-size:12.5px;line-height:1.4;color:var(--muted)}
-.alloc{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline;margin-top:14px;padding:12px 18px;background:#fff;border:1px solid var(--line);border-radius:16px;font-size:14px}.alloc strong{color:var(--ink);font-weight:600}.alloc a{margin-left:auto;font-weight:600}
+.alloc{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline;margin-top:14px;padding:12px 18px;background:#fff;border:1px solid var(--line);border-radius:16px;font-size:14px}.alloc strong{color:var(--ink);font-weight:600}.alloc span{min-width:0;max-width:100%;overflow-wrap:anywhere}.alloc a{margin-left:auto;font-weight:600}
 .secnav{position:sticky;top:0;z-index:20;background:var(--paper);border-bottom:1px solid var(--line);margin-top:22px}
 .secnav .links{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}.secnav .links::-webkit-scrollbar{display:none}.secnav .links.ovf{padding-right:40px;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 44px),transparent)}
 .secnav a{white-space:nowrap;text-decoration:none;color:var(--muted);font-size:13px;font-weight:600;padding:12px 9px 10px;border-bottom:2px solid transparent}
@@ -2490,7 +2629,7 @@ footer{background:var(--bar);color:var(--bar-soft);font-size:12.5px;padding:18px
 ol.actions li{grid-template-columns:30px minmax(0,1fr)}.a-side{grid-column:2;text-align:left}.a-sv{font-size:16px}.a-wh{margin-top:0}.acount{margin-left:0;width:100%}.dc{height:190px;margin-left:36px}.dgrid span{left:-36px}.dbars,.don{gap:0 2px}.don,.dx{margin-left:36px}.dx b{display:none}.mw{min-width:620px}.tl{font-size:11px}.tl-r{grid-template-columns:62px minmax(0,1fr) 40px;gap:0 6px}.tl-h>b{visibility:hidden}.tl-x u{display:none}.heat th:first-child{width:30px}.heat th.x span{display:none}.heat td,.heat th{padding:.5px}
 .tiles{gap:10px}.tiles li{padding:12px 13px}.tiles b{font-size:21px}.tiles.six{grid-template-columns:repeat(2,minmax(0,1fr))}
 table.stk thead{display:none}table.stk,table.stk tbody,table.stk tfoot{display:block;width:100%}table.stk tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;padding:11px 0;border-bottom:1px solid var(--line)}table.stk tr[hidden]{display:none}table.stk tbody tr:last-child,table.stk tfoot tr:last-child{border-bottom:0}
-table.stk td{display:block;border:0;padding:0;text-align:left!important;white-space:normal;background:none!important;min-width:0}table.stk td:first-child,table.stk td.w{grid-column:1/-1;max-width:none;min-width:0}table.stk td:empty{display:none}table.stk td[data-h]:before{content:attr(data-h);display:block;color:var(--muted);font-size:12px;font-weight:400}table.stk td:first-child:before,table.pair td:before{content:none!important}table.stk tfoot tr{border-top:1px solid var(--line2)}
+table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;text-align:left!important;white-space:normal;background:none!important;min-width:0}table.stk td:first-child,table.stk td.w{grid-column:1/-1;max-width:none;min-width:0}table.stk td:empty{display:none}table.stk td[data-h]:before{content:attr(data-h);display:block;color:var(--muted);font-size:12px;font-weight:400}table.stk td:first-child:before,table.pair td:before{content:none!important}table.stk tfoot tr{border-top:1px solid var(--line2)}
 .tw{overflow:visible;background:none}.it{white-space:normal}table.stk .tot td{border:0}table.pair tr{grid-template-columns:minmax(0,1fr) auto}table.pair td:first-child{grid-column:1}table.pair td.n{grid-area:1/2;text-align:right!important}table.pair td.w{color:var(--muted)}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pbtn{transition:none}}
 @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html{scroll-behavior:auto}body{background:#fff;font-size:12.5px}.secnav,.afilter,.pbtn,.btn,.more,.skip{display:none!important}.wrap{max-width:none;padding:0 2mm}a{color:inherit;text-decoration:none}
@@ -3288,7 +3427,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                                    (f"The {len(prow)} most active of {len(humans)}, " if len(humans) > len(prow) else "In ") + "order of operations plus Spark sessions.")
                    + (card("When work happens", chart_week(), "Operations by weekday and hour, in UTC. Darker means more operations.", cls=" mt keep") if work_ev else "")
                    + (card("Most used items", table([("Item", "t"), ("Workspace", "t"), ("Operations", "n"), ("Identities", "n"), ("Type of use", "x"), ("Last (UTC)", "t")], irows, page=10), cls=" mt") if irows else "")
-                   + (card("System identities", table([("Identity", "t"), ("Events", "n"), ("Operations", "x")], nrows), "Fabric and Power BI processes that are not linked to a person. They are not part of the work operations.", cls=" mt") if nrows else ""))
+                   + (card("System identities", table([("Identity", "t"), ("Events", "n"), ("Operations", "w")], nrows), "Fabric and Power BI processes that are not linked to a person. They are not part of the work operations.", cls=" mt") if nrows else ""))
         else:
             who = note(f"<b>The use was not read.</b> The people, apps and items that use Fabric are not known: this is not zero use. {see_fix}", True)
         body.append(section("consumers", "Who uses it", f"Operations in the Fabric activity log ({act_ok} of {days_n} days read) and Spark sessions. Administrative operations and the agent's own reads are left out. "
@@ -3466,8 +3605,10 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
               ("Governance", ["Which refreshes failed, and since when?", "Which paid workspaces have no recorded activity, and how many days were read?", "Which tenant settings affect the cost?",
                               "Which sources could not be read, and what does that change?"])]
         qhtml = "".join(f'<div class="card"><h3>{g}</h3><ul>' + "".join(f'<li><span>{q}</span><button type="button" class="btn" data-copy="{E(q)}" aria-label="Copy: {E(q)}">Copy</button></li>' for q in qs) + "</ul></div>" for g, qs in QS)
-        body.append(section("questions", "Questions for the agent", "Open a new chat, choose <b class=nw>/agent</b> and <b class=nw>fabric-chargeback-live</b>, and paste one. "
-                            + ("In a demo, add “use only the simulated data”." if simulated else "The agent reads the sources again and answers without writing files."), f'<div class="qs">{qhtml}</div>'))
+        pick = "choose <b class=nw>/agent</b> and <b class=nw>fabric-chargeback-live</b>"
+        body.append(section("questions", "Questions for the agent", f"Open a new chat, {pick}, and paste one. In a demo, add “use only the simulated data”." if simulated else
+                            f"Paste one in the chat of this report: for one hour, the agent answers with the same data. In a new chat, {pick} first, and it reads the sources again.",
+                            f'<div class="qs">{qhtml}</div>'))
 
         # ---------------------------------------------------------------- coverage
         SRC_LBL = {"subscriptions": ("Subscriptions", "Azure Resource Manager"), "cost": ("Cost by day and meter", "Azure Cost Management"), "cost_monthly": ("Cost by month", "Azure Cost Management"), "sub_costs": ("Cost by service", "Azure Cost Management"),
@@ -3585,6 +3726,10 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         def r2_or_none(v):
             return None if v is None else r2(v)
 
+        def percent(v):
+            """Share of the cost, with the same decimals as the page."""
+            return round(v / total_cost * 100, 1) if total_cost else None
+
         def iso(k):
             return f"{k[:4]}-{k[4:6]}-{k[6:]}"
 
@@ -3611,7 +3756,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             "focus_capacity": {"name": focus_name, "sku": focus_sku, "region": focus_region, "state": focus.get("state"), "price_per_cu_hour": round(price_cu, 4) if price_cu else None, "price_source": price_src, "public_price_per_cu_hour": round(list_price, 4) if list_price else None, "reservation_suspected": reserved,
                                "auto_suspend_utc": hhmm(susp_times[-1]) if susp_times else None},
             "cost_by_category": {CATS[c][0]: r2(cat_cost[c]) for c in cat_order},
-            "meters": [{"meter": m["name"], "category": CATS[m["cat"]][0], "quantity": round(m["qty"], 2), "unit": "GB-month" if m["cat"] == "storage" else "CU-h", "cost": r2(m["cost"]), "explanation": meter_help(m["name"])}
+            "meters": [{"meter": m["name"], "category": CATS[m["cat"]][0], "quantity": round(m["qty"], 2), "unit": "GB-month" if m["cat"] == "storage" else "CU-h", "cost": r2(m["cost"]), "share_pct": percent(m["cost"]), "explanation": meter_help(m["name"])}
                        for m in sorted(meters.values(), key=lambda m: -m["cost"]) if m["cost"] >= 0.01],
             "cost_daily": [{"date": x["date"], "on_hours": round(x["on_h"], 2) if hours_known else None, "activity_complete": x["date"] in complete_dates, "cost": r2(x["cost"]) if x["date"] in day_cu else None,
                             "cu_h_billed": round(x["billed"], 1) if x["date"] in day_cu else None, "cu_h_used": round(x["consumed"], 1) if x["date"] in day_cu else None,
@@ -3626,7 +3771,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             "reservation": {"evaluable": bool(breakeven), "assessment": be_note, "time_on_pct_settled_days": round(settled_uptime * 100, 1) if hours_known else None, "breakeven_uptime_pct": {f"{y}y": round(b * 100, 1) for y, b in breakeven.items()}, "annual_payg_current": r2(annual_payg_cu) if annual_payg_cu is not None else None,
                             "annual_reservation": {f"{y}y": r2(v) for y, v in annual_res.items()}},
             "size_scenarios": [{"sku": s_["sku"], "avg_load_pct": round(s_["avg_load"] * 100), "peak_day_load_pct": round(s_["peak_load"] * 100), "saving_per_month": r2(s_["save_month"])} for s_ in sizes],
-            "chargeback_by_workspace": [{"workspace": r["name"], "capacity": r["cap"], "operations": r["events"] if use_read else None, "ai_queries": r["ai"] if use_read else None, "spark_hours": r2_or_none(spark_hours(r["spark_h"], r["id"] in allowed)), "direct": r["direct_c"], "idle_share": r["idle_c"], "total": r["total_c"]} for r in cb if r["total_c"] >= 0.01] if cost_ok else None,
+            "chargeback_by_workspace": [{"workspace": r["name"], "capacity": r["cap"], "operations": r["events"] if use_read else None, "ai_queries": r["ai"] if use_read else None, "spark_hours": r2_or_none(spark_hours(r["spark_h"], r["id"] in allowed)), "direct": r["direct_c"], "idle_share": r["idle_c"], "total": r["total_c"], "share_pct": percent(r["total"])} for r in cb if r["total_c"] >= 0.01] if cost_ok else None,
             "chargeback_not_assignable": {n: v for n, _, v in extra_rows} if cost_ok else None,
             "access_by_group": None if not acc_ok else [{"group": g["name"], "workspaces": [ws_label(w) for w in g["ws"]], "roles": [{"workspace": ws_label(w), "role": role} for w, role in g["ws"].items()],
                                  "items": [{"item": v[0], "type": v[1], "workspace": ws_label(k[0]), "permission": v[2]} for k, v in g["items"].items()], "members": g["n_members"], "workspaces_without_spark_data": g["blind"], "active_members": g["active"], "new_members": g["new"],
@@ -3651,17 +3796,13 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             "onelake": {"status": ol_state, "bytes": ol_bytes if ol_ok else None, "objects_complete": len(ol_ok), "objects_targeted": len(targets) if allowed and ol_state != "disabled" else None,
                         "objects": [{"workspace": ws_label(o["ws"]), "item": o["item"], "type": o["type"], "files": o["files"], "bytes": o["bytes"]} for o in ol_ok]},
             "capacity_metrics_app": "found; this tool does not read it" if cm_installed else "not found",
-            "sources": {k: {"status": v.get("status"), "http": v.get("http"), "count": v.get("count"), "note": v.get("note")} for k, v in sources.items()},
+            "sources": {k: {"name": source_name(k)[0], "status": v.get("status"), "http": v.get("http"), "count": v.get("count"), "note": v.get("note")} for k, v in sources.items()},
             "raw_counts": {k: len(v) for k, v in raw.items() if isinstance(v, list) and v}, "analysis_seconds": round(time.monotonic() - t_an, 1),
         }
 
-        # ---------------------------------------------------------------- short answers for the chat
+        # ---------------------------------------------------------------- what the short answers need and the rest of the JSON does not have
         def plain(text):
             return html.unescape(re.sub(r"<[^>]+>", "", text))
-
-        def cut(text, size=90):
-            text = str(text or "")
-            return text if len(text) <= size else text[: size - 1].rstrip() + "…"
 
         together = defaultdict(list)
         for k, v in sources.items():
@@ -3689,104 +3830,18 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             coverage["note"] = cost_left_out
         if left_out_sources:
             coverage["optional_not_read"] = and_list([{"onelake": "OneLake sizes", "group_members": "group members"}[key] for key in left_out_sources])
-        window = {"period": period_label, "from": win0.strftime("%Y-%m-%d"), "to": last_day.strftime("%Y-%m-%d"), "currency": CUR}
-        first = {"status": full["status"], "operation": run_mode, "data_mode": data_mode}
+        full["chat"] = {"settings": SETTINGS, "verdict": v_word, "summary": plain(" ".join(lead + second)), "coverage": coverage, "caution": "".join(" " + x for x in (split_days, spark_bias) if x), "onelake": ol_summary,
+                        "saving_basis": f"Pause one hour after the last activity. {pause_basis[:1].upper() + pause_basis[1:]}.{blind_note}" if pause_evaluable else pause_reason,
+                        "pause_basis": pause_basis + "." + blind_note if pause_evaluable else pause_reason,
+                        "chargeback": {"workspaces": cb_sum_c, "total": total_c, "workspaces_without_cost": len(cb_zero) if direct_total else None} if cost_ok else None}
         demo_note = {"note": f"SIMULATED DATA as of {dmon(gen, ' %Y')}. {DEMO_NOTE}"} if demo else {}
-        cb_rows = [{"workspace": cut(r["workspace"], 60), "total": r["total"], "share_pct": round(r["total"] / total_cost * 100, 1) if total_cost else None} for r in full["chargeback_by_workspace"] or []]
-
-        def action_rows(chosen):
-            owner = lambda a: None if a["owner_source"] is None else f"{a['owner']} ({a['owner_source']})" if a["owner"] else a["owner_source"]
-            rows = [{"kind": a["kind"], "title": cut(a["title"], 100), "value": a["value"], "unit": f"{a['unit']}, {a['basis']}" if a["value"] else None, "owner": owner(a)} for a in chosen]
-            return [{k: v for k, v in row.items() if v is not None} for row in rows]
-
-        def overview(size):
-            h = full["headline"]
-            shown = cb_rows[:min(size, 3)]
-            out = {"verdict": v_word, "summary": plain(" ".join(lead + second)), **({"cost_note": full["cost_note"]} if full["cost_note"] else {}),
-                   "headline": {"cost": h["total_cost"], "on_without_use": h["on_without_use"], "hours_on": h["on_hours"], "time_on_pct": h["uptime_pct"], "used_while_on_pct": h["utilization_pct_while_on"],
-                                "price_per_hour_on": h["hourly_cost_when_on"], "possible_saving_per_month": h["monthly_saving_identified"]},
-                   "saving_basis": f"Pause one hour after the last activity. {pause_basis[:1].upper() + pause_basis[1:]}.{blind_note}" if pause_evaluable else pause_reason,
-                   "top_actions": action_rows([a for a in full["actions"] if a["basis"] != "alternative"][:min(size, 3)]), "actions_total": len(actions)}
-            if cost_ok:
-                out["chargeback"] = {"top": shown, "other_workspaces": round(cb_sum_c - sum(r["total"] for r in shown), 2), "not_allocated": round(total_c - cb_sum_c, 2), "total": total_c}
-            else:
-                out["cost_unavailable_reason"] = cost_why
-            out["reading"] = "Savings are estimates and overlap: never add them up. The chargeback is a model, not an invoice." + "".join(" " + x for x in (split_days, spark_bias) if x)
-            return out
-
-        def rows_answer(rows, not_read="", **extra):
-            """`not_read` explains why there are no rows: the source was not read, which is not the same as zero."""
-            if not_read:
-                return dict(extra, not_read=not_read, rows=[], rows_total=None)
-            return dict(extra, rows=rows[:max_rows], rows_shown=min(len(rows), max_rows), rows_total=len(rows))
-
-        def view_answer(name):
-            if name == "overview":
-                return overview(max_rows)
-            if name == "actions":
-                return rows_answer(action_rows(full["actions"][:50]), reading="Estimates, not guarantees. They overlap: never add them up.")
-            if name == "meters":
-                return rows_answer([{"meter": cut(m["meter"], 60), "type": m["category"], "quantity": m["quantity"], "unit": m["unit"], "cost": m["cost"], "share_pct": round(m["cost"] / total_cost * 100, 1) if total_cost else None} for m in full["meters"]],
-                                   not_read="" if cost_ok else cost_why, total_cost=full["headline"]["total_cost"])
-            if name == "daily":
-                rows = []
-                for x in reversed(full["cost_daily"]):
-                    row = {"date": f"{x['date'][:4]}-{x['date'][4:6]}-{x['date'][6:]}", "hours_on": x["on_hours"], "cost": x["cost"], "cu_h_billed": x["cu_h_billed"], "cu_h_used": x["cu_h_used"]}
-                    rows.append(dict(row, **({} if x["activity_complete"] else {"activity": "not read"}), **({} if x["settled"] else {"cost_can_change": True})))
-                return rows_answer(rows, order="newest first")
-            if name == "changes":
-                c_ = full["change"]
-                rows = [{k: v for k, v in m.items() if v is not None and k != "kind"} for m in full["capacity_changes"] or []]
-                return dict({"summary": c_["summary"] if c_ else "The change cannot be explained: it needs the billed cost of the period and of the weeks before."},
-                            **({"compared": {k: c_[k] for k in ("from", "to", "before_from", "before_to", "cost", "cost_before", "delta", "on_hours", "on_hours_before")}, "reasons": c_["reasons"]} if c_ else {}),
-                            **rows_answer(rows, not_read="" if hours_known else "The Activity Log was not read completely: who started, paused or resized the capacity is not known.",
-                                          reading="Rows are what was different from the usual routine. No rows means that nothing was different."))
-            if name == "chargeback":
-                rows = [{"workspace": cut(r["workspace"], 60), "direct": r["direct"], "unused_share": r["idle_share"], "total": r["total"], "share_pct": c["share_pct"], "operations": r["operations"], "spark_h": r["spark_hours"]} for r, c in zip(full["chargeback_by_workspace"] or [], cb_rows)]
-                shown = rows[:max_rows]
-                if not cost_ok:
-                    return rows_answer([], not_read=cost_why)
-                return rows_answer(rows, total_cost=total_c, workspaces_total=cb_sum_c, not_allocated={cut(n, 70): v for n, v in list(full["chargeback_not_assignable"].items())[:10]},
-                                   workspaces_without_cost=len(cb_zero) if direct_total else None, reading="A model, not an invoice. Workspaces plus not allocated add up to the total." + ("" if len(shown) == len(rows) else " Not all workspaces are listed.") + "".join(" " + x for x in (split_days, spark_bias) if x))
-            if name == "capacity":
-                res_ = full["reservation"]
-                return {"main_capacity": full["focus_capacity"], "hours_on": full["headline"]["on_hours"], "time_on_pct": full["headline"]["uptime_pct"], "pause_basis": pause_basis + "." + blind_note if pause_evaluable else pause_reason,
-                        "pause_options": [{"pause_utc": f"{w['pause_hour_utc']:02d}:00", "hours_avoided": w["hours_saved"], "saving_per_month": w["saving_per_month"], "days_with_activity_affected": w["days_with_work_cut"]} for w in full["pause_whatif"]],
-                        "possible_saving_per_month": full["headline"]["monthly_saving_identified"], "reservation": res_, "size_options": full["size_scenarios"], "reading": "Pause options replace each other. Check short peaks before any change of size."}
-            if name == "people":
-                p_ = full["people_with_access"]
-                return rows_answer([{"identity": x["identity"], "kind": "person" if x["kind"] == "user" else "app", "operations": x["operations"], "active_days": x["active_days"], "spark_h": x["spark_hours"], "workspaces": [cut(w, 40) for w in x["workspaces"][:2]]} for x in full["top_identities"] or []],
-                                   not_read="" if use_read or spark_read else "The Fabric activity was not read: who uses Fabric is not known.", people_with_access=p_["total"], without_recorded_activity=p_["without_activity"], activity_not_known=p_["activity_not_known"], without_activity_basis=p_["without_activity_basis"], new_accounts=p_["new"])
-            if name == "groups":
-                return rows_answer([{"group": g["group"], "members": g["members"], "active": g["active_members"], "operations": g["member_operations"], "cost_of_its_use": g["member_cost"], "cost_of_what_it_can_open": g["cost_of_accessible_resources"],
-                                     **({"spark_not_read_in": count(g["workspaces_without_spark_data"], "workspace")} if g["workspaces_without_spark_data"] else {}),
-                                     "scope": [cut(f"{r['workspace']} ({r['role']})", 50) for r in g["roles"][:3]] + [cut(f"{i['item']} ({i['permission']})", 50) for i in g["items"][:2]]} for g in full["access_by_group"] or []],
-                                   not_read="" if acc_ok else "The access lists were not read: the groups with access are not known.",
-                                   members_read=full["people_with_access"]["group_membership"], reading="A person can belong to several groups: never add groups up.")
-            if name == "items":
-                return rows_answer([{"item": cut(i["item"], 60), "type": i["type"], "workspace": cut(i["workspace"], 40), "operations": i["operations"], "identities": i["identities"]} for i in full["top_items"] or []],
-                                   not_read="" if use_read else "The Fabric activity was not read: the most used items are not known.",
-                                   spark=None if not spark_read else [{"notebook": cut(n["notebook"], 50), "workspace": cut(n["workspace"], 40), "sessions": n["sessions"], "failed": n["failed"], "hours": n["hours"], "cost": n["cost"]} for n in full["spark_notebooks"][:max_rows]])
-            if name == "governance":
-                return {"capacities": [{"name": cut(c["name"], 40), "sku": c["sku"], "state": c["state"], "workspaces": c["workspaces"], "finding": c["finding"], "tags": c["tags"]} for c in full["capacities"][:max_rows]] if full["capacities"] is not None else None,
-                        "failed_refreshes": None if full["failed_refreshes"] is None else [cut(f"{r['item']} ({r['workspace']}), {r['last'] or 'date not known'}", 90) for r in full["failed_refreshes"][:max_rows]],
-                        "stale_refreshes": None if full["stale_refreshes"] is None else [cut(f"{r['item']} ({r['workspace']}), {r['days']} days", 90) for r in full["stale_refreshes"][:max_rows]],
-                        "paid_workspaces_without_recorded_activity": [cut(n, 50) for n in (full["idle_workspaces_on_paid_capacity"] or [])[:max_rows]] if absence_ok else None, "absence_basis": full["people_with_access"]["without_activity_basis"],
-                        "items_unchanged_90_days": full["items_unchanged_90_days"], "onelake": ol_summary, "tenant_settings": None if full["tenant_settings"] is None else [f"{cut(r['setting'], 80)}: {'on' if r['enabled'] else 'off'}" for r in full["tenant_settings"][:max_rows]],
-                        "reading": "null means that the source was not read."}
-            return rows_answer([{k: v for k, v in (("source", source_name(k_)[0]), ("status", v_["status"]), ("http", v_["http"]), ("records", v_["count"]), ("note", cut(v_["note"], 90) or None)) if v is not None} for k_, v_ in full["sources"].items()])
-
         if run_mode == "summary" or view_key != "overview":
-            out = dict(first, view=view_key, **demo_note, **window, **view_answer(view_key), coverage=coverage, read_only=True)
-            if view_key == "actions":
-                # Every action is listed; the reasons and the evidence are added in order while the answer fits.
-                for row, a in zip(out["rows"], full["actions"]):
-                    row.update(why=cut(a["why"], 230), evidence=cut(a["evidence"], 150))
-                    if answer_size(out) > ANSWER_BYTES - 60:
-                        del row["why"], row["evidence"]
-                        out["details"] = "Reasons and evidence are given for the first actions. The report has all of them."
-                        break
-            return bounded(out)
+            if m_tid and not simulated and not show_ids:
+                try:  # The next questions of this chat use this reading. It has no names of people.
+                    (cwd / READING).write_text(json.dumps(dict(full, operation=run_mode), ensure_ascii=False, default=str), encoding="utf-8")
+                except OSError:
+                    pass
+            return question(full, **(demo_note if simulated else read_on(full, "fresh")))
         stem = f"fabric-finops-{'simulated-' if simulated else ''}{stamp}"
         base = next(name for name in (stem + (f"-{n}" if n else "") for n in range(1000)) if not (cwd / f"{name}.html").exists())
         files = {"report_url": (f"{base}.html", html_doc.encode("utf-8")), "snapshot_url": (f"{base}-snapshot.json", json.dumps(dict(full, operation=run_mode), ensure_ascii=False, indent=1, default=str).encode("utf-8")),
@@ -3794,7 +3849,8 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         for name, data in files.values():
             (cwd / name).write_bytes(data)
         urls = {key: file_url(name) for key, (name, _) in files.items()}
-        answer = dict(first, sharing_mode="native_ui" if m_tid else "local_files", **urls, **demo_note, **window, **overview(max_rows), coverage=coverage, read_only=True)
+        answer = dict({"status": full["status"], "operation": run_mode, "data_mode": data_mode}, sharing_mode="native_ui" if m_tid else "local_files", **urls, **demo_note, **window(full),
+                      **overview(full, max_rows), coverage=coverage, read_only=True)
         if m_tid and not show_ids:
             # The same report for the portal. It is an extra, and only without people: everybody who can open the agent can read it there.
             # The file is a path of the workspace, because SaveReport does not find an absolute one.
@@ -3812,7 +3868,8 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         return bounded(answer)
 
     try:
-        return build(simulate() if demo else replayed or collect())
+        last = last_reading() if run_mode == "summary" and not simulated and not read_now else None
+        return question(last, **read_on(last, "saved")) if last else build(simulate() if demo else replayed or collect())
     except ToolError as exc:
         return failure(exc.code, exc.message)
     except OSError as exc:

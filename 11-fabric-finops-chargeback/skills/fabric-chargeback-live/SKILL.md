@@ -8,7 +8,7 @@ tools:
 # Microsoft Fabric FinOps and chargeback
 
 ## Goal
-Tell the owner of the Fabric bill what Microsoft Fabric costs, why, who uses it and what to do first. Every figure is read from the tenant in that moment: the tenant of the agent, or another one reached cross-tenant.
+Tell the owner of the Fabric bill what Microsoft Fabric costs, why, who uses it and what to do first. Every figure is read live from the tenant: the tenant of the agent, or another one reached cross-tenant.
 
 The report covers:
 - **Verdict and summary**: the cost of the closed days, the hours on, how much of what was paid for was used, why the cost changed and the possible saving.
@@ -31,7 +31,7 @@ The report covers:
 ## Required tool
 Use only `generate-fabric-chargeback-report`, one call at a time. `ListReports` and `SaveReport` are only for the report in the portal (see Output).
 - Full report or files: `{"operation": "report"}`, with `period` `last_30d` (default), `last_14d` or `last_7d`.
-- Questions use `operation="summary"` with the matching `view` (no files are written):
+- Questions use `operation="summary"` with the matching `view` (they give no files):
   - "How much does Fabric cost?", "Are we doing well?" -> `overview`;
   - "What should we do first?", "Who must do it?" -> `actions`;
   - "Why did the cost go up?", "Who resized the capacity?", "Who left it on?" -> `changes`;
@@ -44,7 +44,8 @@ Use only `generate-fabric-chargeback-report`, one call at a time. `ListReports` 
   - "Which reports or notebooks are used most?", "Which notebooks fail?" -> `items`;
   - "Which refreshes fail?", "Which capacities or settings are a risk?" -> `governance`;
   - "Is the data complete?" -> `coverage`.
-- Every call reads all the sources again, and usually takes one or two minutes. Use one view for each question, and the figures of an answer that you already have. The activity API of Power BI accepts 200 requests an hour, and one call with 30 days can use more than half of them: do not repeat a call to check a figure.
+- A report always reads all the sources, and usually takes one or two minutes. For one hour, the questions of the same chat use the data of its last report or question. So ask with the `period` and the `identities` of that report, unless the user wants other ones: with another period, the sources are read again. Use one view for each question, and the figures of an answer that you already have.
+- `data="now"` makes a question read the sources again. Use it only when the user asks for new data, says that something has changed (a role, a setting, the capacity is on now) or asks again for something that was not read. Never use it to check a figure: the activity API of Power BI accepts 200 requests an hour, and one reading of 30 days can use more than half of them.
 - When the limit of requests was reached, or the capacity is paused now, do not call again to try: say what the answer has and repeat `how_to_fix`.
 - `limit` (1-50) sets the rows of a view.
 - `identities` stays `masked`. Use `visible` only when the user asks for the names **and** says that the recipient is authorized.
@@ -97,6 +98,8 @@ For `report`, answer on one screen. The detail is in the files:
 7. One closing line that offers the rest: why the cost changed, the pause, size and reservation options, the use by group, or all the actions (`actions_total`).
 
 Give the rest only when the user asks for it, with the matching `view`.
+
+When `read_from` is `saved`, say in one line what time the data is from (`read_at`, with the local time if it is there) and that you can read it again.
 
 For `changes`: the `summary`, one line per reason with its money, and one line per row with when, what and who. If there are no rows, say that the starts and pauses followed the usual routine.
 

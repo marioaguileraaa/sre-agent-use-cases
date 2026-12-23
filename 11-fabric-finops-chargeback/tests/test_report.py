@@ -7,10 +7,9 @@ import json
 import re
 import tokenize
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from support import (CAPACITY, LIMIT, LINKS, MAIL, ROOT, SOURCE, TOOL, VIEWS, FabricAPI, Page, bad_joins, clock, files, folder, load, offline, replay, size, small_read, sys, tool, uid)
+from support import (CAPACITY, LIMIT, LINKS, MAIL, ROOT, SOURCE, THREAD, TOOL, VIEWS, FabricAPI, Page, bad_joins, clock, files, folder, in_chat, load, offline, replay, size, small_read, sys, tool, uid)
 
 
 def visible(text):
@@ -20,7 +19,7 @@ def visible(text):
 class ContractTests(unittest.TestCase):
     def test_signature_and_constants(self):
         self.assertEqual([(p.name, p.default) for p in inspect.signature(load()).parameters.values()],
-                         [("operation", "report"), ("period", "last_30d"), ("identities", "masked"), ("view", "overview"), ("limit", 15)])
+                         [("operation", "report"), ("period", "last_30d"), ("identities", "masked"), ("view", "overview"), ("limit", 15), ("data", "recent")])
         # deploy.ps1 and the tests write one line for each constant
         for name in ("MANAGED_IDENTITY_CLIENT_ID", "FEDERATED_APP_CLIENT_ID", "TARGET_FABRIC_TENANT_ID", "CROSS_TENANT_CERT_KEYVAULT_URL", "CROSS_TENANT_CERT_NAME", "LOCAL_TIMEZONE",
                      "SUBSCRIPTION_IDS", "WORKSPACE_IDS", "READ_ONELAKE", "READ_GROUP_MEMBERS", "AGENT_ACCESS_GROUP", "READ_SECONDS"):
@@ -61,7 +60,7 @@ class ContractTests(unittest.TestCase):
         main = load()
         cases = (({"operation": "delete"}, "operation must be one of: report, summary, self_test."), ({"period": "last_90d"}, "period must be one of"), ({"identities": "everyone"}, "masked, visible"),
                  ({"operation": "summary", "view": "all"}, "view must be one of"), ({"view": "meters"}, "operation=summary"), ({"limit": 0}, "1 to 50"), ({"limit": 51}, "1 to 50"),
-                 ({"limit": True}, "1 to 50"), ({"limit": "many"}, "1 to 50"), ({"operation": 7}, "operation must be one of"))
+                 ({"limit": True}, "1 to 50"), ({"limit": "many"}, "1 to 50"), ({"operation": 7}, "operation must be one of"), ({"operation": "summary", "data": "fresh"}, "data must be one of: recent, now."))
         with offline():
             for call, text in cases:
                 with self.subTest(call=call):
@@ -271,24 +270,13 @@ class LookTests(unittest.TestCase):
 
 
 class AnswerTests(unittest.TestCase):
-    THREAD = "0b6f2a3c-1d4e-4f50-8a9b-0c1d2e3f4a5b"
-
     def check(self, answer):
         self.assertLessEqual(size(answer), LIMIT)
         self.assertEqual(list(answer)[:3], ["status", "operation", "data_mode"])
         self.assertTrue(answer["period"] and answer["coverage"]["activity_days_read"] and answer["read_only"])
 
-    def in_chat(self, here, place="/root/sreagent"):
-        """The folder of a chat, as the platform names it in the two places where a tool can run."""
-        thread = self.THREAD
-
-        class Thread(type(Path())):
-            def as_posix(self):
-                return f"{place}/terminalRoot/tmp/ThreadFiles/{thread}"
-        return patch("pathlib.Path.cwd", return_value=Thread(here))
-
     def test_every_view_of_the_demo_fits_and_writes_no_files(self):
-        with folder() as here, offline():
+        with folder() as here, offline(), in_chat(here):
             main = load()
             for period, view, limit in itertools.product(("last_30d", "last_7d"), VIEWS[1:], (1, 50)):
                 with self.subTest(period=period, view=view, limit=limit):
@@ -302,7 +290,7 @@ class AnswerTests(unittest.TestCase):
             self.assertFalse(list(here.iterdir()))
 
     def test_the_answer_of_a_report_has_what_a_short_answer_needs(self):
-        with folder() as here, offline(), clock(2026, 12, 22, 9, 30, 0), self.in_chat(here):
+        with folder() as here, offline(), clock(2026, 12, 22, 9, 30, 0), in_chat(here):
             answer = load()(operation="self_test")
             self.check(answer)
             self.assertEqual(list(answer)[3:8], ["sharing_mode", *LINKS])
@@ -316,20 +304,20 @@ class AnswerTests(unittest.TestCase):
             live = answer["live_report"]
             self.assertEqual((live["name"], live["description"]), ("Fabric FinOps report, last 30 days (fabric-chargeback-live, simulated data)",
                                                                    "Microsoft Fabric FinOps report with SIMULATED data, made by generate-fabric-chargeback-report. Each demo updates it."))
-            self.assertRegex(live["file"], rf"^tmp/ThreadFiles/{self.THREAD}/fabric-finops-simulated-[\w-]+-live\.html$")  # SaveReport only finds a path of the workspace
+            self.assertRegex(live["file"], rf"^tmp/ThreadFiles/{THREAD}/fabric-finops-simulated-[\w-]+-live\.html$")  # SaveReport only finds a path of the workspace
             page = (here / live["file"].rsplit("/", 1)[1]).read_text(encoding="utf-8")
             self.assertIn("nonce-{REPORT_NONCE}", page)
             self.assertNotRegex(re.sub(r"(?s)<(script|style)\b.*?</\1>", "", page), r"<[^>]+\sstyle=")
             self.assertEqual(len(list(here.iterdir())), 5)
-            with self.in_chat(here, "/usr"):
-                self.assertEqual(load()(operation="self_test")["live_report"]["file"].split("fabric-finops-")[0], f"tmp/ThreadFiles/{self.THREAD}/")
+            with in_chat(here, "/usr"):
+                self.assertEqual(load()(operation="self_test")["live_report"]["file"].split("fabric-finops-")[0], f"tmp/ThreadFiles/{THREAD}/")
             # with people visible it stays out of the portal, where everybody who can open the agent would read it
             shown = load()(operation="self_test", identities="visible")
             self.assertNotIn("live_report", shown)
             self.assertEqual(len(list(here.glob("*-live.html"))), 2)
 
     def test_a_failure_with_the_portal_never_loses_the_report(self):
-        with folder() as here, offline(), self.in_chat(here), patch("pathlib.Path.write_text", side_effect=OSError("full")):
+        with folder() as here, offline(), in_chat(here), patch("pathlib.Path.write_text", side_effect=OSError("full")):
             answer = load()(operation="self_test")
         self.assertEqual((answer["status"], "live_report" in answer), ("ok", False))
 
@@ -367,12 +355,12 @@ class AnswerTests(unittest.TestCase):
             raw["events"] += [{"t": "2026-12-15T10:00:00Z", "u": f"user{n}@example.invalid", "a": "ViewReport", "itt": "Report", "it": f"{long_name}{n}", "wsid": uid(n)}] * 3
         raw["sources"].update({f"token_{key}": {"status": "error", "note": "Could not get the read credential"} for key in ("fab", "pbi", "arm", "sto", "gr")})
         with folder() as here:
-            with self.in_chat(here):
+            with in_chat(here):
                 answer = replay(raw, limit=50)
             self.check(answer)
             self.assertEqual(list(answer)[3:8], ["sharing_mode", *LINKS])
             for key in LINKS:
-                self.assertRegex(answer[key], rf"^/api/files/tmp/ThreadFiles/{self.THREAD}/fabric-finops-[\w.-]+$")
+                self.assertRegex(answer[key], rf"^/api/files/tmp/ThreadFiles/{THREAD}/fabric-finops-[\w.-]+$")
                 self.assertTrue((here / answer[key].rsplit("/", 1)[1]).exists())
             self.assertIn("live_report", answer)
             capped = 0

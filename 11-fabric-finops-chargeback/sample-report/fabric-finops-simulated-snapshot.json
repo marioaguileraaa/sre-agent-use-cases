@@ -2,7 +2,7 @@
  "status": "ok",
  "data_mode": "synthetic",
  "tool": "generate-fabric-chargeback-report",
- "version": "6.1",
+ "version": "6.2",
  "optional_sources_not_read": [],
  "note": "Simulated data as of 18 Dec 2026. This demo includes the two optional sources: OneLake sizes and the members of each group.",
  "auth_mode": "none (simulated data)",
@@ -142,6 +142,7 @@
    "quantity": 18747.31,
    "unit": "CU-h",
    "cost": 4124.41,
+   "share_pct": 74.2,
    "explanation": "Capacity that was on and that no work used. Fabric bills the whole capacity while it is on."
   },
   {
@@ -150,6 +151,7 @@
    "quantity": 1903.6,
    "unit": "CU-h",
    "cost": 418.79,
+   "share_pct": 7.5,
    "explanation": "Reports, queries and model refreshes."
   },
   {
@@ -158,6 +160,7 @@
    "quantity": 1415.46,
    "unit": "CU-h",
    "cost": 311.4,
+   "share_pct": 5.6,
    "explanation": "Notebooks, Spark jobs and lakehouse loads."
   },
   {
@@ -166,6 +169,7 @@
    "quantity": 960.1,
    "unit": "CU-h",
    "cost": 211.22,
+   "share_pct": 3.8,
    "explanation": "Warehouse queries and SQL queries on lakehouses."
   },
   {
@@ -174,6 +178,7 @@
    "quantity": 5645.68,
    "unit": "GB-month",
    "cost": 138.32,
+   "share_pct": 2.5,
    "explanation": "Data stored in OneLake."
   },
   {
@@ -182,6 +187,7 @@
    "quantity": 458.44,
    "unit": "CU-h",
    "cost": 100.86,
+   "share_pct": 1.8,
    "explanation": "Real-time database: running time and queries."
   },
   {
@@ -190,6 +196,7 @@
    "quantity": 411.57,
    "unit": "CU-h",
    "cost": 90.54,
+   "share_pct": 1.6,
    "explanation": "Copilot, data agents and other AI features."
   },
   {
@@ -198,6 +205,7 @@
    "quantity": 328.57,
    "unit": "CU-h",
    "cost": 72.29,
+   "share_pct": 1.3,
    "explanation": "Copy steps in pipelines."
   },
   {
@@ -206,6 +214,7 @@
    "quantity": 177.12,
    "unit": "CU-h",
    "cost": 38.97,
+   "share_pct": 0.7,
    "explanation": "Reads and writes in OneLake."
   },
   {
@@ -214,6 +223,7 @@
    "quantity": 130.65,
    "unit": "CU-h",
    "cost": 28.74,
+   "share_pct": 0.5,
    "explanation": "Running and coordinating pipelines."
   },
   {
@@ -222,6 +232,7 @@
    "quantity": 107.59,
    "unit": "CU-h",
    "cost": 23.67,
+   "share_pct": 0.4,
    "explanation": "Reads and writes in OneLake."
   }
  ],
@@ -966,7 +977,8 @@
    "spark_hours": 61.43,
    "direct": 378.85,
    "idle_share": 1278.6,
-   "total": 1657.45
+   "total": 1657.45,
+   "share_pct": 29.8
   },
   {
    "workspace": "Sales Analytics",
@@ -976,7 +988,8 @@
    "spark_hours": 4.55,
    "direct": 271.67,
    "idle_share": 916.86,
-   "total": 1188.53
+   "total": 1188.53,
+   "share_pct": 21.4
   },
   {
    "workspace": "Marketing Insights",
@@ -986,7 +999,8 @@
    "spark_hours": 9.7,
    "direct": 224.93,
    "idle_share": 759.12,
-   "total": 984.05
+   "total": 984.05,
+   "share_pct": 17.7
   },
   {
    "workspace": "Supply Chain",
@@ -996,7 +1010,8 @@
    "spark_hours": 0.0,
    "direct": 207.09,
    "idle_share": 698.93,
-   "total": 906.02
+   "total": 906.02,
+   "share_pct": 16.3
   },
   {
    "workspace": "Finance Reporting",
@@ -1006,7 +1021,8 @@
    "spark_hours": 3.28,
    "direct": 137.42,
    "idle_share": 463.8,
-   "total": 601.22
+   "total": 601.22,
+   "share_pct": 10.8
   }
  ],
  "chargeback_not_assignable": {
@@ -3008,114 +3024,133 @@
  "capacity_metrics_app": "found; this tool does not read it",
  "sources": {
   "subscriptions": {
+   "name": "Subscriptions",
    "status": "ok",
    "http": null,
    "count": 1,
    "note": null
   },
   "cost": {
+   "name": "Cost by day and meter",
    "status": "ok",
    "http": null,
    "count": 484,
    "note": "1/1 subscriptions complete."
   },
   "cost_monthly": {
+   "name": "Cost by month",
    "status": "ok",
    "http": null,
    "count": 21,
    "note": "1/1 subscriptions complete."
   },
   "sub_costs": {
+   "name": "Cost by service",
    "status": "ok",
    "http": null,
    "count": 8,
    "note": "1/1 subscriptions complete."
   },
   "arm": {
+   "name": "Capacities in the subscriptions",
    "status": "ok",
    "http": null,
    "count": 2,
    "note": "1/1 subscriptions complete."
   },
   "activity_log": {
+   "name": "Starts, pauses and changes",
    "status": "ok",
    "http": null,
    "count": 88,
    "note": "1/1 subscriptions complete."
   },
   "prices": {
+   "name": "Public prices",
    "status": "ok",
    "http": null,
    "count": 3,
    "note": "1/1 regions complete"
   },
   "workspace_discovery": {
+   "name": "Workspaces that the identity can open",
    "status": "ok",
    "http": null,
    "count": 8,
    "note": null
   },
   "capacities": {
+   "name": "Fabric capacities",
    "status": "ok",
    "http": null,
    "count": 3,
    "note": null
   },
   "workspaces": {
+   "name": "Workspaces",
    "status": "ok",
    "http": null,
    "count": 8,
    "note": null
   },
   "items": {
+   "name": "Items",
    "status": "ok",
    "http": null,
    "count": 48,
    "note": null
   },
   "activity": {
+   "name": "Activity log",
    "status": "ok",
    "http": null,
    "count": 5341,
    "note": "27/27 days read · Fabric keeps 27 closed days"
   },
   "refreshables": {
+   "name": "Refreshes",
    "status": "ok",
    "http": null,
    "count": 6,
    "note": null
   },
   "tenant_settings": {
+   "name": "Tenant settings",
    "status": "ok",
    "http": null,
    "count": 9,
    "note": null
   },
   "spark": {
+   "name": "Spark sessions",
    "status": "ok",
    "http": null,
    "count": 374,
    "note": "7/7 workspaces read"
   },
   "access_workspaces": {
+   "name": "Workspace access",
    "status": "ok",
    "http": null,
    "count": 21,
    "note": "8/8 workspaces read."
   },
   "access_items": {
+   "name": "Item access",
    "status": "ok",
    "http": null,
    "count": 2,
    "note": "8/8 workspaces scanned"
   },
   "onelake": {
+   "name": "OneLake sizes",
    "status": "ok",
    "http": null,
    "count": 9,
    "note": "9/9 items read · names and sizes only"
   },
   "group_members": {
+   "name": "Group members",
    "status": "ok",
    "http": null,
    "count": 29,
@@ -3144,5 +3179,24 @@
   "refreshables": 6
  },
  "analysis_seconds": 0.0,
+ "chat": {
+  "settings": "d4afcb46c197",
+  "verdict": "Action required",
+  "summary": "In this simulation, Microsoft Fabric cost 5,559.20 USD in the last 30 closed days. The F64 capacity was on for 382 hours (53% of the time), and work used only 24% of what was paid for in that time. The last 28 settled days cost 1,833 USD more than the 28 before (+56%), mostly because of the size: F32 to F64 on 09 Nov, by Person 002. Pausing the capacity one hour after the last activity could save about 965 USD a month.",
+  "coverage": {
+   "status": "complete",
+   "auth_mode": "none (simulated data)",
+   "activity_days_read": "27 of 30"
+  },
+  "caution": "",
+  "onelake": "OneLake sizes: 9 of 9 items read, names and sizes only",
+  "saving_basis": "Pause one hour after the last activity. 17 start-to-pause intervals with recorded activity, in the 25 settled days with complete activity data.",
+  "pause_basis": "17 start-to-pause intervals with recorded activity, in the 25 settled days with complete activity data.",
+  "chargeback": {
+   "workspaces": 5337.27,
+   "total": 5559.2,
+   "workspaces_without_cost": 3
+  }
+ },
  "operation": "self_test"
 }

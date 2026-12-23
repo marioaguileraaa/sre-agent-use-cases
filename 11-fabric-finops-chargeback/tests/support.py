@@ -39,6 +39,7 @@ RID = f"/subscriptions/{SUB}/resourceGroups/rg-synthetic/providers/Microsoft.Fab
 PAGE = "?$top=999&$skiptoken=a%2Bb%26c&$count=true"
 REGION = "wabi-north-europe-redirect.analysis.windows.net"  # where the links to the next page of Power BI come from
 VAULT = "https://example.vault.azure.net"
+THREAD = "0b6f2a3c-1d4e-4f50-8a9b-0c1d2e3f4a5b"
 
 
 def item(n):
@@ -85,6 +86,14 @@ def folder():
             yield Path(name)
         finally:
             os.chdir(before)
+
+
+def in_chat(here, place="/root/sreagent"):
+    """The folder of a chat, as the platform names it in the two places where a tool can run."""
+    class Thread(type(Path())):
+        def as_posix(self):
+            return f"{place}/terminalRoot/tmp/ThreadFiles/{THREAD}"
+    return patch("pathlib.Path.cwd", return_value=Thread(here))
 
 
 @contextmanager
@@ -181,6 +190,7 @@ class FabricAPI:
     def __init__(self, failure=None):
         self.failure, self.visible, self.calls, self.scopes = failure, list(WORKSPACES), [], []
         self.parts, self.vault, self.refused = 2, 403, ()  # pages of each day of activity, answer of Key Vault and ways to sign in that Entra refuses
+        self.free = ()  # workspaces without capacity: the list of the identity says so, and the one of the administrator can still have their old one
         self.yesterday = (dt.datetime.now(timezone.utc) - timedelta(days=1)).date()
 
     def modules(self):
@@ -232,7 +242,7 @@ class FabricAPI:
         if base == f"{AZURE}/{SUB}/resourcegroups/rg-synthetic":
             return Response({"name": "rg-synthetic", "tags": {"team": "platform-team"}})
         if base == f"{FAB}/workspaces":
-            rows = [{"id": w, "displayName": NAME, "type": "Workspace", "capacityId": CAPACITY} for w in self.visible]
+            rows = [dict({"id": w, "displayName": NAME, "type": "Workspace"}, **({} if w in self.free else {"capacityId": CAPACITY})) for w in self.visible]
             if failure == "discovery-denied":
                 return Response({"message": MAIL}, 403)
             if failure == "discovery-timeout":
@@ -257,10 +267,12 @@ class FabricAPI:
             if failure == "items-denied":
                 return Response({}, 403)
             rows = [{"id": item(n), "workspaceId": w, "capacityId": CAPACITY, "name": f"Store {n}", "type": "Lakehouse" if n % 2 else "Warehouse",
-                     "creatorPrincipal": {"id": PERSON, "type": "User", "displayName": NAME, "userDetails": {"userPrincipalName": MAIL}}} for n, w in enumerate(everything)]
+                     "creatorPrincipal": {"id": PERSON, "type": "User", "displayName": NAME, "userDetails": {"userPrincipalName": MAIL}}} for n, w in enumerate(everything) if w not in self.free]
             return Response({"itemEntities": rows + [{"id": REPORT_ITEM, "workspaceId": WORKSPACES[0], "name": "Summary", "type": "Report"}]})
         if base.startswith(VAULT + "/secrets/"):
             return Response({"value": "fictional certificate"} if self.vault == 200 else {"error": {"code": "Forbidden", "message": MAIL}}, self.vault)
+        if base.endswith("/spark/livySessions") and base.split("/")[-3] in self.free:
+            return Response({"requestId": uid(60), "errorCode": "WorkspaceHasNoCapacityAssigned", "message": f"The workspace of {NAME} has no capacity"}, 400)
         if failure == "paused" and (base.endswith("/spark/livySessions") or base.startswith(DFS + "/")):
             return Response({"requestId": uid(60), "errorCode": "CapacityNotActive", "message": f"The capacity of {NAME} is not active"}, 404, x_ms_error_code="CapacityNotActive")
         if base.endswith("/spark/livySessions"):

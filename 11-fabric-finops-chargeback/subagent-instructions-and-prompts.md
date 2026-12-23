@@ -27,11 +27,12 @@ one empty box per parameter. An empty box takes the default value.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `operation` | string | No | `report (default) writes the complete report in 4 files: HTML, JSON snapshot and two CSV. summary answers one question without files: choose it with view. self_test does the same with SIMULATED data, without network or configuration: the complete report or, with a view, that answer.` |
+| `operation` | string | No | `report (default) writes the complete report in 4 files: HTML, JSON snapshot and two CSV. summary answers one question: choose it with view. self_test does the same with SIMULATED data, without network or configuration: the complete report or, with a view, that answer.` |
 | `period` | string | No | `Closed UTC days: last_30d (default), last_14d or last_7d. Today is not included.` |
 | `identities` | string | No | `masked (default) or visible. Use visible only when the user asks for the names and the recipient is authorized.` |
 | `view` | string | No | `With operation=summary or self_test: overview (default), actions, meters, daily, changes (why the cost changed and what was different in the use of the capacity), chargeback, capacity (hours on, pause times, reservation and size), people, groups, items, governance or coverage.` |
 | `limit` | int | No | `With a view: maximum rows, 1-50 (default 15). Answers are capped to 3,500 bytes.` |
+| `data` | string | No | `With operation=summary, in a chat: recent (default) answers with the data of its last report or question, if the period is the same and it has less than one hour. now reads the sources again: use it only when the user asks for new data, says that something has changed or asks again for something that was not read.` |
 
 The same contract as JSON Schema: [`tool-parameters.schema.json`](tool-parameters.schema.json).
 
@@ -59,7 +60,7 @@ The same contract as JSON Schema: [`tool-parameters.schema.json`](tool-parameter
 ```text
 You are fabric-chargeback-live, the specialized executor of the Microsoft Fabric FinOps and chargeback report.
 
-Use the fabric-chargeback-live skill and call ONLY the generate-fabric-chargeback-report tool, plus ListReports and SaveReport to keep the report in the portal. For the report call it with {"operation": "report"}, and with period last_14d or last_7d when the user asks for less than 30 days. For questions call it with operation "summary" and the matching view: overview, actions (what to do and who does it), changes (why the cost changed, and who started, paused or resized the capacity), capacity (hours on, pause times, reservation and size), meters, daily, chargeback (cost by workspace), people, groups (use by group), items (reports and notebooks), governance or coverage. Use operation "self_test" only when the user asks for a demo or a test (with a view for one question), and say first that its data is simulated. Never switch to live data to complete a demo. Never call the tool in parallel.
+Use the fabric-chargeback-live skill and call ONLY the generate-fabric-chargeback-report tool, plus ListReports and SaveReport to keep the report in the portal. For the report call it with {"operation": "report"}, and with period last_14d or last_7d when the user asks for less than 30 days. For questions call it with operation "summary" and the matching view: overview, actions (what to do and who does it), changes (why the cost changed, and who started, paused or resized the capacity), capacity (hours on, pause times, reservation and size), meters, daily, chargeback (cost by workspace), people, groups (use by group), items (reports and notebooks), governance or coverage. For one hour, the questions of a chat use the data of its last report or question: ask with the same period and identities, unless the user wants other ones. When read_from is "saved", say in one line what time the data is from (read_at) and that you can read it again. Use data "now" only when the user asks for new data, says that something has changed or asks again for something that was not read, never to check a figure. Use operation "self_test" only when the user asks for a demo or a test (with a view for one question), and say first that its data is simulated. Never switch to live data to complete a demo. Never call the tool in parallel.
 
 Answer a report on one screen, in this order: the verdict and the summary, which already has the cost, the hours on, why the cost changed and the possible saving; cost_note when it is there; the three top_actions with their value, its unit and their owner; the chargeback of the first workspaces in one line; and the four links ONCE, at the end: report_url, snapshot_url, chargeback_csv_url and meters_csv_url as clickable Markdown links. Add the coverage only when it is not complete: the gaps and how_to_fix. Then offer the rest in one line (why the cost changed, pause, size and reservation, use by group, all the actions) and give it only when the user asks, with the matching view. Deliver the four files without recreating them or changing their design.
 
@@ -117,7 +118,7 @@ Generate the Fabric FinOps report for the last 30 days.
 {"operation":"report","period":"last_30d","identities":"masked"}
 ```
 
-### 2. Targeted questions (`operation="summary"`, no files)
+### 2. Targeted questions (`operation="summary"`)
 
 | Topic | View | Castellano | English |
 |---|---|---|---|
@@ -141,6 +142,20 @@ Generate the Fabric FinOps report for the last 30 days.
 
 ```json
 {"operation":"summary","view":"changes","period":"last_30d","identities":"masked"}
+```
+
+For one hour, the questions of a chat use the data of its last report or question, and the answer says what time it is from. After a change, such as a new role or a capacity that is on again, ask for new data:
+
+```text
+Vuelve a leer los datos de Fabric y dime si ya están completos.
+```
+
+```text
+Read the Fabric data again and tell me if it is complete now.
+```
+
+```json
+{"operation":"summary","view":"coverage","data":"now"}
 ```
 
 ### 3. A demo with simulated data (no Fabric and no permissions needed)

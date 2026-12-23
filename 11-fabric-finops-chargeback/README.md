@@ -27,11 +27,11 @@ With live data, every figure comes from the tenant, and what cannot be read is s
 - **Days that Azure has not settled yet** stay out of the conclusions, and a note next to the cost says that it can still change.
 - **"Not read" instead of zero** when a permission is missing, and what to do about it. For example, when the capacity is in another subscription.
 - **A demo with simulated data**, without Fabric, permissions or cost ([see it first](#see-it-first-a-demo-with-simulated-data)).
-- **Short answers.** A report is answered on one screen, and 12 views answer one question each, without files.
+- **Short answers.** A report is answered on one screen, and 12 views answer one question each. For one hour, the questions of a chat use the data of its last report, and the answer says what time it is from.
 - **The report in the portal**, on its Live Reports page, updated by each run ([how](#the-report-in-the-portal)).
 - **The price that you pay**, taken from your bill, and a warning when a reservation probably covers the capacity already.
 
-**What was checked.** On 23 December 2026, version 6.0 read a real tenant from the agent of another one, and changed nothing there. The chargeback plus the cost that is not allocated added up to the bill, and the reasons of the change added up to the change. That run also found what version 6.1 fixes: most of the activity was in pages that the tool did not read, a paused capacity looked like a missing role, and one dashboard left the access lists as partial. The tool passes 104 offline tests, which now imitate the real shape of those answers. [`sample-run/`](sample-run/) is an earlier run, of version 5.2, with the names replaced. **Not checked with live data yet:** version 6.1, and its report in the portal.
+**What was checked.** On 23 December 2026, version 6.1 read a real tenant from the agent of another one, with the capacity paused, and changed nothing there. It read all the activity that Fabric keeps. The chargeback plus the cost that is not allocated added up to the bill, and the reasons of the change added up to the change. An earlier run of the same day, with version 6.0, had found what 6.1 fixed. The one-command deployment also put version 6.1 in a new agent in 4 min 28 s (with `-SkipCapacity -SkipFabric`: only Azure and the agent), and its demo was saved in the portal when it was asked for. The tool passes 109 offline tests, which imitate the real shape of those answers. [`sample-run/`](sample-run/) is an earlier run, of version 5.2, with the names replaced. **Not checked with live data yet:** the sign-in with a certificate, the report in the portal, and what version 6.2 adds: the questions that use the data of their chat.
 
 ## Business value
 
@@ -288,15 +288,15 @@ Download these files with **Raw > Download raw file** (an HTML page saved as `.p
 | [`generate-fabric-chargeback-report.py`](generate-fabric-chargeback-report.py) | The Python tool (standalone, dual auth mode) |
 | [`skills/fabric-chargeback-live/SKILL.md`](skills/fabric-chargeback-live/SKILL.md) | Runtime skill |
 | [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Tool settings, subagent instructions, scheduled task and chat prompts |
-| [`tool-parameters.schema.json`](tool-parameters.schema.json) | Parameter contract (5 parameters, all optional) |
+| [`tool-parameters.schema.json`](tool-parameters.schema.json) | Parameter contract (6 parameters, all optional) |
 | [`grant-fabric-finops-access.ps1`](grant-fabric-finops-access.ps1) | Read-only grants in the Fabric tenant (both options) |
 | [`setup-cross-tenant-app.ps1`](setup-cross-tenant-app.ps1) | Option B only: multi-tenant app that trusts the agent identity and, if you need it, its certificate in a Key Vault of the SRE Agent tenant |
 | [`grant-graph-read-permissions.ps1`](grant-graph-read-permissions.ps1) | Optional, both options: Microsoft Graph read permissions to list group members |
 | [`requirements.txt`](requirements.txt) | Packages the tool imports. The SRE Agent Python runtime has them some minutes after the agent is created |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1), [`main.bicep`](iac/main.bicep) and [`resources.bicep`](iac/resources.bicep). See [Deploy everything with one command](#deploy-everything-with-one-command-iac) |
-| [`sample-report/`](sample-report/) | The report of version 6.0 with **simulated data**: HTML, snapshot JSON and both CSVs |
+| [`sample-report/`](sample-report/) | The report of this version with **simulated data**: HTML, snapshot JSON and both CSVs |
 | [`sample-run/`](sample-run/) | A **real run of version 5.2**, anonymized: HTML, snapshot JSON and both CSVs. Its layout is the one of that version |
-| [`tests/`](tests/) | Offline tests, and `render_sample.py`, which writes `sample-report/` |
+| [`tests/`](tests/) | Offline tests, and `render_sample.py`, which writes `sample-report/`. One test opens the page in a browser, if Playwright is installed |
 
 ---
 
@@ -553,15 +553,16 @@ Open the **Identity** tab and leave **Enable Azure Identity** **OFF**: the tool 
 
 *(1) **Identity** tab; (2) **Enable Azure Identity** **Off**.*
 
-The 5 parameters are detected from the `main()` signature; there is no parameter editor. All are optional ([`tool-parameters.schema.json`](tool-parameters.schema.json)):
+The 6 parameters are detected from the `main()` signature; there is no parameter editor. All are optional ([`tool-parameters.schema.json`](tool-parameters.schema.json)):
 
 | Parameter | Default | Allowed values | Meaning |
 |---|---|---|---|
-| `operation` | `report` | `report`, `summary`, `self_test` | `report` writes the 4 files (60-120 s); `summary` answers one question, without files; `self_test` does the same with **simulated data** |
+| `operation` | `report` | `report`, `summary`, `self_test` | `report` writes the 4 files (60-120 s); `summary` answers one question; `self_test` does the same with **simulated data** |
 | `period` | `last_30d` | `last_30d`, `last_14d`, `last_7d` | Closed UTC days. Today is not included |
 | `identities` | `masked` | `masked`, `visible` | `visible` only when the user explicitly asks and the recipient is authorized |
 | `view` | `overview` | See the table below | With `summary` or `self_test`: the question to answer |
 | `limit` | `15` | `1` to `50` (whole number) | Rows of a view |
+| `data` | `recent` | `recent`, `now` | With `summary`, in a chat: `recent` uses the data of its last report or question, if the period is the same and it has less than one hour. `now` reads the sources again |
 
 | `view` | It answers |
 |---|---|
@@ -580,7 +581,7 @@ In **Test playground** the boxes start empty, and an empty box takes the default
 
 ![Test playground: the parameters typed and Test](images/newui-playground.png)
 
-*(1) **Test playground**; (2) **Test**; (3) `operation`; (4) `period`; (5) `identities`; (6) **Create tool**, grey until the test has run. The pictures of the portal show version 5 of the tool: today there are two more boxes, **view** and **limit**.*
+*(1) **Test playground**; (2) **Test**; (3) `operation`; (4) `period`; (5) `identities`; (6) **Create tool**, grey until the test has run. The pictures of the portal show version 5 of the tool: today there are three more boxes, **view**, **limit** and **data**.*
 
 > **Outbound access.** New agents can start in **Limited** outbound mode, which allows only a list of hosts. The tool also calls `prices.azure.com` (price per CU and reservations) and `onelake.dfs.fabric.microsoft.com` (OneLake size), and neither is in the default list. In the Azure portal, open the agent, then **Settings** > **Workspace configuration** > **Networking**. If the mode is **Limited**, add both hosts ([Learn](https://learn.microsoft.com/azure/sre-agent/configure-network-controls)). The [one-command deployment](#deploy-everything-with-one-command-iac) adds them for you.
 
@@ -646,7 +647,7 @@ For a capacity created in the last few days, such as the [demo from scratch](#de
 
 *(1) Chip **Agent: fabric-chargeback-live**; (2) prompt; (3) **Send**.*
 
-After 1-2 minutes the agent answers on one screen: the verdict, the summary, the three first actions with their owner, the main workspaces of the chargeback, what could not be read (if anything) and the links to **4 files**. Ask for the detail and it uses the matching view.
+After 1-2 minutes the agent answers on one screen: the verdict, the summary, the three first actions with their owner, the main workspaces of the chargeback, what could not be read (if anything) and the links to **4 files**. Ask for the detail and it uses the matching view. For one hour it answers with the data of that report, and says what time it is from. To read the sources again, ask for new data.
 
 | File | Content |
 |---|---|
@@ -822,7 +823,7 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 | The run is cancelled: *Call canceled by the client* | In its first minutes, a new agent can cancel a run while it prepares Python. Seen once, with [case 15](../15-azure-finops-monthly-review/README.md) | The agent can repeat it by itself, as it did then. If it does not, ask again in 5 minutes |
 | Admin APIs **401/403** (capacities, workspaces, items, activity) | Tenant setting *read-only admin APIs* does not include the group, has not propagated yet, or (Option B) the app has Power BI / Fabric API permissions with admin consent | Re-check step A2 / B2 setting 2, wait 15 min, remove any Power BI / Fabric API permission from the app |
 | Spark **403** | Tenant setting *call Fabric public APIs* missing for the group, or the identity is not on the workspace | Re-run the grant script, or add the group as Viewer in **Manage access** |
-| Cost **429** - *The billed cost is not available* | Cost Management limits the requests per subscription | Temporary. The tool waits as long as Azure asks, if it has time; ask again in a few minutes. Meanwhile hours, activity, pause saving (at the public price) and governance still show, and amounts are `null`, never an invented 0 |
+| Cost **429** - *The billed cost is not available* | Cost Management limits the requests per subscription | Temporary. The tool waits as long as Azure asks, if it has time. In a few minutes, ask for new data or for another report. Meanwhile hours, activity, pause saving (at the public price) and governance still show, and amounts are `null`, never an invented 0 |
 | Cost **403** | Missing **Cost Management Reader** | Re-run the grant script with that `-SubscriptionId` |
 | No cost for the last day or two, or none yet for a capacity created yesterday | Cost Management publishes each day 24-48 h after it ends | Expected. Hours on, activity and Spark already show; ask again the next day |
 | **No Fabric cost in the period**, or no capacity found | The capacity is in a subscription that the identity cannot read, or it is a trial capacity, which has no bill | Run the grant script again with that subscription in `-SubscriptionId`, or `deploy.ps1` with `-CapacitySubscriptionIds` |
@@ -836,7 +837,8 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 | *Spark was not read in N other workspaces of this capacity* | The identity is not Viewer there, usually because the workspace is newer than the grant | Run the grant script again. Until then, the cost of Spark there is not known, and the pause saving could affect a session that the report does not see |
 | OneLake sizes **Optional, not granted** | They need Contributor (or Viewer + OneLake *ReadAll*) | Nothing, or `-WorkspaceRole Contributor` in the grant script if you want the sizes |
 | Public prices or OneLake **Not read** while the other sources are fine | The agent's outbound access is **Limited** and `prices.azure.com` or `onelake.dfs.fabric.microsoft.com` is not allowed | Add both hosts in **Settings** > **Workspace configuration** > **Networking** ([step 4](#step-4---create-the-python-tool)) |
-| Activity log **Partial**, *the limit of 200 requests an hour was reached* | The activity API accepts [200 requests an hour](https://learn.microsoft.com/rest/api/power-bi/admin/get-activity-events) and gives each day in pages. A small tenant with about 6,000 operations needed 117 for 27 days. The tool reads the newest days first, and the report says how many it has | Run it again in an hour if another run had used part of them, or ask with `last_7d`. The report that you already have answers most questions |
+| Activity log **Partial**, *the limit of 200 requests an hour was reached* | The activity API accepts [200 requests an hour](https://learn.microsoft.com/rest/api/power-bi/admin/get-activity-events) and gives each day in pages. A small tenant with about 6,000 operations needed 117 for 27 days. The tool reads the newest days first, and the report says how many it has | Run it again in an hour if another run had used part of them, or ask with `last_7d`. The questions in the chat of a report spend none of them, because they use its data |
+| An answer does not show what you have just changed (a role, a setting, a capacity that is on again) | For one hour, the questions of a chat use the data that it already has, and the answer says what time it is from | Ask for new data: *read the Fabric data again*. In the **Test playground**, every test reads the sources |
 | Activity data of 27 of 30 days | Fabric keeps 28 days, today included | Expected with 30 days: it is complete coverage. The days without data add no saving |
 | Capacity Metrics app *Found, not read* | The app's RLS/SSO model does not allow service principals | Expected. The use is calculated from the CU-h in the bill |
 | Option B: every *Read credential* not read (`AADSTS5002723`) | Microsoft Entra ID rejected the federated credential of the agent. It happened in November 2026; in December it worked | Add the second way: run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
@@ -859,11 +861,11 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 - **Least privilege:** tenant settings scoped to one security group; workspace **Viewer** by default; Reader + Cost Management Reader only on the capacity subscriptions. No Fabric Administrator, capacity admin or write role for the identity.
 - **People masked by default** in the chat, HTML, JSON and CSV: *Person 001*, *App 001*, *Personal workspace 001*. This includes who changed the capacity and the [owner tags](#92-finops-actions---what-to-do-with-amount-evidence-and-owner). Names of groups, capacities, workspaces and items are shown, unless they are the name or the address of a person.
 - **Microsoft Graph is optional and read-only**: `GroupMember.Read.All` and `User.Read.All` only list group members and user creation dates. No directory write permission is ever requested. `identities=visible` only on explicit request for an authorized recipient.
-- **Stateless.** Nothing is stored between runs, apart from the last report in the portal; each report is built from the data of the moment. Keep the JSON snapshots if you want to compare longer periods.
+- **Stateless.** Nothing is stored between chats, apart from the last report in the portal; each report is built from the data of the moment. Inside a chat, a question leaves its data in the folder of that chat, with the people masked, for the next ones. Keep the JSON snapshots if you want to compare longer periods.
 - **Capacity Metrics app:** detected, not queried (service principals cannot read its semantic model).
 - **Time:** 180 s to read within a 300 s timeout; slow sources are marked and the report still renders.
 - **Very large tenants.** The page shows the first 100 workspaces of the chargeback, 40 groups and 40 people. The CSV and the JSON have every workspace and every group.
-- **Several questions in a row.** Every question reads the sources again. The activity API of Power BI accepts 200 requests an hour, and 30 days of a small tenant can need more than 100. So the second question of the hour can have fewer days of activity: the answer says how many. The report already has the detail, and `last_7d` needs about a quarter.
+- **Several questions in a row.** The activity API of Power BI accepts 200 requests an hour, and 30 days of a small tenant can need more than 100. That is why, for one hour, the questions of a chat use the data of its last report or question with the same period. A new report, a question with new data or another chat reads the sources again. The second reading of the hour can have fewer days of activity: the answer says how many. `last_7d` needs about a quarter.
 - **Averages, not peaks.** The size scenarios use averages of an hour and of a day. Check the short peaks and the throttling in the Capacity Metrics app before you change the size.
 - **Text limit of the chat.** An answer has 3,500 bytes at most, because the platform cuts longer ones. The files have everything.
 - **Customer data:** never commit filled-in constants, real reports or tenant IDs to Git. The published sample run is pseudonymized.
@@ -874,7 +876,7 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 
 ## Copy-Ready Bilingual Q&A Prompt Pack (Castellano & English)
 
-Select `/agent fabric-chargeback-live` in **New chat**. The agent decides: a full report (`report`, 4 files) or an answer to one question (`summary` with a `view`, no files). More prompts with explicit parameters are in [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md#copy-ready-chat-prompts-spanish-and-english).
+Select `/agent fabric-chargeback-live` in **New chat**. The agent decides: a full report (`report`, 4 files) or an answer to one question (`summary` with a `view`). More prompts with explicit parameters are in [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md#copy-ready-chat-prompts-spanish-and-english).
 
 | Topic | Castellano | English |
 |---|---|---|

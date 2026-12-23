@@ -8,7 +8,7 @@
       "type": "string",
       "enum": ["report", "summary", "self_test"],
       "default": "report",
-      "description": "report (default) writes the complete report in 4 files: HTML, JSON snapshot and two CSV. summary answers one question without files: choose it with view. self_test does the same with SIMULATED data, without network or configuration: the complete report or, with a view, that answer."
+      "description": "report (default) writes the complete report in 4 files: HTML, JSON snapshot and two CSV. summary answers one question: choose it with view. self_test does the same with SIMULATED data, without network or configuration: the complete report or, with a view, that answer."
     },
     "period": {
       "type": "string",
@@ -34,6 +34,12 @@
       "maximum": 50,
       "default": 15,
       "description": "With a view: maximum rows, 1-50 (default 15). Answers are capped to 3,500 bytes."
+    },
+    "data": {
+      "type": "string",
+      "enum": ["recent", "now"],
+      "default": "recent",
+      "description": "With operation=summary, in a chat: recent (default) answers with the data of its last report or question, if the period is the same and it has less than one hour. now reads the sources again: use it only when the user asks for new data, says that something has changed or asks again for something that was not read."
     }
   },
   "if": {
