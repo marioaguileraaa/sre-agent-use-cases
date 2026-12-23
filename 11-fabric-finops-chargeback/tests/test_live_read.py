@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from support import (ARM, AZURE, DFS, EXCLUDED, EXCLUDED_GROUP, FAB, FOREIGN_GROUP, GRAPH, GROUP_NAME, ITEM_GROUP, LIMIT, MAIL, NAME, PAGE, PBI, PERSON, RID, SUB, VIEWS, WORKSPACES, FabricAPI, Page, Response,
+from support import (ARM, AZURE, DFS, EXCLUDED, EXCLUDED_GROUP, FAB, FOREIGN_GROUP, GRAPH, GROUP_NAME, ITEM_GROUP, LIMIT, MAIL, NAME, PAGE, PBI, PERSON, REGION, RID, SUB, VAULT, VIEWS, WORKSPACES, FabricAPI, Page, Response,
                      bad_joins, files, fixed, folder, group, size, sys, tool, uid)
 
 UNREAD = ("top_identities", "top_items", "spark_notebooks", "access_by_group", "failed_refreshes", "stale_refreshes", "tenant_settings", "items_unchanged_90_days", "idle_workspaces_on_paid_capacity")
@@ -119,6 +119,124 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(any("displayName" in url for url in urls(api) if url.startswith(GRAPH)))  # it does not even ask for the names
 
 
+class RealShapeTests(unittest.TestCase):
+    """What the first run with a real tenant found. The simulated services had an easier shape, so the tests did not see it."""
+
+    def test_every_page_of_the_activity_is_read_from_the_approved_server(self):
+        api = FabricAPI()
+        api.parts, event = 4, api.events(str(api.yesterday))[0]
+        api.events = lambda day: [dict(event, CreationTime=f"{day}T{hour:02d}:00:00Z") for hour in (9, 12, 15)]  # one in each page but the first
+        _, page, data = run(api)
+        source = data["sources"]["activity"]
+        self.assertEqual((source["status"], source["count"], data["activity_coverage"]["complete_days"], data["top_identities"][0]["operations"]), ("ok", 21, 7, 21))
+        self.assertNotIn("no activity data", page)
+        asked = [url for url in urls(api) if "/admin/activityevents" in url]
+        self.assertEqual((len(asked), {urlsplit(url).netloc for url in asked}), (7 * 4, {"api.powerbi.com"}))  # the token of the agent never goes to the server of the link
+        self.assertIn("28 requests", source["note"])
+
+    def limited(self, period, accepted, parts=3, retry_after="1800"):
+        """Power BI accepts some requests and then answers that the limit of the hour is over. parts: requests that each day needs."""
+        api, asked = FabricAPI(), []
+        api.parts, ask = parts, api.request
+
+        def request(method, url, **kwargs):
+            if "/admin/activityevents" in url:
+                asked.append(url)
+                if len(asked) > accepted:
+                    api.calls.append((method, url, kwargs))
+                    return Response({"error": {"code": "TooManyRequests", "message": MAIL}}, 429, Retry_After=retry_after)
+            return ask(method, url, **kwargs)
+        api.request = request
+        return api, asked, *run(api, period)
+
+    def test_when_the_requests_of_the_hour_run_out_the_newest_days_are_there(self):
+        with fixed():
+            api, asked, answer, page, data = self.limited("last_30d", 40)
+        done = [d["date"] for d in data["cost_daily"] if d["activity_complete"]]
+        self.assertEqual(done, [d["date"] for d in data["cost_daily"]][-len(done):])  # without holes, up to yesterday
+        self.assertGreaterEqual(len(done), 40 // 3 - 3)  # at most the few that were being read are lost
+        self.assertLessEqual(len(asked), 40 + 4)  # and nothing else is asked
+        why = "Power BI accepts 200 requests an hour for the activity, and "
+        self.assertEqual((data["status"], data["sources"]["activity"]["status"], data["sources"]["activity"]["http"]), ("partial", "partial", 429))
+        for text in (page, answer["coverage"]["how_to_fix"]):
+            self.assertIn(why + "part of them were used before this run. Run the report again in an hour, or ask for the last 7 days.", text)
+        self.assertIn(f"{len(done)}/27 days read", answer["coverage"]["gaps"][0])
+        self.assertIn(f"The split uses {len(done)} of the 27 days of activity", page)
+        self.assertIn(f"The split uses {len(done)} of the 27 days of activity", answer["reading"])
+        self.assertNotIn("budget", data["sources"])  # more time to read would not help
+        self.assertNotIn("READ_SECONDS", json.dumps(answer))
+        for accepted in (3, 0):  # one day, or none
+            with self.subTest(accepted=accepted), fixed():
+                _, _, answer, page, data = self.limited("last_7d", accepted)
+                for text in (page, answer["coverage"]["how_to_fix"]):
+                    self.assertIn(why + "part of them were used before this run. Run the report again in an hour.", text)
+        self.assertEqual([x["operations"] for x in data["top_identities"]], [None])  # known only by a Spark session
+        for period, parts, text in (("last_30d", 12, "these 30 days need more. Ask for the last 7 days."), ("last_7d", 40, "these 7 days need more. The report uses the newest ones.")):
+            with self.subTest(parts=parts), fixed():  # a large tenant: to wait an hour would change nothing
+                _, _, answer, page, data = self.limited(period, 200, parts)
+                self.assertGreaterEqual(data["activity_coverage"]["complete_days"], 200 // parts - 4)
+                self.assertIn(why + text, answer["coverage"]["how_to_fix"])
+                self.assertNotIn("in an hour", page)
+
+    def test_a_paused_capacity_is_not_a_missing_role(self):
+        with fixed():
+            answer, page, data = run(FabricAPI("paused"))
+        self.assertEqual([data["sources"][name]["status"] for name in ("spark", "onelake")], ["paused", "paused"])
+        self.assertNotIn("Viewer role", page + json.dumps(answer))
+        on = "run the report with the capacity on"
+        self.assertRegex(page, rf"The Spark sessions were not read\.</b>[^<]*Fabric gives them only while the capacity is on, and the capacity is paused now: {on}\.")
+        self.assertIn(on, answer["coverage"]["how_to_fix"])
+        for name in ("Possible saving", "The saving of an earlier pause cannot be estimated.", "What if the capacity were paused earlier?"):
+            self.assertRegex(page, rf"(?s){re.escape(name)}.{{0,220}}the capacity is paused now: {on}", name)
+        self.assertIn(on, answer["saving_basis"])
+        self.assertIn("6 on a capacity that is paused now", data["sources"]["spark"]["note"])
+
+    def test_another_capacity_that_is_paused_does_not_hide_the_saving_of_the_main_one(self):
+        api, other = FabricAPI("reservation"), WORKSPACES[5]
+        ask = api.request
+
+        def request(method, url, **kwargs):
+            answer = ask(method, url, **kwargs)
+            if "/spark/livySessions" in url and other in url:
+                return Response({"errorCode": "CapacityNotActive", "message": MAIL}, 404)
+            if url.partition("?")[0] in (f"{FAB}/admin/workspaces", f"{FAB}/workspaces"):
+                for row in answer.json().get("workspaces") or answer.json().get("value") or []:
+                    row["capacityId"] = uid(61) if row["id"] == other else row["capacityId"]
+            return answer
+        api.request = request
+        with fixed():
+            answer, page, data = run(api)
+        self.assertEqual((data["sources"]["spark"]["status"], data["sources"]["spark"]["note"]), ("partial", "5/6 workspaces read \u00b7 1 on a capacity that is paused now"))
+        self.assertIsNotNone(data["headline"]["monthly_saving_identified"])
+        self.assertIn("1 workspace is on another capacity that is paused now", answer["coverage"]["how_to_fix"])
+
+    def test_a_dashboard_and_a_dataflow_are_complete_items(self):
+        _, _, data = run(FabricAPI())
+        self.assertEqual((data["status"], data["sources"]["access_items"]["status"], data["sources"]["group_members"]["status"]), ("ok", "ok", "ok"))
+        items = next(g["items"] for g in data["access_by_group"] if g["items"])
+        self.assertEqual({(i["item"], i["permission"]) for i in items}, {("Summary", "Read"), ("Board", "ReadReshare"), ("Flow", "ReadWrite")})
+
+    def test_the_sign_in_to_the_other_tenant_says_which_way_worked(self):
+        two = {"FEDERATED_APP_CLIENT_ID": uid(70), "TARGET_FABRIC_TENANT_ID": uid(71)}
+        both = dict(two, CROSS_TENANT_CERT_KEYVAULT_URL=VAULT, CROSS_TENANT_CERT_NAME="agent-certificate")
+        federated, certificate = "Signed in with the federated credential", "Signed in with the certificate of Key Vault"
+        for constants, vault, refused, note in ((two, None, (), federated), (both, 200, (), certificate),
+                                                (both, 403, (), f"{federated}. The certificate of Key Vault could not be read (HTTP 403)"),
+                                                (both, 200, ("certificate",), f"{federated}. The certificate of Key Vault was not accepted (AADSTS700027)")):
+            with self.subTest(note=note):
+                api = FabricAPI()
+                api.vault, api.refused = vault, refused
+                answer, _, data = run(api, constants=constants)
+                self.assertEqual((data["sources"]["cross_tenant_auth"]["status"], data["sources"]["cross_tenant_auth"]["note"]), ("ok", note))
+                self.assertEqual((data["status"], data["auth_mode"], data["headline"]["total_cost"]), ("ok", "cross_tenant", 4.8))
+        api = FabricAPI()
+        api.refused = ("certificate", "federated")
+        answer, _, data = run(api, constants=both)
+        self.assertEqual((data["sources"]["cross_tenant_auth"]["status"], data["sources"]["cross_tenant_auth"]["note"]),
+                         ("error", "No way to sign in worked. The certificate of Key Vault could not be read (HTTP 403). The federated credential was not accepted (AADSTS700027)"))
+        self.assertEqual((data["status"], answer["coverage"]["status"], data["headline"]["total_cost"]), ("partial", "partial", None))
+
+
 class AzureTests(unittest.TestCase):
     def estate(self, api, others, capacity_error=None, cost_error=None, deleted=False, log_error=None):
         """More subscriptions without a capacity. capacity_error and cost_error: what the first one answers when it is asked for its capacities or its cost.
@@ -216,7 +334,7 @@ class AzureTests(unittest.TestCase):
                     self.assertEqual(body["timePeriod"], {"from": first[body["dataset"]["granularity"]] + "T00:00:00Z", "to": "2026-12-15T23:59:59Z"})
                 log = next(kw["params"]["$filter"] for _, url, kw in api.calls if url.endswith("/eventtypes/management/values"))
                 self.assertIn(f"eventTimestamp ge '{before}T00:00:00Z'", log)
-                asked = sorted(url for url in urls(api) if "/admin/activityevents" in url)
+                asked = sorted(url for url in urls(api) if "/admin/activityevents?startDateTime" in url)
                 self.assertEqual(asked, [f"{PBI}/admin/activityevents?startDateTime='{d}T00:00:00.000Z'&endDateTime='{d}T23:59:59.999Z'" for d in dates[-27:]])
                 self.assertEqual((data["activity_coverage"]["incomplete_dates"], data["status"]), (keys[:-27], "ok"))
 
@@ -294,6 +412,7 @@ class MissingDataTests(unittest.TestCase):
         api = FabricAPI("escape")
         _, _, data = run(api)
         self.assertEqual(data["sources"]["group_members"]["status"], "partial")
+        self.assertIn("Continuation outside the allowed scope", data["sources"]["group_members"]["note"])
         self.assertFalse(any(FOREIGN_GROUP in url for url in urls(api)))
 
     def test_a_gap_in_the_activity_only_removes_the_interval_that_touches_it(self):

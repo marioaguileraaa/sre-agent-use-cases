@@ -23,7 +23,7 @@ The report covers:
 
 ## Scope
 - The capacities in every subscription that the identity can read, and the metadata of the whole Fabric tenant. The constants `SUBSCRIPTION_IDS` and `WORKSPACE_IDS` of the tool can narrow both.
-- Spark sessions and OneLake sizes are read only in the workspaces that the identity can open (role Viewer).
+- Spark sessions and OneLake sizes are read only in the workspaces that the identity can open (role Viewer), and only while their capacity is on.
 - Closed UTC days only: today is never included. Fabric keeps 28 days of activity, today included, so a report of 30 days has 27 days of activity. That is complete.
 - Azure can take up to 48 hours to settle the cost of a day. The last two days are in the total and in no conclusion, not even the ones about the pause.
 - Not covered: the use of the capacity minute by minute and throttling (they are in the Capacity Metrics app, which a managed identity cannot query), and the bill of a reservation that you already have. Say so when it matters.
@@ -44,7 +44,8 @@ Use only `generate-fabric-chargeback-report`, one call at a time. `ListReports` 
   - "Which reports or notebooks are used most?", "Which notebooks fail?" -> `items`;
   - "Which refreshes fail?", "Which capacities or settings are a risk?" -> `governance`;
   - "Is the data complete?" -> `coverage`.
-- Every call reads all the sources again, and usually takes one or two minutes. Use one view for each question, and the figures of an answer that you already have. The activity API of Power BI accepts 200 requests an hour, which is about seven calls with 30 days: do not repeat a call to check a figure.
+- Every call reads all the sources again, and usually takes one or two minutes. Use one view for each question, and the figures of an answer that you already have. The activity API of Power BI accepts 200 requests an hour, and one call with 30 days can use more than half of them: do not repeat a call to check a figure.
+- When the limit of requests was reached, or the capacity is paused now, do not call again to try: say what the answer has and repeat `how_to_fix`.
 - `limit` (1-50) sets the rows of a view.
 - `identities` stays `masked`. Use `visible` only when the user asks for the names **and** says that the recipient is authorized.
 - `operation="self_test"` builds the same report from SIMULATED data, without network or configuration, or one answer with a `view`. Use it only when the user asks for a demo or a test, and say in the first line that the data is simulated. Never run a live call to complete a demo.

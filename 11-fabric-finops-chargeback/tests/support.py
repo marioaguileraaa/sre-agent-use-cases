@@ -12,6 +12,7 @@ from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,8 @@ ARM = f"{AZURE}/{SUB}/providers"
 GRAPH, DFS = "https://graph.microsoft.com/v1.0/groups", "https://onelake.dfs.fabric.microsoft.com"
 RID = f"/subscriptions/{SUB}/resourceGroups/rg-synthetic/providers/Microsoft.Fabric/capacities/demo"
 PAGE = "?$top=999&$skiptoken=a%2Bb%26c&$count=true"
+REGION = "wabi-north-europe-redirect.analysis.windows.net"  # where the links to the next page of Power BI come from
+VAULT = "https://example.vault.azure.net"
 
 
 def item(n):
@@ -173,10 +176,11 @@ class Response:
 
 
 class FabricAPI:
-    """Fictional answers of every source. `failure` selects one problem at a time."""
+    """Fictional answers of every source, with the shape of the real ones. `failure` selects one problem at a time."""
 
     def __init__(self, failure=None):
         self.failure, self.visible, self.calls, self.scopes = failure, list(WORKSPACES), [], []
+        self.parts, self.vault, self.refused = 2, 403, ()  # pages of each day of activity, answer of Key Vault and ways to sign in that Entra refuses
         self.yesterday = (dt.datetime.now(timezone.utc) - timedelta(days=1)).date()
 
     def modules(self):
@@ -185,7 +189,8 @@ class FabricAPI:
         requests.request = self.request
         requests.get = lambda url, **kw: self.request("GET", url, **kw)
         identity.ManagedIdentityCredential = lambda **kwargs: self
-        identity.ClientAssertionCredential = None
+        identity.ClientAssertionCredential = lambda **kwargs: self.way("federated")
+        identity.CertificateCredential = lambda **kwargs: self.way("certificate")
         azure.identity = identity
         return {"requests": requests, "azure": azure, "azure.identity": identity}
 
@@ -194,6 +199,23 @@ class FabricAPI:
         if self.failure == "tokens" and ("graph" in scope or "storage" in scope):
             raise RuntimeError(f"AADSTS5002723: No certificate thumbprint nor keyId for {MAIL}")
         return types.SimpleNamespace(token="fictional-token")
+
+    def way(self, name):
+        """A credential for the other tenant."""
+        def get_token(scope):
+            if name in self.refused:
+                raise RuntimeError(f"AADSTS700027: refused for {MAIL}")
+            return types.SimpleNamespace(token="fictional-token")
+        return types.SimpleNamespace(get_token=get_token)
+
+    def events(self, day):
+        """The activity of one day."""
+        event = {"CreationTime": f"{self.yesterday}T12:00:00Z", "Activity": "ViewReport", "UserId": MAIL, "WorkspaceId": WORKSPACES[0], "ReportName": "Summary", "ArtifactKind": "Report"}
+        if self.failure == "edges":
+            return [dict(event, CreationTime="2026-12-" + t) for t in ("08T23:59:59.9999999Z", "09T00:00:00Z", "16T00:59:59.9999999+01:00", "16T00:00:00Z")]
+        if self.failure in ("one-gap", "zero", "invalid", "reservation") and day == "2026-12-10":
+            return [dict(event, CreationTime="2026-12-10T12:00:00Z")]
+        return [event] if day == str(self.yesterday) else []
 
     def power(self, *moments):
         return Response({"value": [{"resourceId": RID, "eventTimestamp": f"2026-12-{t}Z", "caller": NAME, "status": {"value": "Succeeded"},
@@ -237,6 +259,10 @@ class FabricAPI:
             rows = [{"id": item(n), "workspaceId": w, "capacityId": CAPACITY, "name": f"Store {n}", "type": "Lakehouse" if n % 2 else "Warehouse",
                      "creatorPrincipal": {"id": PERSON, "type": "User", "displayName": NAME, "userDetails": {"userPrincipalName": MAIL}}} for n, w in enumerate(everything)]
             return Response({"itemEntities": rows + [{"id": REPORT_ITEM, "workspaceId": WORKSPACES[0], "name": "Summary", "type": "Report"}]})
+        if base.startswith(VAULT + "/secrets/"):
+            return Response({"value": "fictional certificate"} if self.vault == 200 else {"error": {"code": "Forbidden", "message": MAIL}}, self.vault)
+        if failure == "paused" and (base.endswith("/spark/livySessions") or base.startswith(DFS + "/")):
+            return Response({"requestId": uid(60), "errorCode": "CapacityNotActive", "message": f"The capacity of {NAME} is not active"}, 404, x_ms_error_code="CapacityNotActive")
         if base.endswith("/spark/livySessions"):
             if failure == "mixed" and WORKSPACES[3] in base:
                 return Response({"message": MAIL}, 403)
@@ -265,15 +291,18 @@ class FabricAPI:
             return Response({"value": [{"name": "Model", "group": {"id": WORKSPACES[0], "name": "Unit 0"}, "configuredBy": [MAIL],
                                         "lastRefresh": {"status": "Failed", "serviceExceptionJson": MAIL}}]})
         if base == f"{PBI}/admin/activityevents":
-            event = {"CreationTime": f"{self.yesterday}T12:00:00Z", "Activity": "ViewReport", "UserId": MAIL, "WorkspaceId": WORKSPACES[0], "ReportName": "Summary", "ArtifactKind": "Report"}
-            if failure in ("gap", "one-gap") and "2026-12-12" in url:
+            # Every day comes in pages, and the first one can be empty. The link to the next one is in the server of the region, and its token is already encoded.
+            mark = re.fullmatch(r"continuationToken=%2BRID%3A([\d-]+)%23RT%3A(\d+)%23FPC%3AAQ%3D%3D", url.partition("?")[2])
+            first = re.match(r"startDateTime='([\d-]+)T", url.partition("?")[2])
+            if not mark and not first:
+                raise AssertionError("Unexpected address " + url)
+            day, part = (mark[1], int(mark[2])) if mark else (first[1], 0)
+            if failure in ("gap", "one-gap") and day == "2026-12-12":
                 return Response({}, 403)
-            if failure == "edges":
-                times = ["08T23:59:59.9999999Z", "09T00:00:00Z", "16T00:59:59.9999999+01:00", "16T00:00:00Z"]
-                return Response({"activityEventEntities": [dict(event, CreationTime="2026-12-" + t) for t in times], "lastResultSet": True})
-            if failure in ("one-gap", "zero", "invalid", "reservation") and "2026-12-10" in url:
-                return Response({"activityEventEntities": [dict(event, CreationTime="2026-12-10T12:00:00Z")], "lastResultSet": True})
-            return Response({"activityEventEntities": [event] if str(self.yesterday) in url else [], "lastResultSet": True})
+            rows, last = self.events(day), part == self.parts - 1
+            token = None if last else quote(f"+RID:{day}#RT:{part + 1}#FPC:AQ==", safe="")
+            return Response({"activityEventEntities": rows[part - 1:] if last else rows[part - 1:part] if part else [], "continuationToken": token,
+                             "continuationUri": token and f"https://{REGION}/v1.0/myorg/admin/activityevents?continuationToken={token}", "lastResultSet": last})
         if base == f"{PBI}/admin/groups":
             rows = [{"id": w, "users": [{"principalType": "Group", "graphId": group(n) if w != EXCLUDED else EXCLUDED_GROUP, "displayName": GROUP_NAME, "groupUserAccessRight": "Admin" if n == 0 else "Viewer"}]}
                     for n, w in enumerate(everything)]
@@ -290,6 +319,9 @@ class FabricAPI:
             rows = [{"id": w, "reports": []} for w in everything]
             for row, owner in ((rows[0], ITEM_GROUP), (rows[-1], EXCLUDED_GROUP)):
                 row["reports"].append({"id": REPORT_ITEM, "name": "Summary", "users": [{"principalType": "Group", "graphId": owner, "displayName": GROUP_NAME, "reportUserAccessRight": "Read"}]})
+            reader = {"principalType": "Group", "graphId": ITEM_GROUP, "displayName": GROUP_NAME}
+            rows[0]["dashboards"] = [{"id": uid(28), "displayName": "Board", "tiles": [], "users": [dict(reader, dashboardUserAccessRight="ReadReshare")]}]  # it has no name
+            rows[0]["dataflows"] = [{"objectId": uid(27), "name": "Flow", "users": [dict(reader, dataflowUserAccessRight="ReadWrite")]}]  # it has no id
             if failure == "mixed":
                 del rows[4]
             return Response({"workspaces": rows})

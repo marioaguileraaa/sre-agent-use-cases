@@ -94,11 +94,13 @@ class AssetTests(unittest.TestCase):
         shown = {31: "MANAGED_IDENTITY_CLIENT_ID", 34: "FEDERATED_APP_CLIENT_ID", 35: "TARGET_FABRIC_TENANT_ID", 40: "CROSS_TENANT_CERT_KEYVAULT_URL", 41: "CROSS_TENANT_CERT_NAME", 43: "LOCAL_TIMEZONE"}
         for number, name in shown.items():  # the lines that images/newui-code-config.png shows
             self.assertTrue(lines[number - 1].startswith(f"    {name} = "), f"line {number}: {lines[number - 1]}")
-        names = re.findall(r"(?m)^    ([A-Z_]+) = ", SOURCE[SOURCE.index("# ---- CONFIGURE"):SOURCE.index("TOOL_NAME, TOOL_VERSION")])
+        names = re.findall(r"(?m)^    ([A-Z_]+) = ", SOURCE[SOURCE.index("# ---- CONFIGURE"):SOURCE.index("# ---- BRAND")])
         self.assertEqual(names[:6], list(shown.values()))
         for name in names:
             self.assertIn(f"| `{name}` |", README)
             self.assertRegex(README, rf"(?m)^{name} +?= ")
+        brand = re.findall(r"(?m)^    ([A-Z_]+) = ", SOURCE[SOURCE.index("# ---- BRAND"):SOURCE.index("TOOL_NAME, TOOL_VERSION")])
+        self.assertEqual(brand, re.findall(r"(?m)^\| `(BRAND_\w+)` \| ", README))
         self.assertEqual(constant("READ_SECONDS") + 120, 300)  # the timeout that the guide gives
         self.assertIn("$readSeconds + 120", DEPLOY)
         for text in (README, PROMPTS):

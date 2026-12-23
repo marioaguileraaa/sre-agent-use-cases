@@ -2,11 +2,11 @@
 # Microsoft Fabric FinOps: what it costs, why the cost changed, when the capacity is on, who uses it and what can be saved.
 # Two auth modes, no secrets in the code:
 #   A) Same tenant (default): the SRE Agent managed identity reads Fabric/Azure directly.
-#   B) Cross-tenant: a multi-tenant app in the Fabric tenant, signed in with its certificate from Key Vault (or a federated credential).
+#   B) Cross-tenant: a multi-tenant app in the Fabric tenant, signed in with a federated credential (or its certificate from Key Vault).
 # Live sources, all read-only: Power BI/Fabric admin APIs (activity, workspaces, items, refreshes, settings, access), Spark sessions,
 #   OneLake sizes, group members (Microsoft Graph), Azure Cost Management, Azure Activity Log and public Azure prices.
 # operation="self_test" builds the complete report from SIMULATED data: no network, no identity and no configuration.
-# Read-only: it never pauses, resizes or changes anything. Version 6.0, December 2026
+# Read-only: it never pauses, resizes or changes anything. Version 6.1, December 2026
 
 
 def main(operation: str = "report", period: str = "last_30d", identities: str = "masked", view: str = "overview", limit: int = 15) -> dict:
@@ -33,10 +33,10 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
     # Option B - cross-tenant: client ID of the multi-tenant app and tenant ID where Fabric lives.
     FEDERATED_APP_CLIENT_ID = "<FEDERATED_APP_CLIENT_ID>"
     TARGET_FABRIC_TENANT_ID = "<TARGET_FABRIC_TENANT_ID>"
-    # Option B, recommended: certificate of the multi-tenant app stored in a Key Vault of the SRE Agent tenant
-    # (the agent identity needs "Key Vault Secrets User" on it). The SRE Agent sandbox hands Python tools
-    # sidecar-issued managed identity tokens that its proxy swaps at egress, so they cannot be sent as a
-    # federated client assertion (Entra rejects them with AADSTS5002723). Leave empty to try the federated credential.
+    # Option B signs in with the federated credential of the app: there is nothing to store and nothing to renew.
+    # Optional second way: a certificate of the app in a Key Vault of the SRE Agent tenant (the agent identity needs
+    # "Key Vault Secrets User" on it). Use it if Microsoft Entra ID rejects the federated credential (AADSTS5002723).
+    # With both, the certificate goes first, and the report says which one signed in.
     CROSS_TENANT_CERT_KEYVAULT_URL = ""   # e.g. "https://<vault>.vault.azure.net"
     CROSS_TENANT_CERT_NAME = ""           # e.g. "sre-agent-fabric-cross-tenant"
     # Time zone shown next to UTC in pause recommendations (IANA name, e.g. "Europe/Madrid", "Europe/Berlin").
@@ -48,9 +48,34 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
     READ_GROUP_MEMBERS = True             # members of the groups with access, if the identity has permission in Microsoft Graph
     AGENT_ACCESS_GROUP = "sg-sre-agent-fabric"  # group that gives the agent its access: it is left out of the use by group
     READ_SECONDS = 180                    # time to read the data. In a very large tenant raise it, and the timeout of the tool to this value plus 120
+    # ---- BRAND (optional): a version with your own brand changes only this block -------------------
+    BRAND_NAME = "Azure SRE Agent"        # in the header, or the text that a screen reader says for your logo
+    BRAND_LOGO = ""                       # your logo in the place of the name: the code of an SVG, or an address that starts with data:image
+    BRAND_FONTS = {
+        "text": '"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif',
+        "titles": '"Palatino Linotype",Palatino,Georgia,serif',
+        "faces": "",                      # @font-face rules with data: addresses, for fonts that not every computer has
+    }
+    BRAND_COLORS = {
+        "page": "#f3f7fa",                # background of the page, very light
+        "bar": "#062e26",                 # header and footer: background...
+        "bar_text": "#ffffff",            # ...text...
+        "bar_soft": "#cfe8e0",            # ...and secondary text
+        "summary_top": "#0b5345",         # summary: background, from the top...
+        "summary_bottom": "#083d33",      # ...to the bottom (it can be light: the colors of the warnings follow it)
+        "summary_text": "#ffffff",
+        "summary_soft": "#cfe8e0",        # secondary text of the summary
+        "accent": "#117865",              # links, icons and the selected section
+        "strong": "#0b5345",              # darker: hours with most use, print button
+        "soft": "#e6f4f1",                # very light: background of the possible saving
+        "line": "#bfe0d7",                # light: its border and the selected text
+        "main": "#1d8573",                # bars of what was used, of Fabric and of the time on
+        "on": "#cfe9e3",                  # light: hours on
+        "on_unread": "#a3c8be",           # hours on without activity data (stripes)
+    }
     # ------------------------------------------------------------------------------------------------
 
-    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.0"
+    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.1"
     FABRIC_API = "https://api.fabric.microsoft.com/v1"
     PBI_API = "https://api.powerbi.com/v1.0/myorg"
     ARM_API = "https://management.azure.com"
@@ -246,6 +271,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         T0 = time.monotonic()
         sources = {}
         late = []  # Reads that stopped because the time was over.
+        sent = []  # Path of every request.
 
         def src(name, status, http=None, count=None, note=None, started=None):
             sources[name] = {"status": status, "http": http, "count": count, "note": note,
@@ -296,6 +322,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             for attempt in range(retries + 1):
                 if no_time():
                     return None, None, {}
+                sent.append(parsed.path)
                 h = {"Authorization": "Bearer " + tok, "Accept": "application/json"}
                 h.update(headers or {})
                 try:
@@ -306,7 +333,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     continue
                 if r.status_code == 429 and attempt < retries:
                     wait = retry_delay(r.headers, attempt)
-                    if wait is None or not math.isfinite(wait) or no_time(wait + 3):
+                    if wait is None or not math.isfinite(wait) or left() < wait + 3:
                         return 429, None, r.headers
                     time.sleep(wait)
                     continue
@@ -318,15 +345,12 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             return None, err or "error", {}
 
         def pages(url, token, field, params=None, body=None, headers=None, page_size=None, timeout=25):
-            """Follow only the same collection, never a continuation to another scope or host."""
+            """Follow only the same collection. Of the link to the next page only the query is used, so the token never goes to another host."""
             endpoint, seen, rows = urlsplit(url), set(), []
             original = dict(params or {})
             skip = 0
             while True:
-                current = urlsplit(url)
                 key = (url, skip)
-                if (current.scheme, current.netloc, current.path) != (endpoint.scheme, endpoint.netloc, endpoint.path):
-                    return rows, None, "Continuation outside the allowed scope"
                 if key in seen or len(seen) >= 500 or no_time():
                     return rows, None, "More pages pending: page or time limit reached"
                 seen.add(key)
@@ -337,7 +361,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     code = detail.get("errorCode") or (detail.get("error") if isinstance(detail.get("error"), dict) else {}).get("code")
                     if code in ("MissingSubscriptionRegistration", "SubscriptionNotRegistered") and "/providers/Microsoft.Fabric/" in url:
                         return rows, 200, None  # Fabric was never used in this subscription, so it has no capacity.
-                    return rows, st, "CapacityNotActive" if code == "CapacityNotActive" else "Read not available"
+                    return rows, st, "CapacityNotActive" if code == "CapacityNotActive" else "Too many requests: run the report again later" if st == 429 else "Read not available"
                 payload = data.get("properties") if body else data
                 if not isinstance(payload, dict) or not isinstance(payload.get(field), list):
                     return rows, st, "Incomplete response"
@@ -352,10 +376,12 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                 rows.extend(batch)
                 link = payload.get("continuationUri") or payload.get("@odata.nextLink") or payload.get("nextLink")
                 if link:
-                    url, params = link, None
-                elif payload.get("continuationToken"):
-                    url = endpoint._replace(query="continuationToken=" + quote(payload["continuationToken"], safe="")).geturl()
-                    params = None
+                    after = urlsplit(link)  # Power BI gives the server of its region, with the same path.
+                    if after.scheme != "https" or after.path.lower() != endpoint.path.lower():
+                        return rows, None, "Continuation outside the allowed scope"
+                    url, params = endpoint._replace(query=after.query).geturl(), None
+                elif payload.get("continuationToken"):  # It comes already encoded.
+                    url, params = endpoint._replace(query="continuationToken=" + quote(payload["continuationToken"], safe="%")).geturl(), None
                 elif page_size and len(batch) == page_size:
                     skip = len(rows)
                     params = dict(original, **{"$skip": skip})
@@ -382,41 +408,45 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
 
         uami = (ManagedIdentityCredential(client_id=MANAGED_IDENTITY_CLIENT_ID) if _configured(MANAGED_IDENTITY_CLIENT_ID)
                 else ManagedIdentityCredential())
-        cred = None
+        ways, problems = [], []  # Ways to sign in. The first one that gets a token is used.
         if CROSS_TENANT and _configured(CROSS_TENANT_CERT_KEYVAULT_URL) and _configured(CROSS_TENANT_CERT_NAME):
+            http = None
             try:
                 from azure.identity import CertificateCredential
                 kv_tok = uami.get_token("https://vault.azure.net/.default").token
                 kv_r = requests.get(f"{CROSS_TENANT_CERT_KEYVAULT_URL.strip().rstrip('/')}/secrets/{CROSS_TENANT_CERT_NAME.strip()}?api-version=7.4",
-                                    headers={"Authorization": "Bearer " + kv_tok, "Accept": "application/json"}, timeout=30)
-                if kv_r.status_code == 200:
-                    cred = CertificateCredential(tenant_id=TARGET_FABRIC_TENANT_ID, client_id=FEDERATED_APP_CLIENT_ID,
-                                                 certificate_data=kv_r.json()["value"].encode("utf-8"))
-                    src("cross_tenant_auth", "ok", 200, note="Application certificate read from Key Vault")
-                else:
-                    src("cross_tenant_auth", "error", kv_r.status_code,
-                        note="Certificate not available")
+                                    headers={"Authorization": "Bearer " + kv_tok, "Accept": "application/json"}, timeout=30, allow_redirects=False)
+                http = kv_r.status_code
+                ways.append(("certificate of Key Vault", CertificateCredential(tenant_id=TARGET_FABRIC_TENANT_ID, client_id=FEDERATED_APP_CLIENT_ID,
+                                                                              certificate_data=kv_r.json()["value"].encode("utf-8"))))
             except Exception:
-                src("cross_tenant_auth", "error", note="Could not get the certificate")
-        if cred is None and CROSS_TENANT:
-            cred = ClientAssertionCredential(tenant_id=TARGET_FABRIC_TENANT_ID, client_id=FEDERATED_APP_CLIENT_ID,
-                                             func=lambda: uami.get_token("api://AzureADTokenExchange/.default").token)
-        elif cred is None:
-            cred = uami
-        tokens = {}
-        for key, scope in (("fab", "https://api.fabric.microsoft.com/.default"),
-                           ("pbi", "https://analysis.windows.net/powerbi/api/.default"),
-                           ("arm", "https://management.azure.com/.default"),
-                           ("sto", "https://storage.azure.com/.default"),
-                           ("gr", "https://graph.microsoft.com/.default")):
-            if (key == "sto" and not READ_ONELAKE) or (key == "gr" and not READ_GROUP_MEMBERS):
-                continue
-            try:
-                tokens[key] = cred.get_token(scope).token
-            except Exception as exc:
-                tokens[key] = None
-                reason = re.search(r"AADSTS\d+", str(exc))  # the code of Microsoft Entra ID says what to fix, and nothing else is shown
-                src("token_" + key, "error", note="Could not get the read credential" + (f" ({reason[0]})" if reason else ""))
+                problems.append("The certificate of Key Vault could not be read" + (f" (HTTP {http})" if http not in (None, 200) else ""))
+        if CROSS_TENANT:
+            ways.append(("federated credential", ClientAssertionCredential(tenant_id=TARGET_FABRIC_TENANT_ID, client_id=FEDERATED_APP_CLIENT_ID,
+                                                                           func=lambda: uami.get_token("api://AzureADTokenExchange/.default").token)))
+        for way, cred in ways or [("", uami)]:
+            tokens, refused = {}, {}
+            for key, scope in (("fab", "https://api.fabric.microsoft.com/.default"),
+                               ("pbi", "https://analysis.windows.net/powerbi/api/.default"),
+                               ("arm", "https://management.azure.com/.default"),
+                               ("sto", "https://storage.azure.com/.default"),
+                               ("gr", "https://graph.microsoft.com/.default")):
+                if (key == "sto" and not READ_ONELAKE) or (key == "gr" and not READ_GROUP_MEMBERS):
+                    continue
+                try:
+                    tokens[key] = cred.get_token(scope).token
+                except Exception as exc:
+                    tokens[key] = None
+                    reason = re.search(r"AADSTS\d+", str(exc))  # the code of Microsoft Entra ID says what to fix, and nothing else is shown
+                    refused[key] = f" ({reason[0]})" if reason else ""
+            if any(tokens.values()):
+                break
+            problems.append(f"The {way} was not accepted{refused['fab']}")
+        for key, reason in refused.items():
+            src("token_" + key, "error", note="Could not get the read credential" + reason)
+        if CROSS_TENANT:
+            signed = any(tokens.values())
+            src("cross_tenant_auth", "ok" if signed else "error", note=". ".join([f"Signed in with the {way}" if signed else "No way to sign in worked"] + problems))
 
         raw = {"generated_utc": ref_iso, "period_days": days_n, "auth_mode": AUTH_MODE, "read_from": read_period["from"]}
         on_capacity = {}  # Capacity of each workspace that the identity can open: without one, it has no Spark.
@@ -484,12 +514,16 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
 
         def c_activity():
             t = time.monotonic()
-            res = {}
+            res, limited = {}, []
 
             def one_day(key):
+                if limited:
+                    return key, None, [], "Not asked"
                 day = f"{key[:4]}-{key[4:6]}-{key[6:]}"
                 url = (f"{PBI_API}/admin/activityevents?startDateTime='{day}T00:00:00.000Z'&endDateTime='{day}T23:59:59.999Z'")
                 rows, st, err = pages(url, tokens["pbi"], "activityEventEntities", timeout=30)
+                if st == 429:
+                    limited.append(key)
                 evs = []
                 for e in rows:
                     when = P(e.get("CreationTime"))
@@ -507,8 +541,9 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     })
                 return key, st, evs, err
 
-            with ThreadPoolExecutor(max_workers=9) as ex:
-                for day, st, evs, err in ex.map(one_day, activity_dates):
+            # This API accepts 200 requests an hour, and a day only counts with all of its pages: the newest days go first, and only a few at a time.
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                for day, st, evs, err in ex.map(one_day, reversed(activity_dates)):
                     res[day] = (st, evs, err)
             events, complete_dates, last_st = [], [], None
             for day in sorted(res):
@@ -522,8 +557,10 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             raw["activity_dates_ok"] = complete_dates
             raw["activity_days_requested"] = len(activity_dates)
             coverage = "ok" if ok_days == len(activity_dates) else ("partial" if ok_days or events else result_status([], last_st, True))
-            src("activity", coverage, last_st or (200 if ok_days else None), len(events),
-                note=f"{ok_days}/{len(activity_dates)} days read" + (" · Fabric keeps 27 closed days" if len(activity_dates) < days_n else ""), started=t)
+            raw["activity_requests"] = sent.count(urlsplit(f"{PBI_API}/admin/activityevents").path)
+            src("activity", coverage, 429 if limited else last_st or (200 if ok_days else None), len(events),
+                note=f"{ok_days}/{len(activity_dates)} days read" + (" · the limit of 200 requests an hour was reached" if limited else "") + f" · {count(raw['activity_requests'], 'request')}"
+                     + (" · Fabric keeps 27 closed days" if len(activity_dates) < days_n else ""), started=t)
 
         def c_refreshables():
             t = time.monotonic()
@@ -561,23 +598,23 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                                 "cap": (s.get("capacityId") or "").lower()})
                 return st, out, err
 
-            sessions, codes, errs = [], Counter(), Counter()
+            sessions, codes, errs, unread = [], Counter(), Counter(), {}
             with ThreadPoolExecutor(max_workers=8) as ex:
-                for st, out, err in ex.map(one, win.values()):
+                for wid, (st, out, err) in zip(win, ex.map(one, win.values())):
                     codes[str(st)] += 1
                     if err:
-                        errs[err] += 1
+                        unread[wid] = "paused" if err == "CapacityNotActive" else "error"
+                        errs["on a capacity that is paused now" if err == "CapacityNotActive" else "× " + err] += 1
                     sessions.extend(out)
             raw["livy"] = sessions
             raw["livy_http"] = dict(codes)
-            done = len(win) - sum(errs.values())
+            raw["spark_unread"] = unread
+            done = len(win) - len(unread)
             status = ("not_applicable" if not win else "ok" if done == len(win) else "partial" if done or sessions else
-                      "paused" if set(errs) == {"CapacityNotActive"} else
+                      "paused" if set(unread.values()) == {"paused"} else
                       "denied" if codes["401"] or codes["403"] else "error")
             http = next((int(x) for x in ("403", "401", "429", "404", "200") if codes[x]), None)
-            detail = " · ".join(f"{count} × {reason}" for reason, count in errs.items())
-            src("spark", status, http, len(sessions), (f"{done}/{len(win)} workspaces read" if win else "No workspace on a capacity") +
-                (f" · {detail}" if detail else ""), t)
+            src("spark", status, http, len(sessions), " · ".join([f"{done}/{len(win)} workspaces read" if win else "No workspace on a capacity"] + [f"{n} {reason}" for reason, n in errs.items()]), t)
 
         def c_onelake(items):
             t = time.monotonic()
@@ -617,13 +654,14 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             raw["onelake"] = out
             okn = sum(not o["truncated"] for o in out)
             denied = sum(o["http"] in (401, 403) for o in out)
+            asleep = sum(o["err"] == "paused" for o in out)
             status = ("ok" if okn and okn == len(out) and sources["items"]["status"] == "ok" else
                       "partial" if okn or any(o["http"] == 200 or o["files"] for o in out) else
                       "optional" if denied else "paused" if out and all(o["err"] == "paused" for o in out) else
                       "error" if out or sources["items"]["status"] != "ok" else "not_applicable")
             http = next((o["http"] for o in out if o["http"] != 200), 200 if out else None)
             src("onelake", status, http, okn, "Optional: it needs Contributor, or Viewer and OneLake ReadAll" if status == "optional" else
-                f"{okn}/{len(out)} items read" + (f" · {denied} denied" if denied else "") + " · names and sizes only", t)
+                f"{okn}/{len(out)} items read" + (f" · {denied} denied" if denied else "") + (f" · {asleep} on a capacity that is paused now" if asleep else "") + " · names and sizes only", t)
 
         def c_arm():
             t = time.monotonic()
@@ -869,10 +907,11 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                             if not isinstance(a, dict) or not a.get("users"):
                                 continue
                             n_art += 1
+                            iid, iname = a.get("id") or a.get("objectId"), a.get("name") or a.get("displayName")  # dataflows have objectId, and dashboards displayName
                             for u in a["users"]:
                                 right = next((v for k2, v in u.items() if k2.endswith("UserAccessRight")), "")
-                                if a.get("id") and a.get("name"):
-                                    acc.append(_acc_row(wid, a["id"].lower(), a["name"], a.get("type") or kind, u, right))
+                                if iid and iname:
+                                    acc.append(_acc_row(wid, iid.lower(), iname, a.get("type") or kind, u, right))
                                 else:
                                     scan_err = "Incomplete item"
                 done += len(scanned)
@@ -1294,7 +1333,6 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             activity_src["status"] = "partial"
         # Coverage is judged per interval and per date: a day that was not read never counts as idle time.
         spark_ok = sources.get("spark", {}).get("status") in ("ok", "not_applicable")
-        pause_sources_ok = spark_ok and sources.get("activity_log", {}).get("status") == "ok"
         absence_ok = spark_ok and act_ok >= MIN_ABSENCE_DAYS
 
         def was_read(*keys):
@@ -1605,6 +1643,12 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         focus_region = (focus.get("location") or "").replace(" ", "").lower()
         focus_pbi = next((c for c in pbi_caps if (c.get("name") or "").lower() == focus_name.lower()), {})
         focus_pbi_id = (focus_pbi.get("id") or "").lower()
+        # The pause of the main capacity only needs the Spark sessions of its own workspaces.
+        spark_unread = raw.get("spark_unread") or {}
+        focus_unread = [why for wid, why in spark_unread.items() if not focus_pbi_id or ws_cap.get(wid, "") in (focus_pbi_id, "")]
+        spark_known = spark_ok or bool(spark_unread) and not focus_unread
+        asleep = not spark_known and ("paused" in focus_unread or sources.get("spark", {}).get("status") == "paused")  # it is paused now, so Fabric does not give them
+        pause_sources_ok = spark_known and sources.get("activity_log", {}).get("status") == "ok"
 
         def valid_price(value):
             return type(value) in (float, int) and math.isfinite(value) and value > 0
@@ -1827,8 +1871,8 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         cov_runs = [r for r in old_runs if r["covered"] and r["last"] is not None]
         pause_evaluable = bool(cov_runs and hourly > 0)
         pause_needs = [text for text, known in (("the starts and pauses of the capacity", (sources.get("activity_log") or {}).get("status") == "ok"),
-                                                ("the Fabric activity", act_ok > 0), ("all the Spark sessions", spark_ok)) if not known]
-        pause_reason = (f"It needs {and_list(pause_needs)}." if pause_needs else
+                                                ("the Fabric activity", act_ok > 0), ("all the Spark sessions", spark_known)) if not known]
+        pause_reason = (f"It needs {and_list(pause_needs)}" + (", and the capacity is paused now: run the report with the capacity on." if asleep else ".") if pause_needs else
                         "The capacity was not on in the period." if not focus_iv else
                         "No start-to-pause interval of the settled days has recorded activity and complete activity data." if not cov_runs else
                         "A reservation covers the capacity, so a pause does not reduce its cost." if reserved and hourly <= 0 else
@@ -2335,36 +2379,48 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         cm_installed = bool(cm_ws) and any((i.get("type") or "") in ("SemanticModel", "App") for i in cm_items)
 
         # ================================================================== 4. LOOK
-        CSS = """
-:root{--bar:#062e26;--hero1:#0b5345;--hero2:#083d33;--hmuted:#cfe8e0;--hline:rgba(255,255,255,.22);--on-dark:#8fe0cb;--accent:#117865;--accent2:#0b5345;--accent-soft:#e6f4f1;
---ink:#0f1f2e;--text:#233444;--muted:#4b5e71;--faint:#5b6f82;--paper:#f3f7fa;--soft:#f5f9f9;--line:#d9e4ea;--line2:#e8eff3;--ctl:#bccbd5;--grid:#d7e2e8;--axis:#b4c6d3;
---shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px rgba(16,24,40,.06);--display:"Palatino Linotype",Palatino,Georgia,serif;--font:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif}
+        def clear(color, alpha):
+            """A color of the brand, partly transparent."""
+            return "rgba(" + ",".join(str(int(color[n:n + 2], 16)) for n in (1, 3, 5)) + f",{alpha:.2f})"
+
+        C = BRAND_COLORS
+        dark = sum(w * int(C["summary_top"][n:n + 2], 16) for w, n in ((0.2126, 1), (0.7152, 3), (0.0722, 5))) < 128  # the warnings of the summary have to be read on it
+        BRAND_CSS = BRAND_FONTS["faces"] + ":root{" + ";".join(f"--{name}:{value}" for name, value in {
+            "paper": C["page"], "bar": C["bar"], "bar-text": C["bar_text"], "bar-soft": C["bar_soft"], "bar-line": clear(C["bar_text"], 0.22),
+            "hero1": C["summary_top"], "hero2": C["summary_bottom"], "hero-text": C["summary_text"], "hmuted": C["summary_soft"], "hline": clear(C["summary_text"], 0.22),
+            "veil": clear(C["summary_text"], 0.08), "veil2": clear(C["summary_text"], 0.14), "accent": C["accent"], "accent2": C["strong"], "accent-soft": C["soft"], "accent-line": C["line"],
+            "main": C["main"], "on": C["on"], "on2": C["on_unread"], "font": BRAND_FONTS["text"], "display": BRAND_FONTS["titles"],
+            **dict(zip(("sim", "sim-line", "act", "act-line", "look", "good", "good-line"), ("#fec84b", "rgba(254,200,75,.55)", "#ffb868", "rgba(253,176,34,.55)", "#fedf89", "#8ff0c0", "rgba(117,224,167,.5)")
+                       if dark else ("#93370d", "rgba(147,55,13,.45)", "#93370d", "rgba(147,55,13,.45)", "#7a2e0e", "#085d3a", "rgba(8,93,58,.45)")))}.items()) + "}"
+        CSS = BRAND_CSS + """
+:root{--ink:#0f1f2e;--text:#233444;--muted:#4b5e71;--faint:#5b6f82;--soft:#f5f9f9;--line:#d9e4ea;--line2:#e8eff3;--ctl:#bccbd5;--grid:#d7e2e8;--axis:#b4c6d3;
+--shadow:0 1px 2px rgba(16,24,40,.05),0 8px 24px rgba(16,24,40,.06)}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px;scrollbar-color:#C3CCD6 var(--paper);-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--text);font:15px/1.5 var(--font);font-variant-numeric:tabular-nums}
-::selection{background:#bfe3d9;color:var(--ink)}a{color:var(--accent);text-underline-offset:3px}a:hover{color:var(--accent2)}
-button{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.top :focus-visible{outline-color:var(--on-dark)}
+::selection{background:var(--accent-line);color:var(--ink)}a{color:var(--accent);text-underline-offset:3px}a:hover{color:var(--accent2)}
+button{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.top :focus-visible{outline-color:var(--bar-text)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .skip{position:absolute;left:12px;top:-80px;z-index:50;background:#fff;color:var(--ink);padding:8px 14px;border-radius:8px;font-weight:600}.skip:focus{top:10px}
 .wrap{max-width:1320px;margin:0 auto;padding:0 clamp(16px,3.6vw,40px)}.nw{white-space:nowrap}code{font-family:"Cascadia Mono",Consolas,monospace;font-size:13px}
-.top{background:var(--bar);color:#fff}.top .wrap{display:flex;align-items:center;gap:16px;min-height:60px}
-.wm{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:16.5px;white-space:nowrap}.wm i{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:#fff}.wm svg{width:18px;height:18px;fill:var(--accent2)}
-.tt{color:var(--hmuted);font-size:14px;padding-left:16px;border-left:1px solid var(--hline);white-space:nowrap}
-.acts-top{margin-left:auto;display:flex;align-items:center;gap:10px}.chip{font-size:12.5px;font-weight:600;color:var(--hmuted);border:1px solid var(--hline);border-radius:999px;padding:4px 11px;white-space:nowrap}
-.pbtn{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 15px;border:0;border-radius:9px;background:#fff;color:var(--accent2);font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;transition:background-color .15s}
+.top{background:var(--bar);color:var(--bar-text)}.top .wrap{display:flex;align-items:center;gap:16px;min-height:60px}
+.wm{display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:16.5px;white-space:nowrap}.wm i{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:#fff}.wm i svg{width:18px;height:18px;fill:var(--accent2)}.wm>svg,.logo{display:block;height:36px;width:auto;max-width:220px}
+.tt{color:var(--bar-soft);font-size:14px;padding-left:16px;border-left:1px solid var(--bar-line);white-space:nowrap}
+.acts-top{margin-left:auto;display:flex;align-items:center;gap:10px}.chip{font-size:12.5px;font-weight:600;color:var(--bar-soft);border:1px solid var(--bar-line);border-radius:999px;padding:4px 11px;white-space:nowrap}
+.pbtn{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:0 14px;border:1px solid var(--bar-line);border-radius:9px;background:#fff;color:var(--accent2);font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;transition:background-color .15s}
 .pbtn:hover{background:var(--accent-soft)}.pbtn svg{width:16px;height:16px;flex:none}
-.hero{color:#fff;padding:clamp(28px,4vw,46px) 0 104px;background:linear-gradient(180deg,var(--hero1),var(--hero2))}
+.hero{color:var(--hero-text);padding:clamp(28px,4vw,46px) 0 104px;background:linear-gradient(180deg,var(--hero1),var(--hero2))}
 .hero-in{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px 48px;align-items:start}
 h1{margin:0 0 14px;font-size:clamp(31px,3.3vw,44px);line-height:1.12;font-weight:700;letter-spacing:-.01em;text-wrap:balance}h1,.sh h2,.verdict .w{font-family:var(--display)}
-.lead{margin:0;max-width:64ch;font-size:17.5px;line-height:1.5;color:var(--hmuted);text-wrap:pretty}.lead b{color:#fff;font-weight:600}.lead+.lead{margin-top:10px}.prov{margin:12px 0 0;max-width:80ch;font-size:14px;color:var(--hmuted)}
+.lead{margin:0;max-width:64ch;font-size:17.5px;line-height:1.5;color:var(--hmuted);text-wrap:pretty}.lead b{color:var(--hero-text);font-weight:600}.lead+.lead{margin-top:10px}.prov{margin:12px 0 0;max-width:80ch;font-size:14px;color:var(--hmuted)}
 .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.meta span{font-size:12.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--hline);color:var(--hmuted)}
-.meta .sim,.meta .warn{color:#fec84b;border-color:rgba(254,200,75,.55);font-weight:700}
-.verdict{border-radius:16px;padding:20px 22px;background:rgba(255,255,255,.08);border:1px solid var(--hline)}.verdict .k{font-size:13px;font-weight:600;color:var(--hmuted)}
-.verdict .w{display:block;margin-top:2px;font-size:28px;line-height:1.15;font-weight:700}.verdict p{margin:8px 0 0;font-size:14px;color:var(--hmuted)}.verdict p b{color:#fff}
-.v-action{border-color:rgba(253,176,34,.55)}.v-action .w{color:#ffb868}.v-review .w{color:#fedf89}
-.v-ok{border-color:rgba(117,224,167,.5)}.v-ok .w{color:#8ff0c0}
-.dist{grid-column:1/-1}.dist-h{font-size:13.5px;color:var(--hmuted);margin-bottom:8px}.dist-h b{color:#fff}
-.track{display:flex;gap:2px;height:12px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.14)}.track i{display:block;height:100%}
-.legend{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:10px;font-size:13.5px;color:var(--hmuted)}.legend span{display:inline-flex;align-items:center;gap:7px}.legend b{color:#fff}
+.meta .sim,.meta .warn{color:var(--sim);border-color:var(--sim-line);font-weight:700}
+.verdict{border-radius:16px;padding:20px 22px;background:var(--veil);border:1px solid var(--hline)}.verdict .k{font-size:13px;font-weight:600;color:var(--hmuted)}
+.verdict .w{display:block;margin-top:2px;font-size:28px;line-height:1.15;font-weight:700}.verdict p{margin:8px 0 0;font-size:14px;color:var(--hmuted)}.verdict p b{color:var(--hero-text)}
+.v-action{border-color:var(--act-line)}.v-action .w{color:var(--act)}.v-review .w{color:var(--look)}
+.v-ok{border-color:var(--good-line)}.v-ok .w{color:var(--good)}
+.dist{grid-column:1/-1}.dist-h{font-size:13.5px;color:var(--hmuted);margin-bottom:8px}.dist-h b{color:var(--hero-text)}
+.track{display:flex;gap:2px;height:12px;border-radius:999px;overflow:hidden;background:var(--veil2)}.track i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:10px;font-size:13.5px;color:var(--hmuted)}.legend span{display:inline-flex;align-items:center;gap:7px}.legend b{color:var(--hero-text)}
 .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;flex:none}.legend .sw,.keys .sw{margin-right:0}
 .kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:-72px;position:relative;z-index:2}
 .kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px;box-shadow:var(--shadow);min-width:0}
@@ -2384,7 +2440,7 @@ h1{margin:0 0 14px;font-size:clamp(31px,3.3vw,44px);line-height:1.12;font-weight
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.g2.top-a{align-items:start}.g2>*{min-width:0}.mt{margin-top:16px}
 .st{display:inline-block;border-radius:6px;padding:0 8px;font-size:12px;font-weight:700;line-height:21px;white-space:nowrap}
 .st-ok{background:#DCFAE6;color:#085D3A}.st-warn{background:#FEF0C7;color:#93370D}.st-crit{background:#FEE4E2;color:#B42318}.st-info{background:#D1E9FF;color:#175CD3}.st-neutral{background:#EAECF0;color:#344054}
-.save{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center;margin:0 0 14px;padding:16px 22px;background:var(--accent-soft);border:1px solid #bfe0d7;border-radius:16px}
+.save{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:center;margin:0 0 14px;padding:16px 22px;background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:16px}
 .save .big{font-size:28px;line-height:1.1;font-weight:700;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}.save .big small{font-size:14px;font-weight:600;color:var(--muted);letter-spacing:0}.save p{margin:0;flex:1 1 420px;font-size:14px;max-width:118ch;text-wrap:pretty}
 .afilter{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}.btn{display:inline-flex;align-items:center;border:1px solid var(--ctl);background:#fff;border-radius:999px;padding:7px 14px;font-size:13.5px;line-height:1.4;font-weight:600;cursor:pointer;color:var(--ink);white-space:nowrap}
 .btn:hover{background:var(--soft)}.btn small{margin-left:6px;font-size:12px;color:var(--faint)}.btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}.btn[aria-pressed=true] small{color:#fff}.acount{margin-left:auto;color:var(--muted);font-size:13px}
@@ -2395,11 +2451,11 @@ ol.actions li:first-child{border-top:0;padding-top:4px}ol.actions li:last-child{
 .up{color:#b42318}.down{color:#067647}
 .dc{position:relative;height:240px;margin:16px 0 0 46px;border-bottom:1px solid var(--axis)}.dgrid{position:absolute;inset:0}.dgrid span{position:absolute;left:-46px;right:0;border-top:1px dashed var(--grid);font-size:12px;color:var(--faint);line-height:0}.dgrid span:first-child{border-color:transparent}
 .dgrid em{position:relative;top:-1px;font-style:normal;background:#fff;padding-right:6px}.dbars{position:absolute;inset:0;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:0 4px}.db{display:flex;flex-direction:column-reverse;height:100%;min-width:0;padding:0 8%}
-.db.soft i{opacity:.5}.db i{display:block;flex:none}.db i.g{border-top:1px solid #fff}.db:hover{background:rgba(63,84,104,.09)}.don{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:0 4px;margin:5px 0 0 46px}.don i{height:4px;margin:0 8%;border-radius:2px;background:#0b5345}
+.db.soft i{opacity:.5}.db i{display:block;flex:none}.db i.g{border-top:1px solid #fff}.db:hover{background:rgba(63,84,104,.09)}.don{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:0 4px;margin:5px 0 0 46px}.don i{height:4px;margin:0 8%;border-radius:2px;background:var(--accent2)}
 .dx{position:relative;height:24px;margin-left:46px;font-size:12px;color:var(--muted)}.dx span{position:absolute;top:5px;transform:translateX(-50%);white-space:nowrap}.dx .e{transform:none}.dx b{color:var(--ink);font-weight:600}
 .tl{margin-top:14px;font-size:12.5px}.tl-r{display:grid;grid-template-columns:76px minmax(0,1fr) 76px;gap:0 10px;align-items:center;height:23px}.tl-r>span{text-align:right;color:var(--muted);white-space:nowrap}.tl-r>b{text-align:right;font-weight:400;color:var(--muted)}.tl-r.mo>span{color:var(--ink);font-weight:600}
-.tl-t{position:relative;height:18px;border-radius:3px;overflow:hidden;background:repeating-linear-gradient(90deg,#dfe8ec 0 1px,transparent 1px 12.5%),var(--soft)}.tl-t i{position:absolute;top:0;bottom:0}.tl-t .on{background:#cfe9e3}.tl-t .un{background:repeating-linear-gradient(135deg,#a3c8be 0 2px,#e8f4f0 2px 5px)}
-.tl-t .tail{background:#e6b65c}.tl-t .op{top:auto;bottom:4px;border-radius:1px;background:#0b5345}.tl-t .sp{top:auto;height:3px;background:#7b55a3;min-width:2px}.tl-h{height:22px}.tl-h>b{color:var(--ink);font-weight:600;white-space:nowrap}.tl-x{position:relative;height:18px;color:var(--faint)}.tl-x i{position:absolute;font-style:normal;transform:translateX(-50%)}.tl-x u{text-decoration:none}
+.tl-t{position:relative;height:18px;border-radius:3px;overflow:hidden;background:repeating-linear-gradient(90deg,#dfe8ec 0 1px,transparent 1px 12.5%),var(--soft)}.tl-t i{position:absolute;top:0;bottom:0}.tl-t .on{background:var(--on)}.tl-t .un{background:repeating-linear-gradient(135deg,var(--on2) 0 2px,var(--accent-soft) 2px 5px)}
+.tl-t .tail{background:#e6b65c}.tl-t .op{top:auto;bottom:4px;border-radius:1px;background:var(--accent2)}.tl-t .sp{top:auto;height:3px;background:#7b55a3;min-width:2px}.tl-h{height:22px}.tl-h>b{color:var(--ink);font-weight:600;white-space:nowrap}.tl-x{position:relative;height:18px;color:var(--faint)}.tl-x i{position:absolute;font-style:normal;transform:translateX(-50%)}.tl-x u{text-decoration:none}
 .chart{overflow-x:auto}.mc{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:12px;height:230px;margin-top:10px}.mcol{display:flex;flex-direction:column;justify-content:flex-end;height:100%;min-width:0;text-align:center}.mv{margin-bottom:4px;font-size:12.5px;font-weight:700;color:var(--ink);white-space:nowrap}
 .mtrack{flex:none;display:flex;flex-direction:column-reverse;margin:0 16%;border-radius:4px 4px 0 0;overflow:hidden}.mtrack i{display:block;flex:none}.mtrack i+i{border-bottom:1px solid #fff}.now .mtrack{opacity:.5}.mx{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:12px;padding-top:6px;border-top:1px solid var(--axis);font-size:12.5px;color:var(--muted);text-align:center}.mx b{color:var(--ink);font-weight:600}
 .keys{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}.keys li{display:inline-flex;align-items:center;gap:7px}
@@ -2409,9 +2465,11 @@ ol.actions li:first-child{border-top:0;padding-top:4px}ol.actions li:last-child{
 table{width:100%;border-collapse:collapse;font-size:14px}table.dense td{padding-top:6px;padding-bottom:6px}tr[hidden]{display:none}.more{margin:12px 0 0;text-align:center}th,td{padding:9px 12px;border-bottom:1px solid var(--line2);text-align:left;vertical-align:top}
 thead th{background:var(--soft);font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink);white-space:nowrap;border-bottom:1px solid var(--line)}
 tbody tr:last-child>*{border-bottom:0}td.n,th.n{text-align:right;white-space:nowrap}tfoot td{border-top:1px solid var(--line2);border-bottom:0;color:var(--muted)}tfoot tr.tot td{background:var(--soft);border-top:1px solid var(--line);font-weight:700;color:var(--ink)}
+table.meters th:first-child{width:30%}table.meters th:nth-child(2){width:17%}table.meters th:last-child{width:21%}table.meters td.w{max-width:0}.it{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+table.fit thead th,table.fit .sb{white-space:normal}table.fit td.w{min-width:230px}
 .rn{display:block;color:var(--ink);font-weight:600;overflow-wrap:anywhere}.ty{display:flex}.ty .sw{margin-top:6px}.sm{display:block;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}.muted{color:var(--muted)}
 .sb{font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;background:none;border:0;padding:0;cursor:pointer;white-space:nowrap}.sb:hover{color:var(--accent2)}
-.sb:after{content:"";display:inline-block;width:8px;height:5px;margin-left:6px;vertical-align:2px;background:currentColor;clip-path:polygon(0 0,100% 0,50% 100%);opacity:.28}th[aria-sort] .sb:after{opacity:1}th[aria-sort=ascending] .sb:after{clip-path:polygon(50% 0,100% 100%,0 100%)}
+.sb:after{content:"";display:inline-block;width:8px;height:5px;margin-left:6px;vertical-align:2px;background:currentColor;clip-path:polygon(0 0,100% 0,50% 100%);opacity:.28}table.fit .sb{position:relative;padding-right:14px;text-align:inherit}table.fit .sb:after{position:absolute;right:0;bottom:6px;margin:0}th[aria-sort] .sb:after{opacity:1}th[aria-sort=ascending] .sb:after{clip-path:polygon(50% 0,100% 100%,0 100%)}
 .po{display:none}.mini{display:flex;width:132px;height:7px;border-radius:999px;overflow:hidden;background:#EAECF0;margin-top:6px}.mini i{display:block;height:100%}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 16px;padding:0;list-style:none}.tiles li{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow);font-size:13px;color:var(--muted);min-width:0;overflow-wrap:anywhere}
 .tiles b{display:block;margin:2px 0;font-size:22px;line-height:1.25;font-weight:700;letter-spacing:-.01em;color:var(--ink)}.tiles .h{color:var(--ink);font-weight:600}.card .tiles{margin:12px 0 0}.card .tiles li{box-shadow:none;background:var(--soft)}.tiles.six{grid-template-columns:repeat(6,minmax(0,1fr))}.tiles.six b{font-size:21px}.tiles.auto{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
@@ -2421,25 +2479,25 @@ tbody tr:last-child>*{border-bottom:0}td.n,th.n{text-align:right;white-space:now
 details{border-top:1px solid var(--line2)}details:first-of-type{border-top:0}details>summary{cursor:pointer;padding:11px 0;font-size:14px;color:var(--ink)}details>summary::marker{color:var(--accent)}details>div{padding:4px 0 18px 16px}details h3{font-size:14.5px}
 .qs{display:grid;grid-template-columns:1fr 1fr;gap:16px}.qs ul{list-style:none;margin:8px 0 0;padding:0}.qs li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;padding:9px 0;border-top:1px solid var(--line2);font-size:14px}.qs li:first-child{border-top:0}.qs .btn{padding:3px 11px;font-size:12.5px}
 ul.plain{margin:8px 0 0;padding-left:18px;font-size:14px}ul.plain li{margin:4px 0;max-width:80ch}ul.how{list-style:none;padding-left:17px}ul.how .sw{margin-left:-17px}
-.gauge{position:relative;height:12px;margin-top:18px;border-radius:999px;background:#EAECF0}.gauge i{display:block;height:100%;border-radius:999px;background:#1d8573}.gauge u{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink)}.gx{display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--faint)}
-footer{background:var(--bar);color:var(--hmuted);font-size:12.5px;padding:18px 0}footer .wrap{display:flex;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.gauge{position:relative;height:12px;margin-top:18px;border-radius:999px;background:#EAECF0}.gauge i{display:block;height:100%;border-radius:999px;background:var(--main)}.gauge u{position:absolute;top:-5px;bottom:-5px;width:2px;background:var(--ink)}.gx{display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--faint)}
+footer{background:var(--bar);color:var(--bar-soft);font-size:12.5px;padding:18px 0}footer .wrap{display:flex;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
 @media (max-width:1200px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.tiles.six{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media screen and (max-width:960px){.hero-in,.g2,.qs{grid-template-columns:minmax(0,1fr)}.tt{display:none}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media screen and (max-width:720px){.top .wrap{min-height:60px}h1{font-size:29px}.lead{font-size:16px}.hero{padding-bottom:88px}.a-ow{margin-top:4px}.sh h2{font-size:24px}
 .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:-64px}.kpi{padding:12px 13px;border-radius:13px}.kpi .v{font-size:23px}.kpi .v small{font-size:12px}.kpi .l{font-size:13px;margin-top:5px}.kpi .s{font-size:12px}.kpi:last-child:nth-child(odd){grid-column:1/-1}
-.chip{display:none}.pbtn{padding:0 11px}.pbtn span{display:none}.meta .m-gen{display:none}.verdict{padding:14px 16px}.verdict .w{font-size:22px}.alloc a{margin-left:0;width:100%}
+.chip{display:none}.pbtn{padding:0 10px}.pbtn span{display:none}.meta .m-gen{display:none}.verdict{padding:14px 16px}.verdict .w{font-size:22px}.alloc a{margin-left:0;width:100%}
 .card{padding:16px 15px;border-radius:14px}details>div{padding-left:0}.save{padding:14px 16px}.save .big{font-size:26px}
 ol.actions li{grid-template-columns:30px minmax(0,1fr)}.a-side{grid-column:2;text-align:left}.a-sv{font-size:16px}.a-wh{margin-top:0}.acount{margin-left:0;width:100%}.dc{height:190px;margin-left:36px}.dgrid span{left:-36px}.dbars,.don{gap:0 2px}.don,.dx{margin-left:36px}.dx b{display:none}.mw{min-width:620px}.tl{font-size:11px}.tl-r{grid-template-columns:62px minmax(0,1fr) 40px;gap:0 6px}.tl-h>b{visibility:hidden}.tl-x u{display:none}.heat th:first-child{width:30px}.heat th.x span{display:none}.heat td,.heat th{padding:.5px}
 .tiles{gap:10px}.tiles li{padding:12px 13px}.tiles b{font-size:21px}.tiles.six{grid-template-columns:repeat(2,minmax(0,1fr))}
 table.stk thead{display:none}table.stk,table.stk tbody,table.stk tfoot{display:block;width:100%}table.stk tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;padding:11px 0;border-bottom:1px solid var(--line)}table.stk tr[hidden]{display:none}table.stk tbody tr:last-child,table.stk tfoot tr:last-child{border-bottom:0}
-table.stk td{display:block;border:0;padding:0;text-align:left!important;white-space:normal;background:none!important;min-width:0}table.stk td:first-child,table.stk td.w{grid-column:1/-1}table.stk td:empty{display:none}table.stk td[data-h]:before{content:attr(data-h);display:block;color:var(--muted);font-size:12px;font-weight:400}table.stk td:first-child:before,table.pair td:before{content:none!important}table.stk tfoot tr{border-top:1px solid var(--line2)}
-.tw{overflow:visible;background:none}table.stk .tot td{border:0}table.pair tr{grid-template-columns:minmax(0,1fr) auto}table.pair td:first-child{grid-column:1}table.pair td.n{grid-area:1/2;text-align:right!important}table.pair td.w{color:var(--muted)}}
+table.stk td{display:block;border:0;padding:0;text-align:left!important;white-space:normal;background:none!important;min-width:0}table.stk td:first-child,table.stk td.w{grid-column:1/-1;max-width:none;min-width:0}table.stk td:empty{display:none}table.stk td[data-h]:before{content:attr(data-h);display:block;color:var(--muted);font-size:12px;font-weight:400}table.stk td:first-child:before,table.pair td:before{content:none!important}table.stk tfoot tr{border-top:1px solid var(--line2)}
+.tw{overflow:visible;background:none}.it{white-space:normal}table.stk .tot td{border:0}table.pair tr{grid-template-columns:minmax(0,1fr) auto}table.pair td:first-child{grid-column:1}table.pair td.n{grid-area:1/2;text-align:right!important}table.pair td.w{color:var(--muted)}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.pbtn{transition:none}}
 @media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}html{scroll-behavior:auto}body{background:#fff;font-size:12.5px}.secnav,.afilter,.pbtn,.btn,.more,.skip{display:none!important}.wrap{max-width:none;padding:0 2mm}a{color:inherit;text-decoration:none}
 .top .wrap{min-height:44px}.hero{padding:18px 0 66px}.hero-in{grid-template-columns:minmax(0,1fr) 230px;gap:14px 24px}h1{font-size:28px}.lead{font-size:14px}.prov{font-size:12px}.verdict{padding:12px 14px}.verdict .w{font-size:20px}.verdict p{font-size:12.5px}
 .kpis{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:-52px}.kpi{padding:10px 11px;box-shadow:none}.kpi .v{font-size:19px}.kpi .v small{font-size:11px}.kpi .l{font-size:11.5px}.kpi .s{font-size:11px}.alloc{padding:9px 12px;font-size:12px}
 .card,.save,.tiles li{box-shadow:none}.card{padding:13px 15px}.body{padding-top:18px}.sec{margin:0 0 22px}.sh h2{font-size:21px}.sh{break-inside:avoid}.sh:after{content:"";display:block;height:130px;margin-bottom:-130px}.sh,.card h3,.card .sub,.ch,.card>div:first-child,details h3,summary{break-after:avoid}.kpi,.verdict,ol.actions li,tr,.bars li,.note,.tiles,.save,.qs .card{break-inside:avoid}
-.keep{break-inside:avoid}table{font-size:11px}th,td{padding:5px}td:first-child{min-width:112px}table.slim{font-size:10px}table.slim th,table.slim td{padding:4px}table.slim td:first-child{min-width:52px}table.slim .st{font-size:9.5px}table.slim .muted{display:none}.card p.tx{margin-top:7px;font-size:12px}.bars li{padding:7px 0;font-size:12.5px}.card h3.gap{margin-top:14px;padding-top:12px}.rn,.sm,.a-t b{overflow-wrap:break-word}.st{white-space:normal;line-height:1.35;padding:2px 6px}.sm{font-size:10.5px}thead{display:table-header-group}tfoot{display:table-row-group}thead th{font-size:10px;letter-spacing:.02em;white-space:normal}.sb{display:none}.po{display:inline}.tw,.chart{overflow:visible;background:none}.mw{min-width:0}tr[hidden]{display:table-row!important}.dc,.tl,.mc{break-inside:avoid}.dc{height:190px}.mc{height:180px}.tl-r{height:19px}.tl-t{height:15px}.tiles b{font-size:18px}.tiles li{padding:9px 11px;font-size:11.5px}.tiles.auto{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.tiles.one{grid-template-columns:minmax(0,1fr)}.tiles.auto b{font-size:14.5px}.tiles.auto li{padding:8px 9px;font-size:10.5px}.mini{width:90px}
+.keep{break-inside:avoid}.it{white-space:normal}table{font-size:11px}th,td{padding:5px}td:first-child{min-width:112px}table.slim{font-size:10px}table.slim th,table.slim td{padding:4px}table.slim td:first-child{min-width:52px}table.slim .st{font-size:9.5px}table.slim .muted{display:none}table.fit td.w{min-width:130px}.card p.tx{margin-top:7px;font-size:12px}.bars li{padding:7px 0;font-size:12.5px}.card h3.gap{margin-top:14px;padding-top:12px}.rn,.sm,.a-t b{overflow-wrap:break-word}.st{white-space:normal;line-height:1.35;padding:2px 6px}.sm{font-size:10.5px}thead{display:table-header-group}tfoot{display:table-row-group}thead th{font-size:10px;letter-spacing:.02em;white-space:normal}.sb{display:none}.po{display:inline}.tw,.chart{overflow:visible;background:none}.mw{min-width:0}tr[hidden]{display:table-row!important}.dc,.tl,.mc{break-inside:avoid}.dc{height:190px}.mc{height:180px}.tl-r{height:19px}.tl-t{height:15px}.tiles b{font-size:18px}.tiles li{padding:9px 11px;font-size:11.5px}.tiles.auto{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.tiles.one{grid-template-columns:minmax(0,1fr)}.tiles.auto b{font-size:14.5px}.tiles.auto li{padding:8px 9px;font-size:10.5px}.mini{width:90px}
 .a-sv{font-size:15px}ol.actions li{grid-template-columns:30px minmax(0,1fr) 150px;padding:10px 0}footer{display:none}}
 """
         JS = """
@@ -2538,6 +2596,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
 """
         CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
         STROKE = 'viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
+        # The mark of this guide goes with its name. Your logo takes the place of both.
         ICON_MARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 3h5.6l6.2 18h-4.5l-1.5-4.6H8.4L9.9 12h3.8L12 6.6 6.4 21H2z"/></svg>'
         ICON_PRINT = (f'<svg {STROKE}><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>'
                       '<path d="M6 14h12v7H6z"/></svg>')
@@ -2580,8 +2639,16 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         fabric_keys = ("workspaces", "items", "capacities", "activity")
         fabric_denied = any((sources.get(k) or {}).get("status") == "denied" for k in fabric_keys)
         fabric_off = fabric_denied and not any(was_read(k) for k in fabric_keys)
+        activity_limited = activity_src.get("http") == 429 and activity_src.get("status") != "ok"
+        fewer_days = "Power BI accepts 200 requests an hour for the activity" + (  # to wait only helps when somebody else had used part of them
+            f", and these {days_n} days need more. " + ("Ask for the last 7 days." if days_n > 7 else "The report uses the newest ones.") if (raw.get("activity_requests") or 0) > 150 else
+            ", and part of them were used before this run. Run the report again in an hour" + (", or ask for the last 7 days." if days_n > 7 else "."))
         how_to_fix = ("A Fabric administrator can approve the agent identity: step A2 of the guide has the script and the two tenant settings." if fabric_denied else
-                      "The agent identity cannot open any workspace yet: give it, or its group, the Viewer role on each one." if not allowed else "The reason is in Coverage.")
+                      "The agent identity cannot open any workspace yet: give it, or its group, the Viewer role on each one." if not allowed else fewer_days if activity_limited else "The reason is in Coverage.")
+        spark_fix = ("Fabric gives them only while the capacity is on, and the capacity is paused now: run the report with the capacity on." if asleep else
+                     f"The agent identity needs the Viewer role on each workspace.{'' if allowed else ' It cannot open any yet.'}" if not allowed or sources.get("spark", {}).get("status") == "denied" else "The reason is in Coverage.")
+        elsewhere = 0 if asleep else sum(why == "paused" for why in spark_unread.values())  # on another capacity
+        split_days = f"The split uses {act_ok} of the {act_days} days of activity: it can change when all of them are read." if use_read and act_ok < act_days else ""
         more_time = "Some reads need more time: raise READ_SECONDS in the code of the tool, and the timeout of the tool to that value plus 120 seconds."
         other_subscription = ("The subscriptions that the agent identity can read have no cost for a Fabric capacity. If the capacity is in another subscription, give the identity Reader and "
                               "Cost Management Reader there: run grant-fabric-finops-access.ps1 again with that subscription. A trial capacity has no bill.")
@@ -2818,7 +2885,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                 cells = []
                 for hh in range(24):
                     v = heat[d_][hh]
-                    shade = f' style="background:rgba(11,83,69,{0.14 + 0.86 * math.sqrt(v / max(heat_max, 1)):.2f})"' if v else ""
+                    shade = f' style="background:{clear(BRAND_COLORS["strong"], 0.14 + 0.86 * math.sqrt(v / max(heat_max, 1)))}"' if v else ""
                     cells.append(f'<td title="{WD[d_]} {hh:02d}:00 UTC: {count(v, "operation")}"><i{shade}></i></td>')
                 rows_.append(f'<tr><th scope="row">{WD[d_]}</th>{"".join(cells)}</tr>')
             return f'<table class="heat"><thead><tr><th><span class="vh">Day</span></th>{head}</tr></thead><tbody>{"".join(rows_)}</tbody></table>'
@@ -2831,7 +2898,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         cur_month = win1.strftime("%Y-%m")
         mon_tot = {k: sum(v.values()) for k, v in mon.items()}
         mon_caps = sorted({c for v in mon.values() for c in v}, key=lambda c: -sum(mon[k][c] for k in mon_keys))
-        MON_COL = ["#3f5468", "#a9bccb", "#1d8573", "#7b55a3", "#3f78b5"]
+        MON_COL = ["#3f5468", "#a9bccb", "var(--main)", "#7b55a3", "#3f78b5"]
 
         def chart_months():
             top, columns, marks, words = max(mon_tot.values()) or 1, [], [], []
@@ -2995,7 +3062,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                              ("review", "Review recommended") if idle_pct >= 0.2 or headline_save >= 1 or n_kind.get("risk") else ("ok", "On track"))
             v_line = f"<b>{pc(idle_pct, 0)}</b> of the cost is capacity that was on and that no work used."
         v_more = (f"<b>{count(len(actions), 'proposed action')}</b>: " + ", ".join(count(n_kind[k], *kind_words[k]) for k in kind_words if n_kind.get(k)) + ".") if actions else "No actions were found with the data that was read." if partial else "No actions were found."
-        parts_of_cost = [("Used by work", consumption_cost, "#1d8573"), ("On without use", idle_cost, CATS["idle"][1]), ("Storage", stor, CATS["storage"][1])]
+        parts_of_cost = [("Used by work", consumption_cost, "var(--main)"), ("On without use", idle_cost, CATS["idle"][1]), ("Storage", stor, CATS["storage"][1])]
         dist = ""
         if cost_ok and total_cost:
             dist = (f'<div class="dist"><div class="dist-h">Where the cost goes · <b>{money(total_cost)}</b></div><div class="track" role="img" aria-label="'
@@ -3043,12 +3110,11 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         elif not use_read:
             body.append(note(f"<b>The Fabric activity was not read.</b> Who uses Fabric, the chargeback and the pause saving need it. No day is treated as idle. {how_to_fix}", True))
         elif missing_dates:
-            body.append(note(f"<b>Activity data: {act_ok} of {days_n} days.</b> " + ("The Fabric activity API only offers the last 28 UTC dates, today included. " if days_n > 27 else "")
+            body.append(note(f"<b>Activity data: {act_ok} of {days_n} days.</b> " + (fewer_days + " " if activity_limited else "") + ("The Fabric activity API only offers the last 28 UTC dates, today included. " if days_n > 27 else "")
                              + f"{count(unread, 'day')} without data {'is' if unread == 1 else 'are'} never treated as idle: {'it adds' if unread == 1 else 'they add'} no saving. "
                              "The chargeback uses the activity of the days that were read.", activity_src.get("status") != "ok"))
         if use_read and not spark_read:
-            body.append(note("<b>The Spark sessions were not read.</b> The pause saving and the Spark part of the chargeback need them. "
-                             f"The agent identity needs the Viewer role on each workspace.{'' if allowed else ' It cannot open any yet.'}", True))
+            body.append(note(f"<b>The Spark sessions were not read.</b> The pause saving and the Spark part of the chargeback need them. {spark_fix}", True))
         if "budget" in sources:
             body.append(note(f"<b>The time to read the data was not enough.</b> {more_time}", True))
         if not cost_ok:
@@ -3102,7 +3168,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                 tops = item_by_cat.get(m["cat"]) if m["cat"] in DRIVER else None
                 mrows.append((name_cell(m["name"], E(meter_help(m["name"]))), type_cell(m["cat"]), num(m["qty"], f"{fn(m['qty'], 1)} {'GB-month' if m['cat'] == 'storage' else 'CU-h'}"),
                               num(len(m["days"])), num(m["cost"], f"<b>{money(m['cost'])}</b>"), num(m["cost"] / total_cost if total_cost else 0, pc(m["cost"] / total_cost if total_cost else 0)),
-                              ", ".join(E(k) for k, _ in tops.most_common(3)) if tops else "—"))
+                              "".join(f'<span class="it" title="{E(k)}">{E(k)}</span>' for k, _ in tops.most_common(3)) if tops else "—"))
             how = (f'<p class="tx">A Fabric capacity is paid for every hour it is on, whether it is used or not: {money(hourly)} per hour for this {E(focus_sku or "capacity")}.</p>'
                    '<p class="tx">Each kind of work (Power BI, Spark, warehouse…) is billed for the capacity units (CU) that it uses. The rest appears as “Compute Pool”: capacity that was on and that no work used. '
                    'Do not charge it to one team without an agreed rule.</p>'
@@ -3111,7 +3177,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                       f" On the days with almost no use, the largest difference was {pc(match_err)}.") + "</p>")
             side = card("How to read the cost", how)
             if subc:
-                svc = bars([(E(s), f"{money(v)} · {pc(v / sub_total, 0) if v >= sub_total * 0.005 else '&lt;1%'}", v / max(sub_svc.values()), "#1d8573" if s == "Microsoft Fabric" else "#a9bccb", "") for s, v in sub_svc.most_common(6) if v >= 0.5])
+                svc = bars([(E(s), f"{money(v)} · {pc(v / sub_total, 0) if v >= sub_total * 0.005 else '&lt;1%'}", v / max(sub_svc.values()), "var(--main)" if s == "Microsoft Fabric" else "#a9bccb", "") for s, v in sub_svc.most_common(6) if v >= 0.5])
                 if fab_adj:
                     others = "".join(f'<li><span>{E(rshort(r["rid"])[0])} <span class="muted">· {E(r["service"])}, {E(rshort(r["rid"])[1])}</span></span><b>{money(r["cost"])}</b></li>' for r in fab_adj[:6])
                     svc += (f'<h3 class="gap">Other resources with “fabric” in the name or resource group</h3><p class="sub" style="margin:0">{money(sum(r["cost"] for r in fab_adj))} in total. They are not part of the '
@@ -3122,8 +3188,8 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             if mon_keys:
                 blocks.append(card(f"Cost by month, in {E(CUR)}", chart_months() + (keys([(MON_COL[j % len(MON_COL)], c) for j, c in enumerate(mon_caps)]) if len(mon_caps) > 1 else ""),
                                    f"From {dmon(history_start, ' %Y')} to {dmon(last_day, ' %Y')} UTC. This is separate context: it is not added to the period or to the chargeback. Months without records are not shown.", cls=" mt keep"))
-            blocks.append(card("Cost by meter", table([("Meter", "t"), ("Type of use", "t"), ("Quantity", "n"), ("Days with cost", "n"), ("Cost", "n"), ("Share", "n"), ("Most used items", "w")], mrows,
-                                                      [(("Total", "", "", "", money(total_cost), "100%", ""), True)]), "The meters add up to the cost of the period.",
+            blocks.append(card("Cost by meter", table([("Meter", "t"), ("Type of use", "t"), ("Quantity", "n"), ("Days", "n"), ("Cost", "n"), ("Share", "n"), ("Most used items", "w")], mrows,
+                                                      [(("Total", "", "", "", money(total_cost), "100%", ""), True)], cls=" meters"), "The meters add up to the cost of the period. Days: the ones with cost.",
                                '<button class="btn" type="button" data-csv="csv-meters" data-name="fabric-daily-cost-by-meter.csv">Download CSV by day and meter</button>', " mt"))
             body.append(section("costs", "Where the money goes", f"What Fabric billed, by day, by type of use and by meter.{lag}", "".join(blocks)))
 
@@ -3170,9 +3236,9 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                         (("Usual automatic pause" if auto_suspend else "Usual pause") if susp_times else "Usual pause", f"{int(suspend_hour_med):02d}:{int((suspend_hour_med % 1) * 60):02d} UTC" if susp_times else "—",
                          f"last pause on {moment(susp_times[-1])}" if susp_times else "No pauses in the period"),
                         ("Who switches it on", str(len(callers_resume)) if callers_resume else "—", starters or "No starts in the period")]))
-        hatch = "repeating-linear-gradient(135deg,#a3c8be 0 2px,#e8f4f0 2px 5px)"
+        hatch = "repeating-linear-gradient(135deg,var(--on2) 0 2px,var(--accent-soft) 2px 5px)"
         on_days = {k for k in all_days if on_day.get(k, 0) > 0}
-        legend = [(color, label) for color, label, shown in (("#cfe9e3", "On", on_days & complete_dates), ("#e6b65c", "On after the last activity", tails), ("#0b5345", "Operations per hour", act_hour),
+        legend = [(color, label) for color, label, shown in (("var(--on)", "On", on_days & complete_dates), ("#e6b65c", "On after the last activity", tails), ("var(--accent2)", "Operations per hour", act_hour),
                                                              ("#7b55a3", "Spark", livy_focus), (hatch, "On, without activity data", on_days - complete_dates)) if shown]
         if hours_known:
             usage.append(card("Hour by hour", chart_hours() + keys(legend), "One row per day, in UTC. It compares the hours on with the operations and Spark sessions that were recorded."
@@ -3250,7 +3316,8 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             rules += (f"<li>{cat_sw('idle')}<b>{E(CATS['idle'][0])}</b> ({money(idle_cost)}): in proportion to the direct cost of each workspace.</li>"
                       f"<li>{cat_sw('storage')}<b>Storage, OneLake transactions and other meters</b>: shared platform cost. There is not enough evidence to link them to one workspace.</li></ul>")
             recon = tiles([("Workspaces", money(cb_sum_c), "allocated by the model"), ("Not allocated", money(round(total_c - cb_sum_c, 2)), "shared or without a workspace"), ("Total cost", money(total_c), "billed in the period")], " auto one")
-            cb_block = ((note(f"<b>Part of Spark is not known.</b> {spark_bias} Give the agent identity the Viewer role on every workspace of the capacity.", True) if spark_bias else "")
+            cb_block = ((note(f"<b>Part of the activity is not known.</b> {split_days}", True) if split_days else "")
+                        + (note(f"<b>Part of Spark is not known.</b> {spark_bias} Give the agent identity the Viewer role on every workspace of the capacity.", True) if spark_bias else "")
                         + f'<div class="g2">{card("How each cost is allocated", rules)}{card("Reconciliation", recon + "<p class=tx>The model does not measure the exact CU of each person or workspace. To check individual use, open the Capacity Metrics app.</p>")}</div>'
                         + card("Chargeback", table([("Workspace", "t"), ("Operations", "n"), ("AI requests", "n"), ("Spark", "n"), ("Direct cost", "n"), ("Unused share", "n"), ("Total", "n"), ("Share", "n")], cbrows, foot, "No cost could be allocated to a workspace.", page=25),
                                "Direct cost is the cost of the work done in the workspace. Unused share is its part of the capacity that was on without use. The small bar shows the types of use.",
@@ -3310,12 +3377,12 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                                 ("Without recorded activity", str(len(no_activity)) if absence_ok else "—", f"in the {days_read}" + (f". Not known for {not_known} more" if not_known else "") if absence_ok else f"Needs Spark and {MIN_ABSENCE_DAYS} days of activity data ({act_ok} read)"),
                                 ("New accounts", str(len(new_people)) if members_known else "—", "created in the period" if members_known else "Needs the members of the groups")])
                          + members_note + card("Use by group", table([("Group", "t"), ("Scope and role", "w"), ("Active members", "n"), ("Operations", "n"), ("Cost of its use", "n"), ("Cost of what it can open", "n")], grows,
-                                                                     empty="No groups were found in the workspaces that were read.") + technical,
+                                                                     empty="No groups were found in the workspaces that were read.", cls=" fit") + technical,
                                                "Costs include the share of unused capacity. A person can belong to several groups, so never add these columns up. “Cost of what it can open” is not use: it is the cost of all the resources of the group."
                                                + (f" The first {gmax} of {len(grp_list)} groups: the JSON file has all of them." if len(grp_list) > gmax else ""))
                          + (card("Detail by group", "".join(gdet), "Open a group to see the resources that its members used and the use of each member.", cls=" mt") if gdet else "")
                          + card("People with access", table([("Person", "t"), ("Access through", "x"), ("Scope", "n"), ("Operations", "n"), ("Cost of their use", "n"), ("Resources", "w"), ("Last (UTC)", "t"), ("Status", "x")], arows,
-                                                            empty="No people were found in the workspaces that were read.", page=12, cls=" slim"),
+                                                            empty="No people were found in the workspaces that were read.", page=12, cls=" slim fit"),
                                 "No recorded activity does not prove that an access is not needed." + (f" The first {pmax} of {len(people_list)}." if len(people_list) > pmax else ""), cls=" mt"))
         else:
             acc_block = note(f"<b>The access was not read.</b> The groups and people with access are not known: this does not mean that nobody has access. {see_fix}", True)
@@ -3325,7 +3392,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
 
         # ---------------------------------------------------------------- reservation and size
         same_res = bool(annual_res.get(1) and annual_res.get(3) and abs(annual_res[3] - annual_res[1]) / annual_res[1] < 0.01)
-        compare = [("Pay-as-you-go at this rate", annual_payg_cu, "#1d8573")] if annual_payg_cu else []
+        compare = [("Pay-as-you-go at this rate", annual_payg_cu, "var(--main)")] if annual_payg_cu else []
         compare += [(f"1-year or 3-year reservation ({focus_sku}), same price per year", annual_res[1], "#a9bccb")] if same_res else [(f"{y}-year reservation ({focus_sku})", annual_res[y], "#a9bccb") for y in (1, 3) if annual_res.get(y)]
         compare += [(f"Pay-as-you-go, always on ({focus_sku})", hourly * 8760, "#dd9f2f")] if hourly else []
         top_cost = max((v for _, v, _ in compare), default=1)
@@ -3346,7 +3413,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             points = "; ".join(f"{y}-year reservation: {pc(b)}" for y, b in sorted(breakeven.items()))
             gauge = (f'<div class="gauge" role="img" aria-label="Time on: {pc(settled_uptime)}. Break-even points: {points}."><i style="width:{min(settled_uptime, 1) * 100:.1f}%"></i>'
                      + "".join(f'<u style="left:{b * 100:.1f}%"></u>' for b in breakeven.values() if b <= 1) + '</div><div class="gx" aria-hidden="true"><span>Never on</span><span>Always on</span></div>'
-                     + keys([("#1d8573", "Time on"), ("#0f1f2e", "Break-even points")]))
+                     + keys([("var(--main)", "Time on"), ("#0f1f2e", "Break-even points")]))
         if cost_ok and hours_known and hourly and peak_day:
             srows = [(f'<span class="rn">{E(focus_sku)} (current)</span>', str(focus_cu), pc(avg_cu_on / focus_cu, 0), pc(peak_day_avg / focus_cu, 0), "—", pill("neutral", "Current"))]
             srows += [(f'<span class="rn">{s_["sku"]}</span>', str(s_["cu"]), pc(s_["avg_load"], 0), pc(s_["peak_load"], 0), money(s_["save_month"], 0),
@@ -3409,7 +3476,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                    "items": ("Items", "Fabric admin API"), "activity": ("Activity log", "Power BI admin API"), "refreshables": ("Refreshes", "Power BI admin API"),
                    "tenant_settings": ("Tenant settings", "Fabric admin API"), "spark": ("Spark sessions", "Fabric API"), "access_workspaces": ("Workspace access", "Power BI admin API"),
                    "access_items": ("Item access", "Metadata scanner API"), "onelake": ("OneLake sizes", "OneLake API"), "group_members": ("Group members", "Microsoft Graph"),
-                   "cross_tenant_auth": ("Credential of the other tenant", "Key Vault"), "budget": ("Reading time", "Limit of this tool")}
+                   "cross_tenant_auth": ("Credential of the other tenant", "Microsoft Entra ID"), "budget": ("Reading time", "Limit of this tool")}
         # The reads run in parallel: a fixed order keeps the table and the gaps the same in every run.
         rank = {key: n for n, key in enumerate(SRC_LBL)}
         sources = dict(sorted(sources.items(), key=lambda kv: (rank.get(kv[0], -1), kv[0])))
@@ -3499,10 +3566,12 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         alloc_strip = f'<div class="alloc"><strong>Top workspaces in the chargeback model</strong>{highlights}<a href="#chargeback">See the chargeback</a></div>' if cost_ok and highlights else ""
         links_nav = "".join(f'<a href="#{key}">{label}' + (f'<small aria-hidden="true">{n}</small>' if n else "") + "</a>" for key, label, n in nav)
         intro = "".join(f'<p class="lead">{" ".join(part)}</p>' for part in (lead, second) if part)
+        brand = (f'<img class="logo" src="{E(BRAND_LOGO)}" alt="{E(BRAND_NAME)}">' if BRAND_LOGO.startswith("data:") else f'{BRAND_LOGO}<span class="vh">{E(BRAND_NAME)}</span>' if BRAND_LOGO else
+                 (f"<i>{ICON_MARK}</i>" if BRAND_NAME == "Azure SRE Agent" else "") + E(BRAND_NAME))
         html_doc = "".join([
             f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{CSP}"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<meta name="color-scheme" content="light"><meta name="referrer" content="no-referrer"><title>{E(page_title)}</title><style>{CSS}{page_css}</style></head><body><a class="skip" href="#main">Skip to content</a>'
-            f'<header class="top"><div class="wrap"><span class="wm"><i>{ICON_MARK}</i>Azure SRE Agent</span><span class="tt">Microsoft Fabric FinOps and chargeback</span><div class="acts-top"><span class="chip">Read-only</span>'
+            f'<header class="top"><div class="wrap"><span class="wm">{brand}</span><span class="tt">Microsoft Fabric FinOps and chargeback</span><div class="acts-top"><span class="chip">Read-only</span>'
             f'<button class="pbtn" type="button" data-print aria-label="Print / PDF">{ICON_PRINT}<span>Print / PDF</span></button></div></div></header>'
             f'<main id="main"><section class="hero" aria-labelledby="ttl"><div class="wrap hero-in"><div><h1 id="ttl">Microsoft Fabric FinOps: last {days_n} days</h1>{intro}<p class="prov">{provenance}</p>'
             f'<div class="meta">{"".join(meta)}</div></div><aside class="verdict v-{v_cls}" aria-label="Verdict"><div class="k">Verdict</div><span class="w">{v_word}</span><p>{v_line}</p><p>{v_more}</p></aside>{dist}</div></section>'
@@ -3604,6 +3673,12 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
         if issues:
             coverage["gaps"] = [cut(x, 240) for x in issues[:5]] + ([f"and {len(issues) - 5} more: use view=coverage"] if len(issues) > 5 else [])
         fixes = [how_to_fix] if fabric_denied or not allowed else []
+        if activity_limited:
+            fixes.append(fewer_days)
+        if asleep:
+            fixes.append("The capacity is paused now, and Fabric does not give its Spark sessions: run the report with the capacity on.")
+        elif elsewhere:
+            fixes.append(f"{count(elsewhere, 'workspace is', 'workspaces are')} on another capacity that is paused now: to read Spark there, run the report with that capacity on.")
         if cost_ok and not crow:
             fixes.insert(0, other_subscription)
         if "budget" in sources:
@@ -3636,7 +3711,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                 out["chargeback"] = {"top": shown, "other_workspaces": round(cb_sum_c - sum(r["total"] for r in shown), 2), "not_allocated": round(total_c - cb_sum_c, 2), "total": total_c}
             else:
                 out["cost_unavailable_reason"] = cost_why
-            out["reading"] = "Savings are estimates and overlap: never add them up. The chargeback is a model, not an invoice." + (" " + spark_bias if spark_bias else "")
+            out["reading"] = "Savings are estimates and overlap: never add them up. The chargeback is a model, not an invoice." + "".join(" " + x for x in (split_days, spark_bias) if x)
             return out
 
         def rows_answer(rows, not_read="", **extra):
@@ -3672,7 +3747,7 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
                 if not cost_ok:
                     return rows_answer([], not_read=cost_why)
                 return rows_answer(rows, total_cost=total_c, workspaces_total=cb_sum_c, not_allocated={cut(n, 70): v for n, v in list(full["chargeback_not_assignable"].items())[:10]},
-                                   workspaces_without_cost=len(cb_zero) if direct_total else None, reading="A model, not an invoice. Workspaces plus not allocated add up to the total." + ("" if len(shown) == len(rows) else " Not all workspaces are listed.") + (" " + spark_bias if spark_bias else ""))
+                                   workspaces_without_cost=len(cb_zero) if direct_total else None, reading="A model, not an invoice. Workspaces plus not allocated add up to the total." + ("" if len(shown) == len(rows) else " Not all workspaces are listed.") + "".join(" " + x for x in (split_days, spark_bias) if x))
             if name == "capacity":
                 res_ = full["reservation"]
                 return {"main_capacity": full["focus_capacity"], "hours_on": full["headline"]["on_hours"], "time_on_pct": full["headline"]["uptime_pct"], "pause_basis": pause_basis + "." + blind_note if pause_evaluable else pause_reason,

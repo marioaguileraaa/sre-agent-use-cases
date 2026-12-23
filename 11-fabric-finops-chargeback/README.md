@@ -31,7 +31,7 @@ With live data, every figure comes from the tenant, and what cannot be read is s
 - **The report in the portal**, on its Live Reports page, updated by each run ([how](#the-report-in-the-portal)).
 - **The price that you pay**, taken from your bill, and a warning when a reservation probably covers the capacity already.
 
-**What was checked.** Version 5.2 read a real tenant from another one; [`sample-run/`](sample-run/) is that run, with the names replaced. Version 6.0 (December 2026) passes 95 offline tests, which imitate the answers of Azure, Fabric and Microsoft Graph and check every section with simulated data. **Not checked with live data yet:** version 6.0, and its report in the portal.
+**What was checked.** On 23 December 2026, version 6.0 read a real tenant from the agent of another one, and changed nothing there. The chargeback plus the cost that is not allocated added up to the bill, and the reasons of the change added up to the change. That run also found what version 6.1 fixes: most of the activity was in pages that the tool did not read, a paused capacity looked like a missing role, and one dashboard left the access lists as partial. The tool passes 104 offline tests, which now imitate the real shape of those answers. [`sample-run/`](sample-run/) is an earlier run, of version 5.2, with the names replaced. **Not checked with live data yet:** version 6.1, and its report in the portal.
 
 ## Business value
 
@@ -57,7 +57,7 @@ flowchart LR
     C --> T["Only selected tool<br/>generate-fabric-chargeback-report"]
     T --> U["SRE Agent UAMI<br/>ManagedIdentityCredential"]
     U -->|"Option A - same tenant"| B["Fabric tenant<br/>(read-only grants)"]
-    U -->|"Option B - cross-tenant<br/>app certificate from Key Vault"| F["Multi-tenant app SP<br/>in Fabric tenant"]
+    U -->|"Option B - cross-tenant<br/>federated credential of an app"| F["Multi-tenant app SP<br/>in Fabric tenant"]
     F --> B
     B --> P1["Fabric / Power BI admin APIs<br/>capacities, workspaces, items,<br/>activity, refreshes, settings"]
     B --> P2["Fabric Spark (Livy) + OneLake"]
@@ -73,9 +73,9 @@ flowchart LR
     C -->|SaveReport| L["The same report on the<br/>Live Reports page of the portal"]
 ```
 
-- **One tool, no secrets.** The tool reads the sources in parallel (about 60-90 s), builds the model and writes the 4 files. It reads for 180 s at most, inside a 300 s timeout: a source that does not answer in time is marked, and the rest of the report still renders. A very large tenant may need more time: see `READ_SECONDS` in [step 3](#step-3---configure-the-tool-the-constants).
+- **One tool, no secrets.** The tool reads the sources in parallel (one or two minutes), builds the model and writes the 4 files. It reads for 180 s at most, inside a 300 s timeout: a source that does not answer in time is marked, and the rest of the report still renders. A very large tenant may need more time: see `READ_SECONDS` in [step 3](#step-3---configure-the-tool-the-constants).
 - **It finds the scope by itself:** the capacities in every subscription that the identity can read, the metadata of the whole tenant, and Spark and OneLake in every workspace that the identity can open. You can narrow it in step 3.
-- **Two auth modes in the same file.** If the two cross-tenant constants are left as placeholders, the tool uses the SRE Agent managed identity directly (Option A). If both are set, it signs in as the multi-tenant app in the Fabric tenant (Option B) with the app certificate it reads from Key Vault with the managed identity. `auth_mode`, in the answer and in the JSON file, says which mode ran.
+- **Two auth modes in the same file.** If the two cross-tenant constants are left as placeholders, the tool uses the SRE Agent managed identity directly (Option A). If both are set, it signs in as the multi-tenant app in the Fabric tenant (Option B), with a federated credential or with a certificate of the app in Key Vault. `auth_mode`, in the answer and in the JSON file, says which mode ran, and the source *Credential of the other tenant* says which of the two signed in.
 
 ## 19 read-only sources and the permission each needs
 
@@ -110,9 +110,9 @@ The **identity** is the SRE Agent UAMI (Option A) or the multi-tenant app servic
 | | **Option A - same tenant** (recommended for customers) | **Option B - cross-tenant** |
 |---|---|---|
 | When | The SRE Agent and Fabric live in the **same Entra ID tenant**. This is the normal customer deployment | The SRE Agent is in **tenant A** (e.g. a partner / Microsoft lab) and Fabric is in **tenant B** (e.g. a colleague's or a customer's tenant for a PoC) |
-| Identity that reads Fabric | The SRE Agent **UAMI** itself | A **multi-tenant app** whose **certificate lives in a Key Vault of tenant A** that only the UAMI can read |
+| Identity that reads Fabric | The SRE Agent **UAMI** itself | A **multi-tenant app** that trusts the UAMI with a **federated credential**: nothing to store and nothing to renew |
 | Scripts | 1: `grant-fabric-finops-access.ps1 -PrincipalObjectId` | 2: `setup-cross-tenant-app.ps1` in tenant A, then `grant-fabric-finops-access.ps1 -AppClientId` in tenant B |
-| Tool constants | Only `MANAGED_IDENTITY_CLIENT_ID` | The 5 of sign-in ([step 3](#step-3---configure-the-tool-the-constants)) |
+| Tool constants | Only `MANAGED_IDENTITY_CLIENT_ID` | Also the app and the tenant of Fabric ([step 3](#step-3---configure-the-tool-the-constants)) |
 | People involved | 1 Fabric / Azure admin | Tenant A app registrant **and** tenant B Fabric / Azure admin |
 | Time | 15-20 min + 15 min propagation | 30-45 min + 15 min propagation |
 
@@ -277,7 +277,7 @@ After the demo, pause the capacity, or delete its resource group if you no longe
 | At least one **Fabric F-SKU capacity** and the **subscription** that contains it | Azure portal > **Microsoft Fabric capacities** |
 | A person who is **Fabric Administrator**, can create **security groups** in Entra ID and is **Owner** or **User Access Administrator** on the capacity subscription(s) | Fabric tenant |
 | **Azure CLI 2.60+** in PowerShell 5.1 / 7 or **Azure Cloud Shell** | `az version` |
-| Option B only: permission to **register applications** in tenant A (Application Developer or higher), and **Owner** of the resource group that will hold the Key Vault (or Contributor plus User Access Administrator) | SRE Agent tenant |
+| Option B only: permission to **register applications** in tenant A (Application Developer or higher). Only with a certificate, also **Owner** of the resource group that will hold the Key Vault (or Contributor plus User Access Administrator) | SRE Agent tenant |
 
 > **Client ID vs Object ID.** Grants use the UAMI **Object (principal) ID**. The tool constant uses the UAMI **Client ID**. Mixing them is the most common setup error.
 
@@ -290,7 +290,7 @@ Download these files with **Raw > Download raw file** (an HTML page saved as `.p
 | [`subagent-instructions-and-prompts.md`](subagent-instructions-and-prompts.md) | Tool settings, subagent instructions, scheduled task and chat prompts |
 | [`tool-parameters.schema.json`](tool-parameters.schema.json) | Parameter contract (5 parameters, all optional) |
 | [`grant-fabric-finops-access.ps1`](grant-fabric-finops-access.ps1) | Read-only grants in the Fabric tenant (both options) |
-| [`setup-cross-tenant-app.ps1`](setup-cross-tenant-app.ps1) | Option B only: multi-tenant app + certificate in Key Vault in the SRE Agent tenant |
+| [`setup-cross-tenant-app.ps1`](setup-cross-tenant-app.ps1) | Option B only: multi-tenant app that trusts the agent identity and, if you need it, its certificate in a Key Vault of the SRE Agent tenant |
 | [`grant-graph-read-permissions.ps1`](grant-graph-read-permissions.ps1) | Optional, both options: Microsoft Graph read permissions to list group members |
 | [`requirements.txt`](requirements.txt) | Packages the tool imports. The SRE Agent Python runtime has them some minutes after the agent is created |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1), [`main.bicep`](iac/main.bicep) and [`resources.bicep`](iac/resources.bicep). See [Deploy everything with one command](#deploy-everything-with-one-command-iac) |
@@ -356,36 +356,42 @@ Continue with [step 3](#step-3---configure-the-tool-the-constants).
 
 ## Option B - cross-tenant (SRE Agent in tenant A, Fabric in tenant B)
 
-Use this when your SRE Agent lives in a different tenant from Fabric (for example, a demo against a colleague's tenant). A managed identity cannot be granted roles in another tenant, so the tool signs in as a **multi-tenant app** whose service principal holds the read-only grants in tenant B. The app's **certificate stays in a Key Vault of tenant A**, and only the SRE Agent managed identity can read it:
+Use this when your SRE Agent lives in a different tenant from Fabric (for example, a demo against a colleague's tenant). A managed identity cannot be granted roles in another tenant, so the tool signs in as a **multi-tenant app** whose service principal holds the read-only grants in tenant B. The app trusts the SRE Agent managed identity with a **federated credential**, so there is no secret and no certificate to renew:
 
 ```text
  Tenant A (SRE Agent)                                     Tenant B (Fabric)
 ┌────────────────────────────────────┐                  ┌───────────────────────────────────────────────┐
 │ SRE Agent UAMI                     │                  │ Service principal of the multi-tenant app     │
-│   │ 1. reads the app certificate   │                  │  ├ member of sg-sre-agent-fabric              │
-│   ▼    (Key Vault Secrets User)    │ 2. sign in as    │  │   └ tenant settings: read-only admin APIs, │
-│ Key Vault ─ certificate (PEM)      │   the app with   │  │     call Fabric public APIs                │
-│   │                                │   the cert       │  ├ Viewer on the workspaces                   │
-│ Multi-tenant app                   │ ───────────────▶ │  └ Reader + Cost Management Reader            │
-│   └ public key of the certificate  │ 3. token for     │      on the capacity subscription             │
-│                                    │   tenant B       │                                               │
-│                                    │ ◀─────────────── │                                               │
+│   │ 1. gets its own token          │                  │  ├ member of sg-sre-agent-fabric              │
+│   ▼                                │ 2. sign in as    │  │   └ tenant settings: read-only admin APIs, │
+│ Multi-tenant app                   │   the app with   │  │     call Fabric public APIs                │
+│   └ federated credential that      │   that token     │  ├ Viewer on the workspaces                   │
+│     trusts the UAMI                │ ───────────────▶ │  └ Reader + Cost Management Reader            │
+│                                    │ 3. token for     │      on the capacity subscription             │
+│ Second way, if you need it: a      │   tenant B       │                                               │
+│ certificate of the app in Key Vault│ ◀─────────────── │                                               │
 └────────────────────────────────────┘                  └───────────────────────────────────────────────┘
 ```
 
-> ℹ️ **Why a certificate and not a federated credential (FIC).** Python tools in the Azure SRE Agent sandbox receive a placeholder managed identity token issued by the platform identity sidecar (`iss` = `adc-msi-sidecar`); the platform proxy swaps it for the real token only when it leaves in an `Authorization` header. A federated sign-in sends the managed identity token inside the request body, so Entra rejects it with **`AADSTS5002723`** (*No certificate thumbprint nor keyId specified in token header*). Reading the certificate from Key Vault is a normal `Authorization` call and works. The tool still falls back to the FIC when the two certificate constants are empty, and the setup script still creates the FIC, so nothing else changes if the platform allows it again.
+> ℹ️ **Do you need the certificate?** Probably not. On 23 December 2026, an agent signed in to another tenant with the federated credential and read its data. In November, Microsoft Entra ID rejected it from the agent with **`AADSTS5002723`**, because Python tools got a placeholder token. If yours shows that code, add the second way: a certificate of the app in a Key Vault (`-KeyVaultName` in step B1). With both, the tool tries the certificate first and, if it cannot use it, the federated credential.
 
 **Who does what, and where**
 
 | Step | Who | Tenant | Script / action | Output |
 |---|---|---|---|---|
-| B1 | SRE Agent admin | **A** | `setup-cross-tenant-app.ps1 -KeyVaultName ...` | `FEDERATED_APP_CLIENT_ID`, `CROSS_TENANT_CERT_KEYVAULT_URL`, `CROSS_TENANT_CERT_NAME` |
+| B1 | SRE Agent admin | **A** | `setup-cross-tenant-app.ps1` | `FEDERATED_APP_CLIENT_ID` |
 | B2 | Fabric / Azure admin | **B** | `grant-fabric-finops-access.ps1 -AppClientId` | Service principal in B + all read-only grants |
 | B3 | Either | - | Verify the chain | Token for tenant B works |
 
-### Step B1 - Tenant A: create the multi-tenant app and its certificate in Key Vault
+### Step B1 - Tenant A: create the multi-tenant app
 
-You need the **SRE tenant ID**, the **UAMI Object (principal) ID** ([step A1](#step-a1---get-the-uami-object-principal-id)), and a resource group and subscription of tenant A for the Key Vault. Run it as a user who can register applications in tenant A (Application Developer or higher) and is **Owner** of that resource group, or **Contributor** plus **User Access Administrator** (the script creates the vault and assigns two roles on it).
+You need the **SRE tenant ID** and the **UAMI Object (principal) ID** ([step A1](#step-a1---get-the-uami-object-principal-id)). Run it as a user who can register applications in tenant A (Application Developer or higher).
+
+```powershell
+./setup-cross-tenant-app.ps1 -SreTenantId <SRE_TENANT_ID> -UamiPrincipalId <UAMI_OBJECT_PRINCIPAL_ID>
+```
+
+**Only if Microsoft Entra ID rejects the federated credential**, run it again with a Key Vault. For that you also need to be **Owner** of its resource group, or **Contributor** plus **User Access Administrator** (the script creates the vault and assigns two roles on it):
 
 ```powershell
 ./setup-cross-tenant-app.ps1 -SreTenantId <SRE_TENANT_ID> -UamiPrincipalId <UAMI_OBJECT_PRINCIPAL_ID> `
@@ -405,15 +411,15 @@ It is idempotent and does exactly this:
    | Subject | `<UAMI_OBJECT_PRINCIPAL_ID>` |
    | Audience | `api://AzureADTokenExchange` |
 
-3. Creates (or reuses) the Key Vault with RBAC authorization, gives **you** *Key Vault Certificates Officer* and the **UAMI** *Key Vault Secrets User* on that vault only.
-4. Creates a self-signed certificate `sre-agent-fabric-cross-tenant` in the vault (12 months by default, `-CertificateValidityMonths`; the private key stays in Key Vault and only the tool reads it, to sign in) and adds **only its public key** to the app.
-5. Prints the three values for step 3: `FEDERATED_APP_CLIENT_ID`, `CROSS_TENANT_CERT_KEYVAULT_URL` and `CROSS_TENANT_CERT_NAME`.
+3. With `-KeyVaultName`, creates (or reuses) the Key Vault with RBAC authorization, gives **you** *Key Vault Certificates Officer* and the **UAMI** *Key Vault Secrets User* on that vault only.
+4. With `-KeyVaultName`, creates a self-signed certificate `sre-agent-fabric-cross-tenant` in the vault (12 months by default, `-CertificateValidityMonths`; the private key stays in Key Vault and only the tool reads it, to sign in) and adds **only its public key** to the app.
+5. Prints the values for step 3: `FEDERATED_APP_CLIENT_ID` and, with a vault, `CROSS_TENANT_CERT_KEYVAULT_URL` and `CROSS_TENANT_CERT_NAME`.
 
-Every `az` call is checked: if your sign-in has expired or a role is missing, the script stops with the failing command instead of continuing. It is idempotent, so re-run it after fixing the cause. **Renew the certificate before it expires** (Key Vault can e-mail its contacts 30 days before): create a new version in the vault and re-run the script to add its public key to the app.
+Every `az` call is checked: if your sign-in has expired or a role is missing, the script stops with the failing command instead of continuing. It is idempotent, so re-run it after fixing the cause. If you use a certificate, **renew it before it expires** (Key Vault can e-mail its contacts 30 days before): create a new version in the vault and re-run the script to add its public key to the app.
 
 > ⚠️ **Never add Power BI or Fabric API permissions with admin consent to this app.** The Fabric admin APIs then reject the service principal with 401. The default (no permissions) is correct. One app serves any number of Fabric tenants.
 
-Portal equivalent: **Entra ID** > **App registrations** > **New registration** > *Accounts in any organizational directory* > **Register**; **Key Vault** > **Certificates** > **Generate/Import** (self-signed, content type PEM) > **Download in CER format**; back in the app, **Certificates & secrets** > **Certificates** > **Upload certificate**; finally **Key Vault** > **Access control (IAM)** > *Key Vault Secrets User* for the SRE Agent managed identity.
+Portal equivalent: **Entra ID** > **App registrations** > **New registration** > *Accounts in any organizational directory* > **Register**; then **Certificates & secrets** > **Federated credentials** > **Add credential** > scenario **Managed Identity** > the identity of the agent ([Learn](https://learn.microsoft.com/entra/workload-id/workload-identity-federation-config-app-trust-managed-identity)). For the certificate: **Key Vault** > **Certificates** > **Generate/Import** (self-signed, content type PEM) > **Download in CER format**; back in the app, **Certificates & secrets** > **Certificates** > **Upload certificate**; finally **Key Vault** > **Access control (IAM)** > *Key Vault Secrets User* for the SRE Agent managed identity.
 
 ### Step B2 - Tenant B: create the service principal and grant read-only access
 
@@ -436,7 +442,7 @@ Alternative to create the service principal: a Global Administrator of tenant B 
 
 - **Tenant B > Entra ID > Enterprise applications** > `sre-agent-fabric-cross-tenant-bridge` exists; **Groups** > `sg-sre-agent-fabric` > Members contains it.
 - **Tenant B > subscription > Access control (IAM) > Role assignments**: the app has *Reader* and *Cost Management Reader*.
-- After step 3 and 4, the **Test playground** of the tool (step 4, screenshot `newui-playground.png`) with `operation=summary` and `view=coverage` returns `"auth_mode": "cross_tenant"`, the source *Credential of the other tenant* with status `ok` (*Application certificate read from Key Vault*) and the other sources with status `ok`.
+- After step 3 and 4, the **Test playground** of the tool (step 4, screenshot `newui-playground.png`) with `operation=summary` and `view=coverage` returns `"auth_mode": "cross_tenant"`, the source *Credential of the other tenant* with status `ok` (*Signed in with the federated credential*) and the other sources with status `ok`.
 
 ---
 
@@ -471,8 +477,8 @@ Open [`generate-fabric-chargeback-report.py`](generate-fabric-chargeback-report.
 MANAGED_IDENTITY_CLIENT_ID = "<SRE_AGENT_UAMI_CLIENT_ID>"   # both options: UAMI Client ID
 FEDERATED_APP_CLIENT_ID    = "<FEDERATED_APP_CLIENT_ID>"    # Option B only: printed by setup-cross-tenant-app.ps1
 TARGET_FABRIC_TENANT_ID    = "<TARGET_FABRIC_TENANT_ID>"    # Option B only: tenant where Fabric lives
-CROSS_TENANT_CERT_KEYVAULT_URL = ""   # Option B only: printed by setup-cross-tenant-app.ps1
-CROSS_TENANT_CERT_NAME = ""           # Option B only: printed by setup-cross-tenant-app.ps1
+CROSS_TENANT_CERT_KEYVAULT_URL = ""   # Option B with a certificate: printed by setup-cross-tenant-app.ps1
+CROSS_TENANT_CERT_NAME = ""           # Option B with a certificate: printed by setup-cross-tenant-app.ps1
 LOCAL_TIMEZONE = "Europe/Madrid"      # both options: time zone shown next to UTC in pause recommendations
 # Optional. Without changes, the tool finds everything that its identity can read.
 SUBSCRIPTION_IDS = []
@@ -488,8 +494,8 @@ READ_SECONDS = 180
 | `MANAGED_IDENTITY_CLIENT_ID` | UAMI **Client ID** | UAMI **Client ID** |
 | `FEDERATED_APP_CLIENT_ID` | Leave the placeholder (or `""`) | App client ID from step B1 |
 | `TARGET_FABRIC_TENANT_ID` | Leave the placeholder (or `""`) | Tenant B ID |
-| `CROSS_TENANT_CERT_KEYVAULT_URL` | Leave `""` | Vault URL from step B1, e.g. `https://<vault>.vault.azure.net` |
-| `CROSS_TENANT_CERT_NAME` | Leave `""` | Certificate name from step B1 (`sre-agent-fabric-cross-tenant`) |
+| `CROSS_TENANT_CERT_KEYVAULT_URL` | Leave `""` | Leave `""`. Only with a certificate, the vault URL from step B1, e.g. `https://<vault>.vault.azure.net` |
+| `CROSS_TENANT_CERT_NAME` | Leave `""` | Leave `""`. Only with a certificate, its name from step B1 (`sre-agent-fabric-cross-tenant`) |
 | `LOCAL_TIMEZONE` | Your IANA time zone, e.g. `Europe/Berlin` | Same |
 
 The rest are optional and the same in both options:
@@ -503,9 +509,20 @@ The rest are optional and the same in both options:
 | `AGENT_ACCESS_GROUP` | `sg-sre-agent-fabric` | If you gave another name to the group of step A2. It is left out of the use by group |
 | `READ_SECONDS` | `180` | In a very large tenant, when the report says that the time to read was not enough. Set the **Timeout** of the tool to this value plus 120. `deploy.ps1` does it for you |
 
+**Your own brand (optional).** The `BRAND` block, right below, has the name, the logo, the fonts and the colors of the report. A version for your company changes only that block:
+
+| Constant | What it is |
+|---|---|
+| `BRAND_NAME` | The name in the header or, with a logo, the text that a screen reader says |
+| `BRAND_LOGO` | The code of an SVG, or an address that starts with `data:image`. It takes the place of the name |
+| `BRAND_FONTS` | The font of the text and of the titles, and the `@font-face` rules if you embed them |
+| `BRAND_COLORS` | Each color says where it goes. The background of the summary can be dark or light: the colors of its warnings follow it |
+
+The footer always says that Azure SRE Agent made the report. The colors of the types of use do not change, because color-blind readers can tell them apart.
+
 ![The CONFIGURE block in the Code tab: the constants and which ones each option fills in](images/newui-code-config.png)
 
-*The `CONFIGURE` block in today's **Code** tab (`newui-code-config.png`, the guide file with its placeholders; the optional constants are below these): **(1)** `MANAGED_IDENTITY_CLIENT_ID`, the UAMI Client ID, required in both options; **(2)** `FEDERATED_APP_CLIENT_ID` and `TARGET_FABRIC_TENANT_ID`, only for cross-tenant (Option B) - leave the placeholders for same tenant; **(3)** `CROSS_TENANT_CERT_KEYVAULT_URL` and `CROSS_TENANT_CERT_NAME`, the Key Vault certificate of Option B - leave them `""` for same tenant. Keep these values in your private deployment copy, never in a public repository.*
+*The `CONFIGURE` block in today's **Code** tab (`newui-code-config.png`, the guide file with its placeholders; the optional constants are below these): **(1)** `MANAGED_IDENTITY_CLIENT_ID`, the UAMI Client ID, required in both options; **(2)** `FEDERATED_APP_CLIENT_ID` and `TARGET_FABRIC_TENANT_ID`, only for cross-tenant (Option B) - leave the placeholders for same tenant; **(3)** `CROSS_TENANT_CERT_KEYVAULT_URL` and `CROSS_TENANT_CERT_NAME`, only if Option B uses a certificate - leave them `""` in any other case. The comments of the picture are from an earlier version. Keep these values in your private deployment copy, never in a public repository.*
 
 ## Step 4 - Create the Python tool
 
@@ -670,7 +687,7 @@ The conversion is shared with other cases: [`shared/live-report`](../shared/live
 | Message grouping for updates | **New chat thread for each run** |
 | Agent autonomy level | **Autonomous (Default)** (the tool is read-only) |
 
-Day 2 gives Cost Management the 24-48 h it needs to publish the last days of the previous month. A weekly variant (`0 7 * * 1`) is in the same file.
+Day 2 gives Cost Management the 24-48 h it needs to publish the last days of the previous month. A weekly variant (`0 7 * * 1`) is in the same file. **Choose an hour when the capacity is usually on:** Fabric gives the Spark sessions only then, and without them the report has no pause saving.
 
 ![Create scheduled task: monthly, day 2, 8:00 local = 07:00 UTC](images/newui-task.png)
 
@@ -819,11 +836,12 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 | *Spark was not read in N other workspaces of this capacity* | The identity is not Viewer there, usually because the workspace is newer than the grant | Run the grant script again. Until then, the cost of Spark there is not known, and the pause saving could affect a session that the report does not see |
 | OneLake sizes **Optional, not granted** | They need Contributor (or Viewer + OneLake *ReadAll*) | Nothing, or `-WorkspaceRole Contributor` in the grant script if you want the sizes |
 | Public prices or OneLake **Not read** while the other sources are fine | The agent's outbound access is **Limited** and `prices.azure.com` or `onelake.dfs.fabric.microsoft.com` is not allowed | Add both hosts in **Settings** > **Workspace configuration** > **Networking** ([step 4](#step-4---create-the-python-tool)) |
-| Activity log **Partial** or HTTP 429 after several questions in a row | The activity API accepts [200 requests an hour](https://learn.microsoft.com/rest/api/power-bi/admin/get-activity-events), and each run uses at least one for each day: 27 with 30 days | Wait, or ask with `last_7d`. The report that you already have answers most questions |
+| Activity log **Partial**, *the limit of 200 requests an hour was reached* | The activity API accepts [200 requests an hour](https://learn.microsoft.com/rest/api/power-bi/admin/get-activity-events) and gives each day in pages. A small tenant with about 6,000 operations needed 117 for 27 days. The tool reads the newest days first, and the report says how many it has | Run it again in an hour if another run had used part of them, or ask with `last_7d`. The report that you already have answers most questions |
 | Activity data of 27 of 30 days | Fabric keeps 28 days, today included | Expected with 30 days: it is complete coverage. The days without data add no saving |
 | Capacity Metrics app *Found, not read* | The app's RLS/SSO model does not allow service principals | Expected. The use is calculated from the CU-h in the bill |
-| Option B: every *Read credential* not read (`AADSTS5002723`) | The certificate constants are empty, so the tool tried the federated credential, which the SRE Agent sandbox cannot use | Run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
-| Option B: *Credential of the other tenant* not read (*Certificate not available*, HTTP 403) | The UAMI lacks *Key Vault Secrets User*, or the vault's public network access is disabled (often by Azure Policy) | Re-run the setup script; enable public access or use an exempted resource group |
+| Option B: every *Read credential* not read (`AADSTS5002723`) | Microsoft Entra ID rejected the federated credential of the agent. It happened in November 2026; in December it worked | Add the second way: run `setup-cross-tenant-app.ps1 -KeyVaultName ...` and fill `CROSS_TENANT_CERT_KEYVAULT_URL` / `CROSS_TENANT_CERT_NAME` |
+| Option B: `AADSTS70021` / `AADSTS700213` | The federated credential of the app names another identity | Re-run `setup-cross-tenant-app.ps1` with the Object (principal) ID of the UAMI |
+| Option B: *The certificate of Key Vault could not be read (HTTP 403)* | The UAMI lacks *Key Vault Secrets User*, or the vault's public network access is disabled (often by Azure Policy) | Nothing, if the same note says *Signed in with the federated credential*. To use the certificate, re-run the setup script, and enable public access or use an exempted resource group |
 | Option B: `AADSTS700027` / `AADSTS7000222` | Certificate public key missing on the app, or certificate expired | Re-run `setup-cross-tenant-app.ps1 -KeyVaultName ...` (it adds the current certificate to the app) |
 | Option B: `AADSTS7000229` / app not found in tenant B | Service principal not created in tenant B | Re-run the grant script with `-AppClientId`, or use the admin consent URL |
 | Group members **Optional, not granted** | The identity has no Microsoft Graph `GroupMember.Read.All` / `User.Read.All` in the Fabric tenant | [Step 2b](#step-2b---optional-let-the-report-read-group-members-both-options). Until then the report shows what each group can open and its cost |
@@ -831,13 +849,13 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 | `grant-fabric-finops-access.ps1`: *Service principals can access read-only admin APIs: API update failed* (`Bad Request`) | The group was created in the same run and Fabric does not recognise it yet. The script retries for about 90 seconds | Run the grant script again a few minutes later, or enable the setting for the group in **Admin portal** > **Tenant settings** > **Admin API settings** |
 | `grant-fabric-finops-access.ps1` on Windows: *Workspaces: Could not list them* with `'$filter' is not recognized as an internal or external command` | Older copy of the script: `az.cmd` cut the URL at `&` | `git pull` and run the grant script again. It now calls the REST APIs directly |
 | A group the customer expects is missing from *Access and use by group* | The group has no role on any workspace and no permission on any item (it may be used elsewhere, e.g. in RLS or an app audience) | Expected: the report lists groups with a Fabric grant. Check the workspace **Manage access** and the item **Manage permissions** |
-| Spark or OneLake **Capacity paused** (`CapacityNotActive`) | The capacity was paused when the report ran; Fabric only answers Spark and OneLake while it is running | Expected. Cost, hours, activity and access still render; run again with the capacity on to list Spark sessions and OneLake size |
+| Spark or OneLake **Capacity paused**, and *the capacity is paused now* in **Possible saving** | The capacity was paused when the report ran. Fabric gives the Spark sessions and the OneLake sizes only while it is on, and the pause saving needs the sessions: a notebook could have been running | Run the report with the capacity on, or move the monthly task to an hour when it is ([step 8](#step-8---schedule-the-monthly-report)). The cost, the hours, the activity and the access are there |
 | 1-year and 3-year reservation cost the same | Some regions list the same per-CU/year price | Real data; the report says so |
 
 ## Security and limits
 
 - **Read-only.** Never pauses, resumes or resizes capacities, never changes access, settings or billing. People apply the actions.
-- **No secrets in the code** in either option: managed identity (A), or managed identity → certificate in Key Vault → multi-tenant app (B). The private key never leaves Key Vault except into the tool process for the sign-in; only the managed identity can read it. Tokens, keys and headers are never printed.
+- **No secrets in the code** in either option: managed identity (A), or managed identity → federated credential → multi-tenant app (B). If you add a certificate, its private key never leaves Key Vault except into the tool process for the sign-in, and only the managed identity can read it. Tokens, keys and headers are never printed.
 - **Least privilege:** tenant settings scoped to one security group; workspace **Viewer** by default; Reader + Cost Management Reader only on the capacity subscriptions. No Fabric Administrator, capacity admin or write role for the identity.
 - **People masked by default** in the chat, HTML, JSON and CSV: *Person 001*, *App 001*, *Personal workspace 001*. This includes who changed the capacity and the [owner tags](#92-finops-actions---what-to-do-with-amount-evidence-and-owner). Names of groups, capacities, workspaces and items are shown, unless they are the name or the address of a person.
 - **Microsoft Graph is optional and read-only**: `GroupMember.Read.All` and `User.Read.All` only list group members and user creation dates. No directory write permission is ever requested. `identities=visible` only on explicit request for an authorized recipient.
@@ -845,7 +863,7 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 - **Capacity Metrics app:** detected, not queried (service principals cannot read its semantic model).
 - **Time:** 180 s to read within a 300 s timeout; slow sources are marked and the report still renders.
 - **Very large tenants.** The page shows the first 100 workspaces of the chargeback, 40 groups and 40 people. The CSV and the JSON have every workspace and every group.
-- **Several questions in a row.** Every question reads the sources again. The activity API of Power BI accepts 200 requests an hour, which is about seven questions about 30 days, or more about 7 days.
+- **Several questions in a row.** Every question reads the sources again. The activity API of Power BI accepts 200 requests an hour, and 30 days of a small tenant can need more than 100. So the second question of the hour can have fewer days of activity: the answer says how many. The report already has the detail, and `last_7d` needs about a quarter.
 - **Averages, not peaks.** The size scenarios use averages of an hour and of a day. Check the short peaks and the throttling in the Capacity Metrics app before you change the size.
 - **Text limit of the chat.** An answer has 3,500 bytes at most, because the platform cuts longer ones. The files have everything.
 - **Customer data:** never commit filled-in constants, real reports or tenant IDs to Git. The published sample run is pseudonymized.

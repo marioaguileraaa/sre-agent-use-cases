@@ -3,15 +3,16 @@
     OPTION B (cross-tenant) only - step 1 of 2. Run in the tenant of the Azure SRE Agent (tenant A).
     Creates a multi-tenant app that represents the SRE Agent in the Fabric tenant (tenant B), and the credential
     the tool uses to sign in as that app:
-      - with -KeyVaultName (recommended): a certificate kept in a Key Vault of tenant A, readable only by the
-        SRE Agent managed identity. The private key stays in Key Vault; only the tool reads it, to sign in.
       - always: a Federated Identity Credential (FIC) that trusts the SRE Agent user-assigned managed identity.
+        There is nothing to store and nothing to renew.
+      - with -KeyVaultName, a second way: a certificate kept in a Key Vault of tenant A, readable only by the
+        SRE Agent managed identity. The private key stays in Key Vault; only the tool reads it, to sign in.
 
 .DESCRIPTION
-    Why the certificate: the Azure SRE Agent sandbox hands Python tools sidecar-issued managed identity tokens that
-    the platform proxy swaps for the real token when they leave as an Authorization header. A federated sign-in sends
-    the managed identity token inside the request body, where it is not swapped, so Entra rejects it with
-    AADSTS5002723. Reading a certificate from Key Vault uses a normal Authorization header and works.
+    When you need the certificate: if the tool shows AADSTS5002723. In November 2026, the Azure SRE Agent sandbox gave
+    Python tools a placeholder token that the platform only swapped in an Authorization header, so Entra rejected the
+    federated sign-in, which sends it inside the request body. Reading a certificate from Key Vault does not have that
+    problem. On 23 December 2026 the federated sign-in worked again.
 
     Idempotent: reuses the app, FIC, Key Vault, certificate and role assignment if they already exist. One app serves
     any number of customer tenants. Do NOT add Power BI / Fabric API permissions with admin consent to this app: the
@@ -26,6 +27,8 @@
     roles). Azure CLI 2.60+.
 
 .EXAMPLE
+    ./setup-cross-tenant-app.ps1 -SreTenantId <SRE_TENANT_ID> -UamiPrincipalId <UAMI_PRINCIPAL_ID>
+    # only if the tool shows AADSTS5002723:
     ./setup-cross-tenant-app.ps1 -SreTenantId <SRE_TENANT_ID> -UamiPrincipalId <UAMI_PRINCIPAL_ID> `
         -KeyVaultName kv-sre-xtenant-01 -ResourceGroup rg-sre-agent -SubscriptionId <SRE_SUBSCRIPTION_ID>
     # then, in the Fabric tenant:
@@ -36,7 +39,7 @@ param(
     [Parameter(Mandatory = $true)] [string] $UamiPrincipalId,
     [string] $AppName = "sre-agent-fabric-cross-tenant-bridge",
     [string] $FicName = "sre-agent-uami-fic",
-    # Recommended: Key Vault (created if missing) that holds the app certificate.
+    # Optional: Key Vault (created if missing) that holds a certificate of the app, as a second way to sign in.
     [string] $KeyVaultName = "",
     [string] $ResourceGroup = "",
     [string] $SubscriptionId = "",
@@ -90,7 +93,7 @@ if ($existing) {
     Write-Host "[OK] FIC created (issuer $issuer, subject $UamiPrincipalId)" -ForegroundColor Green
 }
 
-# 3. Optional (recommended): certificate in Key Vault, readable only by the SRE Agent managed identity
+# 3. Optional: certificate in Key Vault, readable only by the SRE Agent managed identity
 $vaultUrl = ""
 if ($KeyVaultName) {
     $vaultId = Find-AzCli keyvault show -n $KeyVaultName --subscription $SubscriptionId --query id -o tsv
@@ -157,7 +160,7 @@ if ($vaultUrl) {
     Write-Host "    CROSS_TENANT_CERT_KEYVAULT_URL = `"$vaultUrl`"" -ForegroundColor Cyan
     Write-Host "    CROSS_TENANT_CERT_NAME = `"$CertificateName`"" -ForegroundColor Cyan
 } else {
-    Write-Warning "No -KeyVaultName: the tool will try the federated credential, which the current SRE Agent sandbox rejects (AADSTS5002723). Re-run with -KeyVaultName."
+    Write-Host "    The tool signs in with the federated credential. If it shows AADSTS5002723, run this again with -KeyVaultName." -ForegroundColor Cyan
 }
 Write-Host "Give FEDERATED_APP_CLIENT_ID to the Fabric administrator of the customer tenant. Next step (run in tenant B):"
 Write-Host "  ./grant-fabric-finops-access.ps1 -FabricTenantId <TARGET_FABRIC_TENANT_ID> -SubscriptionId <SUB_ID> -AppClientId $appId"
