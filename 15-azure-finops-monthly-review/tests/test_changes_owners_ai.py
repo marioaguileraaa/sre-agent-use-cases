@@ -282,21 +282,46 @@ class CauseTests(unittest.TestCase):
         self.nobody(snapshot, opener, "cost_unread", "The cost by resource of that day could not be read, so the cause is unknown. Run the review again in some minutes.")
         self.assertEqual(snapshot["coverage"]["not_read"], ["Cost by resource of the unusual days: partly read (no permission)"])
 
-    def test_a_resource_has_to_explain_half_of_the_day_and_not_half_of_its_service(self):
-        day, spread = date(2026, 10, 14), "The rise is spread over several resources. No single change explains it."
-        vm1, vm2, sql = resource_id("rg-a", "vm1", VM), resource_id("rg-b", "vm2", VM), resource_id("rg-c", "sql1", "microsoft.sql/servers")
+    def day_of(self, rises, costs):
+        """An unusual day with several services. rises: {service: rise of that day}. costs: the ones by resource of the service that rose most. Somebody started vm1."""
+        day, vm1 = date(2026, 10, 14), resource_id("rg-a", "vm1", VM)
+        daily = [r for service, rise in rises.items() for r in cost_rows(self.p["daily_start"], self.p["today"], 100.0, service=service, changes={day: 100.0 + rise, day + timedelta(days=1): 100.0})]
         started = event("2026-10-14T06:00:00Z", "Microsoft.Compute/virtualMachines/start/action", vm1, caller="somebody@example.com")
-        def spike(rises, **resources):
-            daily = [r for service, rise in rises.items() for r in cost_rows(self.p["daily_start"], self.p["today"], 100.0, service=service, changes={day: 100.0 + rise, day + timedelta(days=1): 100.0})]
-            answer = lambda method, path, body: day_costs(day, costs=resources) if path.endswith("/query") else {"value": [started]} if method == "GET" else {"data": []}
-            return self.review(daily, by_month(vm1, 3000.0, 3060.0) + by_month(sql, 3000.0, 3060.0, service="SQL Database"), answer)
-        equal = {"Virtual Machines": 60.0, "SQL Database": 60.0, "Storage": 60.0}
-        snapshot, opener = spike(equal, **{vm1: (100.0, 160.0)})  # vm1 is all the rise of its service and a third of the day
+        return self.review(daily, by_month(vm1, 3000.0, 3060.0), lambda method, path, body: day_costs(day, costs=costs) if path.endswith("/query") else {"value": [started]} if method == "GET" else {"data": []})
+
+    def test_a_resource_has_to_explain_half_of_the_day_and_not_half_of_its_service(self):
+        spread = "The rise is spread over several resources. No single change explains it."
+        vm1, vm2 = resource_id("rg-a", "vm1", VM), resource_id("rg-b", "vm2", VM)
+        snapshot, opener = self.day_of({"Virtual Machines": 60.0, "SQL Database": 60.0, "Storage": 60.0}, {vm1: (100.0, 160.0)})  # vm1 is all the rise of its service and a third of the day
         self.nobody(snapshot, opener, "spread", spread)
         self.assertEqual(opener.calls, [])  # no service reaches half of the day, so there is nothing to read
-        self.nobody(*spike({"Virtual Machines": 120.0, "SQL Database": 60.0}, **{vm1: (50.0, 110.0), vm2: (50.0, 110.0)}), "spread", spread)  # half of its service
-        snapshot, _ = spike({"Virtual Machines": 120.0, "SQL Database": 60.0}, **{vm1: (50.0, 160.0), vm2: (50.0, 60.0)})
+        self.nobody(*self.day_of({"Virtual Machines": 120.0, "SQL Database": 60.0}, {vm1: (50.0, 110.0), vm2: (50.0, 110.0)}), "spread", spread)  # half of its service
+        snapshot, _ = self.day_of({"Virtual Machines": 120.0, "SQL Database": 60.0}, {vm1: (50.0, 160.0), vm2: (50.0, 60.0)})
         self.assertEqual((snapshot["unusual"][0]["driver"], snapshot["unusual"][0]["why"]["state"]), ("vm1", "found"))
+
+    def test_what_went_down_does_not_make_a_third_of_the_rise_look_like_its_cause(self):
+        spread = "The rise is spread over several resources. No single change explains it."
+        vm = lambda n, before, after: {resource_id("rg-a" if n == 1 else f"rg-{n}", f"vm{n}", VM): (before, after)}
+        three = {**vm(1, 50.0, 90.0), **vm(2, 50.0, 90.0), **vm(3, 50.0, 90.0)}
+        for rises, costs in (({"Virtual Machines": 120.0, "Backup": -50.0}, three),  # another service fell
+                             ({"Virtual Machines": 80.0, "SQL Database": 80.0, "Storage": 80.0, "Backup": -90.0}, vm(1, 50.0, 130.0)),  # and there are three services
+                             ({"Virtual Machines": 70.0}, {**three, **vm(4, 60.0, 10.0)}),  # another resource of the same service fell
+                             ({"Virtual Machines": 80.0, "SQL Database": 80.0}, {**vm(1, 50.0, 85.0), **vm(2, 50.0, 85.0)})):  # a part of the service has no resource
+            with self.subTest(rises=rises):
+                self.nobody(*self.day_of(rises, costs), "spread", spread)
+        # a clear cause stays: neither what fell nor many small ups and downs hide it
+        small = {k: v for n in range(10, 90) for k, v in vm(n, 10.0, 15.0 if n % 2 else 5.0).items()}
+        for rises, costs in (({"Virtual Machines": 160.0, "Backup": -90.0}, vm(1, 100.0, 260.0)), ({"Virtual Machines": 160.0}, {**vm(1, 100.0, 260.0), **small})):
+            with self.subTest(rises=rises, resources=len(costs)):
+                unusual = self.day_of(rises, costs)[0]["unusual"][0]
+                self.assertEqual((unusual["driver"], unusual["why"]["state"]), ("vm1", "found"))
+        # the same from one month to the next: three machines grew 400 and two were removed
+        costs = {n: (100.0, 500.0) if n < 4 else (350.0, 0.0) for n in range(1, 6)}
+        resources = [r for n, pair in costs.items() for r in by_month(resource_id(f"rg-{n}", f"vm{n}", VM), *pair)]
+        months = [{"Cost": c, "BillingMonth": f"{m}-01T00:00:00", "ResourceGroupName": f"rg-{n}", "ServiceName": "Virtual Machines", "Currency": "USD"} for n, pair in costs.items() for m, c in zip(("2026-09", "2026-10"), pair) if c]
+        jumps = {j["name"]: j for j in self.review(cost_rows(self.p["daily_start"], self.p["today"], 20.0), resources, lambda *_: {"value": []}, months)[0]["jumps"]}
+        self.assertEqual((jumps["Virtual Machines"]["driver"], jumps["Virtual Machines"]["owner"], self.tool.why_text(jumps["Virtual Machines"])), ("", False, spread))
+        self.assertEqual(jumps["rg-1"]["driver"], "vm1")
 
     def test_a_jump_and_a_new_service_follow_the_same_rule(self):
         months = lambda service, before, review: [{"Cost": c, "BillingMonth": f"{m}-01T00:00:00", "ResourceGroupName": f"rg-{i}", "ServiceName": service, "Currency": "USD"}

@@ -8,7 +8,7 @@
 # It never creates, modifies or deletes anything, and adds no Azure cost (no exports, storage or Log Analytics).
 # BEFORE PASTING IT into the Builder, replace <YOUR_MANAGED_IDENTITY_CLIENT_ID> and <YOUR_SUBSCRIPTION_ID> in the
 # CONFIGURE block. A Client ID or a Subscription ID is not a secret. operation=self_test needs no configuration.
-# Version 2.2.4 - December 2026
+# Version 2.2.5 - December 2026
 
 import base64
 import calendar
@@ -56,7 +56,7 @@ SHOW_CHANGE_AUTHORS = True                            # False hides who made the
 # =======================================================================
 
 TOOL_NAME = "generate-azure-finops-review"
-TOOL_VERSION = "2.2.4"
+TOOL_VERSION = "2.2.5"
 ARM = "https://management.azure.com"
 ARG_API_VERSION = "2024-04-01"
 COST_API_VERSION = "2025-03-01"
@@ -2874,20 +2874,28 @@ def rise_target(item, amount, sub="", rg="", new=False, whole=None):
     return {"item": item, "amount": amount, "whole": amount if whole is None else whole, "sub": sub, "rg": rg, "rid": "", "service": "", "start": None, "end": None, "new": new, "manager": "", "events": [], "status": ""}
 
 
+def what_rose(values):
+    """Everything that went up. A net rise is smaller when something else fell, and then a third of it can look like most of it.
+    The rises under a tenth of the biggest one do not count: they are the usual ups and downs, and in a large scope they would hide a clear cause."""
+    rises = [v for v in values if v > 0]
+    least = max(rises, default=0.0) / 10
+    return sum(v for v in rises if v >= least)
+
+
 def locate(x, grew, raw, complete=True):
     """Names the resource behind at least half of a rise or, when it is spread, its group. grew: {resource ID: rise}.
     complete: the cost by resource was read whole. If it was not, nobody knows what grew most, so nothing is named. Without a group, the item says why."""
     top = max(grew, key=grew.get, default="") if complete else ""
-    if top and grew[top] >= x["whole"] / 2:
+    if top and grew[top] >= max(x["whole"], what_rose(grew.values())) / 2:
         x["rid"], x["item"]["driver"] = top, split_id(top)[3]
         x["sub"], x["rg"] = split_id(top)[:2]
     elif top and not x["rg"]:
         groups = sum_by((split_id(rid)[:2], value) for rid, value in grew.items())
         best = max(groups, key=groups.get)
-        x["sub"], x["rg"] = best if groups[best] >= x["whole"] / 2 else (x["sub"] or split_id(top)[0], "")
+        x["sub"], x["rg"] = best if groups[best] >= max(x["whole"], what_rose(groups.values())) / 2 else (x["sub"] or split_id(top)[0], "")
     x["item"]["owner"] = owner_of(raw, x["sub"], x["rg"], x["rid"]) if x["rg"] else False
     if not x["rg"]:
-        state = "cost_unread" if not complete else "spread" if not x["rid"] and sum(v for v in grew.values() if v > 0) >= x["whole"] / 2 else "unnamed"  # some charges belong to the subscription
+        state = "cost_unread" if not complete else "spread" if not x["rid"] and sum(v for v in grew.values() if v > 0) >= x["amount"] / 2 else "unnamed"  # some charges belong to the subscription
         x["item"]["why"] = {"state": state, "confidence": "", "text": t("why_" + state + ("_day" if state == "cost_unread" and x["service"] else "")), "more": ""}
 
 
@@ -2930,8 +2938,9 @@ def rise_targets(raw, p, d_pair, res_svc, unusual, jumps, new_items, unread=()):
         rise = {pair: series.get(day, 0.0) - median([series.get(day - timedelta(days=i), 0.0) for i in range(1, BASELINE_DAYS + 1) if day - timedelta(days=i) >= p["daily_start"]])
                 for pair, series in d_pair.items()}
         sub, svc = max(rise, key=rise.get, default=("", ""))
-        if rise and rise[(sub, svc)] >= u["delta"] / 2:
-            targets.append(dict(rise_target(u, rise[(sub, svc)], sub, whole=u["delta"]), service=svc, start=day, end=day))
+        whole = max(u["delta"], what_rose(rise.values()))
+        if rise and rise[(sub, svc)] >= whole / 2:
+            targets.append(dict(rise_target(u, rise[(sub, svc)], sub, whole=whole), service=svc, start=day, end=day))
         else:  # no service is half of the rise of the day, so no resource can be: there is nothing to read
             u.update(driver="", owner=False, why={"state": "spread", "confidence": "", "text": t("why_spread"), "more": ""})
     for items, key, measure, new in ((jumps, "delta", lambda m: m.get(review, 0.0) - m.get(prev, 0.0), False), (new_items, "cost", lambda m: m.get(review, 0.0), True)):
