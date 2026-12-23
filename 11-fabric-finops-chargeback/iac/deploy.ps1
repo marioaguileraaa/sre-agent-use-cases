@@ -505,6 +505,7 @@ if ($SkipFabric) {
 Write-Host "`n   Next: wait about 15 minutes for the tenant settings, then in the agent open New chat, type /agent, pick"
 Write-Host "   $specialist and ask: Generate the Fabric FinOps report for the last 7 days."
 Write-Host "   To see the report before that: Show me a demo of the Fabric report with simulated data."
+Write-Host "   If that run is cancelled, the new agent is still getting ready: ask again in 5 minutes."
 Write-Host "   Cost Management publishes each day 24-48 h later: give a new capacity a few days of use (README, step D4)."
 Write-Host "`n   Remove everything: az role assignment delete --assignee $principalId --scope /subscriptions/$subscriptionId"
 foreach ($other in @($capacitySubscriptions | Select-Object -Skip 1)) { Write-Host "                      az role assignment delete --assignee $principalId --scope /subscriptions/$other" }

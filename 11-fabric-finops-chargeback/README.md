@@ -134,7 +134,7 @@ The tool has the data of a fictional company inside. It shows the complete repor
   ```
 
   It writes the four files in that folder and prints the path of the report.
-- **In your agent**, as soon as it is deployed: *Show me a demo of the Fabric report with simulated data.* You do not need to wait for the Fabric permissions.
+- **In your agent**, as soon as it is deployed: *Show me a demo of the Fabric report with simulated data.* You do not need to wait for the Fabric permissions. In its first minutes, a new agent can cancel a run once while it prepares Python. If that happens, ask again in 5 minutes.
 
 ## Deploy everything with one command (IaC)
 
@@ -802,6 +802,7 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 | Symptom in *Coverage* or in the answer | Cause | Fix |
 |---|---|---|
 | *The agent is new and is still preparing Python* | A new agent takes about 5 minutes to have the Python packages that the tool needs | Ask again in 5 minutes. There is nothing to install |
+| The run is cancelled: *Call canceled by the client* | In its first minutes, a new agent can cancel a run while it prepares Python. Seen once, with [case 15](../15-azure-finops-monthly-review/README.md) | The agent can repeat it by itself, as it did then. If it does not, ask again in 5 minutes |
 | Admin APIs **401/403** (capacities, workspaces, items, activity) | Tenant setting *read-only admin APIs* does not include the group, has not propagated yet, or (Option B) the app has Power BI / Fabric API permissions with admin consent | Re-check step A2 / B2 setting 2, wait 15 min, remove any Power BI / Fabric API permission from the app |
 | Spark **403** | Tenant setting *call Fabric public APIs* missing for the group, or the identity is not on the workspace | Re-run the grant script, or add the group as Viewer in **Manage access** |
 | Cost **429** - *The billed cost is not available* | Cost Management limits the requests per subscription | Temporary. The tool waits as long as Azure asks, if it has time; ask again in a few minutes. Meanwhile hours, activity, pause saving (at the public price) and governance still show, and amounts are `null`, never an invented 0 |
