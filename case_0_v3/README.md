@@ -117,6 +117,10 @@ Validated locally with mocked live receipts and offline self-tests. **No 3.2.2 A
 
 ## Deploy everything with one command (IaC)
 
+**The easiest way:** run [`./Install.ps1`](../Install.ps1) in the root of the repository. It asks a few questions and
+installs the builder, alone or with other cases, in a new agent or in the one you have
+([details](../shared/iac/README.md)). The script of this section asks no questions, for automation.
+
 Same tenant. One PowerShell script creates the Azure SRE Agent and installs the builder in it, instead of option A or
 B below.
 

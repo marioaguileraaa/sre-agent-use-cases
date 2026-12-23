@@ -69,6 +69,10 @@ to try the filters, resource details and CSV/JSON exports.
 
 ## Deploy everything with one command (IaC)
 
+**The easiest way:** run [`./Install.ps1`](../Install.ps1) in the root of the repository. It asks a few questions and
+installs this case, alone or with others, in a new agent or in the one you have ([details](../shared/iac/README.md)).
+The script of this section asks no questions, for automation.
+
 Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of the manual
 steps below. The tool it configures only reads; the script does not enable Defender plans or change your existing
 resources.

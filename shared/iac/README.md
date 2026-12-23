@@ -1,9 +1,99 @@
-# Shared one-command deployment (IaC)
+# Install the use cases
 
-Every case folder with an `iac/` folder deploys with one command:
+[`Install.ps1`](../../Install.ps1) asks a few questions and installs one or several cases in the same Azure SRE Agent.
+To automate one case, use [its own script](#deploy-a-case-with-one-command), which asks no questions.
+
+## Install with a few questions
 
 ```powershell
 git clone https://github.com/marioaguileraaa/sre-agent-use-cases
+cd sre-agent-use-cases
+./Install.ps1 -WhatIf   # only checks; creates nothing
+./Install.ps1           # about 5 minutes, and 1 more for each extra case
+```
+
+It runs in Azure Cloud Shell (PowerShell), or in PowerShell 7 with Azure CLI 2.60 or later. If you downloaded the
+repository as a ZIP on Windows, run `Get-ChildItem -Recurse | Unblock-File` in its folder first.
+
+1. **Three questions.** Which cases, whether you already have an Azure SRE Agent, and which subscriptions the cases
+   read. When there is a recommended answer, Enter accepts it. If you have an agent, write its name: the script looks
+   for it in every subscription that your account sees.
+2. **A form that is already filled in.** Cases, subscription, what it reads, region, resource group, agent name, tags,
+   scheduled tasks and other names. Enter goes on, a number changes that line and `Q` quits.
+3. **The check.** Azure checks the new agent with your permissions and its policies, and each case looks for what it
+   needs. If Azure Policy refuses a name, a tag or a region, the script says which policy it is and asks only for that.
+4. **The plan.** What it creates, what it reads, the roles, the scheduled tasks and the cost. Nothing is created until
+   you type `YES`.
+
+`-WhatIf` ends after the plan and creates nothing. **READY** gives you one line that repeats your answers on the day of
+the installation. **NOT READY YET** says what is missing and who can solve it.
+
+It is safe to run again: it adds cases to the agent, updates the ones that it already has and repeats nothing. An agent
+that you already have keeps its settings. It gets only the cases, and its identity gets the access to read.
+
+Before you start:
+
+- **You need** Owner on the subscriptions, or Contributor and Role Based Access Control Administrator. On an agent that
+  you already have, you need SRE Agent Administrator.
+- **Cases 01 and 13 need permissions of Microsoft Graph.** Only a Global Administrator or a Privileged Role
+  Administrator can give them. If that is not you, the cases are installed and, at the end, you get what to send them.
+- **Cases 02, 05, 06, 09 and 10 read one subscription.** If you choose several, the form says which one they read, and
+  you can change it.
+- **To read a whole management group**, use the script of the case, with `-ManagementGroupId`.
+- **Case 16 asks for your Function App by its name.** To review a Web App too, use its own script.
+- **Cases 08 and 11 have their own installer**, in the guides of
+  [Databricks](../../08-databricks-dependency-configuration-review/README.md#deploy-everything-with-one-command-iac) and
+  [Fabric](../../11-fabric-finops-chargeback/README.md#deploy-everything-with-one-command-iac).
+- It works in the tenant where you are signed in. For another one, run `az login --tenant <tenant ID>` first.
+
+### Answer with parameters
+
+The parameters answer the questions and fill in the form. The form, the plan and the `YES` stay.
+
+```powershell
+./Install.ps1 -Cases 1,15 -ExistingAgent sre-platform
+./Install.ps1 -Cases 15 -Location westeurope -ResourceGroup rg-sre-prod -Tags @{ CostCenter = 'CC-1234' }
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-Cases 1,15` | The numbers of the cases. |
+| `-ExistingAgent` | The name of an agent that you already have. If two have the same name, add `-ResourceGroup`. |
+| `-Subscription` | Where a new agent is created: a name or an ID. Default: the current `az` subscription. |
+| `-ReadSubscriptions a,b` | The subscriptions that the cases read: names, IDs or `all`. The cases that read one take the first. |
+| `-Location`, `-ResourceGroup`, `-AgentName` | For a new agent. Default: `swedencentral`, `rg-sre-agent` and `sre-agent`. |
+| `-IdentityName`, `-WorkspaceName`, `-AppInsightsName` | Other names for the managed identity, Log Analytics and Application Insights. Default: they come from the agent name. With `-ExistingAgent`, `-IdentityName` says which identity reads the data when the agent has several. |
+| `-Tags @{ Name = 'Value' }` | Tags for a new agent and its resource group. They are added to the ones of the form; an empty value removes a tag. |
+| `-FunctionApp` | For case 16, the name of the Function App. If it is not linked to its Application Insights, add that name too: `func-shop,appi-shop`. |
+| `-SkipScheduledTask` | No scheduled tasks. |
+| `-Language es` | Everything that the installer writes, in Spanish. The messages of Azure and of each case stay in English. |
+| `-WhatIf` | Only checks. |
+
+A new agent gets the tag `installed-by=sre-agent-use-cases`. With it, the next run proposes that agent.
+
+### Adapt it to your organization
+
+`customer.json`, next to `Install.ps1`, changes what the form proposes. It is optional, every key is optional, and Git
+ignores it. Start from the [example](install/customer.example.json):
+
+```powershell
+Copy-Item shared/iac/install/customer.example.json customer.json
+```
+
+| Key | Meaning |
+|---|---|
+| `name` | Your organization. It is shown at the top, and in the header of the report of case 15. |
+| `language` | `en` or `es`. |
+| `cases` | The cases that Enter accepts, for example `[5, 15]`. |
+| `location`, `resourceGroup`, `agentName` | The region, the resource group and the name of a new agent. |
+| `identityName`, `workspaceName`, `appInsightsName` | Other names for the managed identity, Log Analytics and Application Insights. |
+| `tags` | Tags for a new agent and its resource group, for example `{ "CostCenter": "CC-1234" }`. |
+
+## Deploy a case with one command
+
+Every case folder with an `iac/` folder also has a script that asks no questions, for automation:
+
+```powershell
 cd sre-agent-use-cases/<case folder>
 ./iac/deploy.ps1 -Location swedencentral -WhatIf   # the plan; changes nothing
 ./iac/deploy.ps1 -Location swedencentral           # about 5 minutes
@@ -11,9 +101,9 @@ cd sre-agent-use-cases/<case folder>
 
 It runs in Azure Cloud Shell (PowerShell) or in PowerShell 7 with Azure CLI 2.60 or later, signed in with `az login`
 as a user of the tenant. Cases 08 and 11 have their own `iac/` scripts and take only the sign-in checks from this folder;
-the other cases use its engine.
+the other cases use its engine. `Install.ps1` creates the agent once and then runs this script for each case.
 
-## What it does
+### What it does
 
 1. **Checks** your sign-in and your access to the agent API, that Azure SRE Agent is available in `-Location`, and the
    case's files: every constant it fills, the subagent instructions and the task prompts are read before anything is
@@ -38,14 +128,18 @@ in when it opens, but that sign-in only gets tokens for a fixed list of services
 `Audience https://azuresre.ai is not a supported MSI token audience`
 ([open issue](https://github.com/Azure/CloudShell/issues/655)). The script checks this before it creates anything and, if
 access is missing, runs `az login --use-device-code`: open the page it shows, enter the code and sign in with an account
-that can use the selected subscription. The deployment then goes on with that subscription and that account. `-WhatIf` does
-not need the agent API and never asks you to sign in.
+that can use the selected subscription. The deployment then goes on with that subscription and that account.
+
+`Install.ps1` asks for it at the beginning, also with `-WhatIf`, because READY means that the installation can finish.
+In the script of each case, `-WhatIf` does not need the agent API and never asks you to sign in.
 
 Some organizations block sign-in with a code (device code flow) in Conditional Access, as
 [Microsoft recommends](https://learn.microsoft.com/entra/identity/conditional-access/policy-block-authentication-flows).
 If yours does, press Ctrl+C and run the script from PowerShell 7 on your computer, after `az login`.
 
 ## Parameters
+
+These are the parameters of `iac/deploy.ps1`. `Install.ps1` has [its own](#answer-with-parameters).
 
 | Parameter | Meaning |
 |---|---|
@@ -90,6 +184,7 @@ propagate. The cases that do not need that environment tell you to ask at once. 
 | `firstPrompt` | The prompt the script suggests at the end. |
 | `answersAtOnce` | Optional. `true` when the tools work without the Python packages that a new agent takes about 5 minutes to prepare: the script does not ask to wait for them. |
 | `removeNotes` | Extra clean-up lines printed with the removal commands. |
+| `installer` | Optional. What the plan of `Install.ps1` has to say because only the case's own scripts know it: `roles` and `graphAppRoles` that they grant, and `maxSubscriptions`. It does not change the deployment. |
 
 Values: `{tenantId}`, `{subscriptionId}` (the first reviewed subscription), `{subscriptionIds}`, `{managementGroupId}`,
 `{agentSubscriptionId}`, `{identityClientId}`, `{identityPrincipalId}`, `{identityName}`, `{identityResourceGroup}`,
@@ -102,6 +197,9 @@ anything is created, also with `-WhatIf`), `BeforeGrantScript`, `ConfigureCode` 
 and the code; returns the code) and `AfterUpload`. The context's `Case` is the loaded `case.json`: a hook can set
 values there, such as `firstPrompt` or `removeNotes`, or `Vars` for its own `{values}`.
 
+A new case appears in `Install.ps1` by itself when its folder starts with its number and has `iac/case.json` and
+`iac/deploy.ps1`. Its name in Spanish goes in [`install/texts/es.json`](install/texts/es.json).
+
 Several cases can share one agent: deploy the first one, then add the others with `-ExistingAgentId`. Running a
 second case with the same `-ResourceGroup` and `-AgentName` also works; the agent keeps the outbound hosts it already
 allows and the feature flags the service set on it (`experimentalSettings`).
@@ -110,6 +208,13 @@ The agent definition is adapted from [microsoft/sre-agent](https://github.com/mi
 (`sreagent-templates/bicep/agent-core.bicep`, MIT License). The tool, skill, subagent and task are uploaded through the
 agent API rather than Bicep: the tools are 50 to 600 KB, more than Bicep can load from a file.
 
-Two offline checks, from the root of the repository. The sign-in of every `iac/deploy.ps1`:
-`pwsh -NoProfile -File shared/iac/tests/test-cloud-shell-sign-in.ps1`. And that no script draws the progress bar that makes
-Cloud Shell slow: `pwsh -NoProfile -File shared/iac/tests/test-no-progress-bar.ps1`.
+## Tests
+
+Four offline checks, from the root of the repository. They need no sign-in and create nothing.
+
+| Command | What it checks |
+|---|---|
+| `pwsh -NoProfile -File shared/iac/tests/test-install.ps1` | `Install.ps1` with a simulated Azure: the questions, the form, several cases, an agent that exists, what Azure Policy refuses and `-WhatIf`. |
+| `pwsh -NoProfile -File shared/iac/tests/test-deploy-unchanged.ps1` | Every `iac/deploy.ps1` makes the same calls and writes the same as before. After a change on purpose, `-Update` writes the record again. |
+| `pwsh -NoProfile -File shared/iac/tests/test-cloud-shell-sign-in.ps1` | The sign-in of every `iac/deploy.ps1`. |
+| `pwsh -NoProfile -File shared/iac/tests/test-no-progress-bar.ps1` | No script draws the progress bar that makes Cloud Shell slow. |

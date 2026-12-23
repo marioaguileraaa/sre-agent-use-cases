@@ -92,6 +92,10 @@ evidence. See the [capture manifest](images/capture-manifest.json).
 
 ## Deploy everything with one command (IaC)
 
+**The easiest way:** run [`./Install.ps1`](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/Install.ps1) in the root of the repository. It asks a few questions and
+installs this case, alone or with others, in a new agent or in the one you have ([details](https://github.com/marioaguileraaa/sre-agent-use-cases/blob/main/shared/iac/README.md)).
+The script of this section asks no questions, for automation.
+
 Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of Steps 0 to 4
 below. It does not create, start or change any AKS cluster.
 

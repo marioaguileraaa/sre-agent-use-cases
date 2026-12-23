@@ -349,7 +349,7 @@
       ]
     },
     "08-databricks-dependency-configuration-review": {
-      "iac": { "needs": "Owner on the subscription and Workspace Admin in the Databricks workspaces." },
+      "iac": { "own": true, "needs": "Owner on the subscription and Workspace Admin in the Databricks workspaces." },
       "family": "platform",
       "silhouette": "map",
       "name": "Databricks dependencies and configuration",
@@ -374,7 +374,7 @@
       ]
     },
     "11-fabric-finops-chargeback": {
-      "iac": { "needs": "Owner on the subscription and the Fabric Administrator role." },
+      "iac": { "own": true, "needs": "Owner on the subscription and the Fabric Administrator role." },
       "family": "cost",
       "silhouette": "meter",
       "name": "Microsoft Fabric costs and savings",
@@ -437,7 +437,7 @@
       "compare": ["case_0_v3"]
     },
     "case_0_v3": {
-      "iac": { "what": "The agent and the use-case builder, in about 5 minutes. Each use case it builds deploys the same way.", "needs": "Owner on the subscription." },
+      "iac": { "what": "The agent and the use-case builder, in about 5 minutes. Each use case it builds has its own script.", "needs": "Owner on the subscription." },
       "family": "build",
       "silhouette": "helmet",
       "name": "The use-case builder",

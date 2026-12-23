@@ -12,6 +12,10 @@ In the example, **3 of 113 retained Function requests failed**. Six dependency c
 
 ## Deploy everything with one command (IaC)
 
+**The easiest way:** run [`./Install.ps1`](../Install.ps1) in the root of the repository. It asks a few questions, such as
+the name of your Function App, and installs this case, alone or with others, in a new agent or in the one you have
+([details](../shared/iac/README.md)). The script of this section asks no questions, and it can also review a Web App.
+
 Same tenant. One PowerShell script creates the Azure SRE Agent and sets it up for this case, instead of steps 1, 3, 4 and 6 of [Configure the specialist](#configure-the-specialist). It reads your Application Insights component, Function App and Web App and changes nothing in them; the agent's identity only gets **Monitoring Reader** on them.
 
 | What | Created by |

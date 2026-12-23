@@ -369,29 +369,27 @@
       el("div", { class: "iac-bar" }, el("span", {}, title), copy), code, status);
   }
 
+  // Install.ps1 installs every case, except the ones with their own script and the one that the builder generates.
+  const hasInstaller = (c) => !c.iac.own && !c.iac.generated;
+
   function deploymentCommand(c) {
-    return `./iac/deploy.ps1 -Location swedencentral${c.no === "16" ? " @app" : ""}`;
+    return hasInstaller(c) ? `./Install.ps1 -Cases ${Number(c.no)}` : "./iac/deploy.ps1 -Location swedencentral";
   }
 
   function iacCard(c, guideUrl) {
     const generated = c.iac.generated;
     const builder = c.folder === "case_0_v3";
+    const asks = hasInstaller(c);
     const setup = generated
       ? ["Expand-Archive ./orphaned-resources-case.zip -DestinationPath ./generated", "Set-Location ./generated/orphaned-resources"]
-      : [`git clone ${repoUrl}`, `Set-Location ./${repoUrl.split("/").pop()}/${c.folder}`];
-    if (c.no === "16") setup.push(
-      "$app = @{",
-      "    AppInsightsId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Insights/components/<component>'",
-      "    FunctionAppId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Web/sites/<function app>'",
-      "    WebAppId = '/subscriptions/<id>/resourceGroups/<group>/providers/Microsoft.Web/sites/<web app>'",
-      "}");
+      : [`git clone ${repoUrl}`, `Set-Location ./${repoUrl.split("/").pop()}${asks ? "" : `/${c.folder}`}`];
     const command = deploymentCommand(c);
     return el("details", { class: "iac", "data-iac": "" },
       el("summary", {},
         el("span", { class: "iac-stamp", "aria-hidden": "true" }, svg('<path d="M5 7.5l4.5 4.5L5 16.5M12 17h7"/>', "iac-glyph"), el("span", {}, "IaC")),
         el("span", { class: "iac-text" },
           el("b", {}, el("span", { class: "vh" }, "Infrastructure as code: "),
-            generated ? "2. Deploy the generated case" : builder ? "1. Install the builder" : "Deploy it with one command"),
+            generated ? "2. Deploy the generated case" : builder ? "1. Install the builder" : asks ? "Install it with a few questions" : "Deploy it with one command"),
           el("span", {}, c.iac.what || "The agent, its read-only access and this case, in about 5 minutes.")),
         svg('<path d="M6 9.5l6 6 6-6"/>', "iac-chevron")),
       el("div", { class: "iac-body" },
@@ -403,10 +401,14 @@
           el("a", { href: `${guideUrl}#${generated ? "deploy-a-generated-use-case-with-one-command-iac" : "deploy-everything-with-one-command-iac"}`, rel: "noopener" }, "Requirements and permissions", icon())),
         el("p", { class: "iac-note" }, generated
           ? "Start at the root of the existing field-guide clone, not inside case_0_v3. Upload or copy orphaned-resources-case.zip there first. Extract once into generated; the shared engine stays in the clone."
-          : "Start outside the clone for this first setup. If you already cloned the guide, skip git clone and enter this case folder in that clone.",
-          c.no === "16" ? " Replace the three resource ID placeholders with your approved component and apps before previewing. Python 3.9+ is required; GitHub Code access remains a separate manual step." : ""),
+          : asks
+            ? "The script asks what it needs, shows a form that is already filled in and checks it with Azure. Start outside the clone for this first setup. If you already cloned the guide, skip git clone and enter that clone."
+            : "Start outside the clone for this first setup. If you already cloned the guide, skip git clone and enter this case folder in that clone.",
+          c.no === "16" ? " It finds your Function App by its name. Python 3.9+ is required; GitHub Code access remains a separate manual step." : ""),
         copyBlock([...setup, `${command} -WhatIf`].join("\n"), "PowerShell preview", "Copy preview command"),
-        el("p", { class: "iac-note" }, "Review the -WhatIf plan first; it changes nothing in Azure. Then, only if approved, run the following in the same PowerShell session and folder. Do not clone or change directory again."),
+        el("p", { class: "iac-note" }, asks
+          ? "The preview only checks. When it ends in READY, it gives you one line that repeats your answers. Then, only if approved, run that line or the following in the same folder: nothing is created until you type YES. To install several cases in the same agent, write their numbers with commas, as in 1,15."
+          : "Review the -WhatIf plan first; it changes nothing in Azure. Then, only if approved, run the following in the same PowerShell session and folder. Do not clone or change directory again."),
         copyBlock(command, "PowerShell deployment", "Copy deployment command")));
   }
 
