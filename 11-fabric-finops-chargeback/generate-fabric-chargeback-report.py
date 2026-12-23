@@ -501,9 +501,9 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                         return rows, 200, None  # Fabric was never used in this subscription, so it has no capacity.
                     return rows, st, code if code in ("CapacityNotActive", "WorkspaceHasNoCapacityAssigned") else "Too many requests: run the report again later" if st == 429 else "Read not available"
                 payload = data.get("properties") if body else data
-                if not isinstance(payload, dict) or not isinstance(payload.get(field), list):
+                batch = next((payload[name] for name in field.split("|") if isinstance(payload.get(name), list)), None) if isinstance(payload, dict) else None
+                if batch is None:
                     return rows, st, "Incomplete response"
-                batch = payload[field]
                 if body:
                     cols = [c.get("name") for c in payload.get("columns") or []]
                     if not cols or any(not isinstance(r, list) or len(r) != len(cols) for r in batch):
@@ -969,7 +969,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
 
         def c_tenant_settings():
             t = time.monotonic()
-            ts, st, err = pages(f"{FABRIC_API}/admin/tenantsettings", tokens["fab"], "tenantSettings")
+            ts, st, err = pages(f"{FABRIC_API}/admin/tenantsettings", tokens["fab"], "tenantSettings|value")  # the service uses the first name, and its documentation the second one
             raw["tenant_settings"] = [{"name": s.get("settingName"), "title": s.get("title"), "enabled": bool(s.get("enabled")),
                                        "group": s.get("tenantSettingGroup"), "groups": [g.get("name") for g in s.get("enabledSecurityGroups") or []],
                                        "excluded": len(s.get("excludedSecurityGroups") or [])} for s in ts]

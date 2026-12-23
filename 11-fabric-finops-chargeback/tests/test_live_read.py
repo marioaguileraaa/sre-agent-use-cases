@@ -242,6 +242,14 @@ class RealShapeTests(unittest.TestCase):
         items = next(g["items"] for g in data["access_by_group"] if g["items"])
         self.assertEqual({(i["item"], i["permission"]) for i in items}, {("Summary", "Read"), ("Board", "ReadReshare"), ("Flow", "ReadWrite")})
 
+    def test_the_tenant_settings_are_read_with_either_name(self):
+        for name in ("tenantSettings", "value"):
+            with self.subTest(name), fixed():
+                api = FabricAPI()
+                api.settings = name
+                data = run(api)[2]
+                self.assertEqual((data["sources"]["tenant_settings"]["status"], [(r["setting"], r["enabled"]) for r in data["tenant_settings"] or []]), ("ok", [("Users can create Fabric items", True)]))
+
     def test_the_sign_in_to_the_other_tenant_says_which_way_worked(self):
         two = {"FEDERATED_APP_CLIENT_ID": uid(70), "TARGET_FABRIC_TENANT_ID": uid(71)}
         both = dict(two, CROSS_TENANT_CERT_KEYVAULT_URL=VAULT, CROSS_TENANT_CERT_NAME="agent-certificate")

@@ -196,6 +196,7 @@ class FabricAPI:
         self.free = ()  # workspaces without capacity: the list of the identity says so, and the one of the administrator can still have their old one
         self.capacity, self.log, self.listed = "Active", None, (("demo", "F2", "Active"),)  # its state in Azure (None: it is not in the subscriptions), its starts and pauses, and what Fabric lists
         self.bill, self.http = None, {}  # rows of the daily cost (None: the usual ones, []: none), and an error for the addresses that have a text
+        self.settings = "tenantSettings"  # the name that the service gives to the list of tenant settings. Its documentation calls it "value"
         self.ran = CAPACITY.upper(), "demo"  # the capacity that the activity log gives for each operation
         self.yesterday = (dt.datetime.now(timezone.utc) - timedelta(days=1)).date()
 
@@ -305,7 +306,7 @@ class FabricAPI:
                 answer.headers["x-ms-continuation"] = "opaque&part=2"
             return answer
         if base == f"{FAB}/admin/tenantsettings":
-            return Response({"tenantSettings": [{"title": "Users can create Fabric items", "enabled": True, "enabledSecurityGroups": [{"name": GROUP_NAME}]}]})
+            return Response({self.settings: [{"title": "Users can create Fabric items", "enabled": True, "enabledSecurityGroups": [{"name": GROUP_NAME}]}]})
         if base == f"{PBI}/admin/capacities":
             return Response({"value": [{"id": CAPACITY if name == "demo" else uid(90 + n), "displayName": name, "sku": sku, "state": state, "region": "swedencentral", "admins": [MAIL]} for n, (name, sku, state) in enumerate(self.listed)]})
         if base == f"{PBI}/admin/capacities/refreshables":
