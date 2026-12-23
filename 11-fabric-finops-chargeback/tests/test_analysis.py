@@ -342,6 +342,19 @@ class ChangeTests(unittest.TestCase):
         answer, _, data, _ = run(raw)
         self.assertIn("There was no cost in the weeks before to compare with.", answer["summary"])
         self.assertEqual([m["what"] for m in data["capacity_changes"]], ["The capacity was created"])
+        # Created in the days before: it has more hours now because it did not exist, not because somebody left it on.
+        for created, log, text in ((-10, True, "the hours on: 120 h to 336 h (the capacity was created on 06 Nov)."), (-28, True, "about the same as"),
+                                   (-10, False, "the time and size of the capacity: 240 to 672 CU-hours (the capacity was created on 06 Nov).")):
+            with self.subTest(created=created, log=log):
+                raw = thirty_days(before=28)
+                raw["cost_rows"] = [r for r in raw["cost_rows"] if r["date"] >= key(created)]
+                raw["activity_log"] = [e for e in raw["activity_log"] if e["t"] >= day(created).isoformat()] if log else []
+                raw["sources"]["activity_log"] = raw["sources"]["activity_log"] if log else {"status": "denied", "http": 403}
+                raw["arm_capacities"][0]["created"] = (day(created) + timedelta(hours=8)).isoformat()
+                answer, page, data, _ = run(raw)
+                self.assertIn(text, answer["summary"])
+                self.assertEqual("the capacity was created on" in page, created == -10)
+                self.assertEqual([r["detail"].endswith("(the capacity was created on 06 Nov)") for r in data["change"]["reasons"]], [True] if created == -10 else [])
 
 
 class OwnerTests(unittest.TestCase):

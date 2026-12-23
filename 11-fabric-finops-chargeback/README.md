@@ -714,7 +714,7 @@ Daily cost per meter, cost per type of use with the workspaces that generate it,
 
 ![Why the cost changed](images/04-why-it-changed.png)
 
-The settled days of the period against the same weekdays just before. The difference is split in this order: **hours on**, **size** of the capacity and **price** per CU-hour, plus OneLake storage, overage and other capacities when they matter.
+The settled days of the period against the same weekdays just before. The difference is split in this order: **hours on**, **size** of the capacity and **price** per CU-hour, plus OneLake storage, overage and other capacities when they matter. The comparison is complete when the capacity is at least 14 days old with `last_7d`, 28 with `last_14d` and 58 with `last_30d`. With a newer one, the report says when it was created.
 
 Below, only what was different from the usual routine, with who and when: a change of size, a capacity created in the period, a night without pause (at least 3 hours and 25 % more than usual) and a start by somebody who does not usually do it. The size is confirmed with the CU-hours of the bill. In the demo, one person moved the capacity from F32 to F64 on 9 November, and that explains 1,644 of the 1,833 USD.
 

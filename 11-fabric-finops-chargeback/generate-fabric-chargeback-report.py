@@ -2931,8 +2931,10 @@ table.stk td{display:block;border:0;padding:0;text-align:left!important;white-sp
             now_, old_ = change["now"], change["before"]
             by_size = "; ".join([size_text(r) for r in resizes[:2]] + ([f"and {count(len(resizes) - 2, 'more change')}"] if len(resizes) > 2 else [])) or (f"{fn(old_['cu'] / old_['hours'], 1)} CU to {fn(now_['cu'] / now_['hours'], 1)} CU" if min(old_["hours"], now_["hours"]) > 0.5 else "")
             by_price = f"{fn(old_['cu_cost'] / old_['cu'], 4)} to {fn(now_['cu_cost'] / now_['cu'], 4)} {CUR}" if min(old_["cu"], now_["cu"]) > 0.5 else ""
-            detail = {"hours": ("Hours on", f"{fn(old_['hours'], 0)} h to {fn(now_['hours'], 0)} h" if hours_known else ""), "size": ("Size of the capacity", by_size),
-                      "cu": ("Capacity on", f"{fn(old_['cu'])} to {fn(now_['cu'])} CU-hours"), "price": ("Price per CU-hour", by_price), "overage": ("Capacity overage", "Use above the size of the capacity"),
+            born = f"the capacity was created on {dmon(focus_created)}" if focus_created else ""  # it has more hours now because it did not exist before
+            of_new = f" ({born})" if born else ""
+            detail = {"hours": ("Hours on", f"{fn(old_['hours'], 0)} h to {fn(now_['hours'], 0)} h{of_new}" if hours_known else born), "size": ("Size of the capacity", by_size),
+                      "cu": ("Capacity on", f"{fn(old_['cu'])} to {fn(now_['cu'])} CU-hours{of_new}"), "price": ("Price per CU-hour", by_price), "overage": ("Capacity overage", "Use above the size of the capacity"),
                       "storage": ("OneLake storage", "Data stored"), "others": ("Other capacities", "")}
             reasons = [(*detail[key], round(value, 2)) for key, value in change["effects"]]
             rest = round(round(change["delta"], 2) - sum(value for *_, value in reasons), 2)
