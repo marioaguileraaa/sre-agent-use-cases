@@ -139,6 +139,7 @@ class AssetTests(unittest.TestCase):
         self.assertFalse(imports - {"base64", "calendar", "csv", "hashlib", "html", "io", "json", "math", "os", "re", "ssl", "tempfile", "time",
                                     "unicodedata", "collections", "datetime", "pathlib", "urllib", "uuid"})
         self.assertIn("from azure.identity import ManagedIdentityCredential", source)
+        self.assertIn('# Version ' + re.search(r'(?m)^TOOL_VERSION = "(.+)"', source)[1] + " - ", source)
         self.assertTrue(source.isascii())
 
 

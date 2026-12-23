@@ -24,6 +24,7 @@ function global:az {
         '^account show' { $Sim.Account | ConvertTo-Json -Compress; break }
         '^account get-access-token .*azuresre' { if ($Sim.AgentApi) { 'agent-token' } else { $global:LASTEXITCODE = 1 }; break }
         '^account get-access-token .*fabric' { if ($Sim.AgentApi) { 'fabric-token' } else { $global:LASTEXITCODE = 1 }; break }
+        '^account get-access-token .*management\.azure' { $Sim.ArmToken; break }
         '^account get-access-token' { 'token'; break }
         '^login ' {
             if ($Sim.Login -eq 'Blocked') { $global:LASTEXITCODE = 1; break }
@@ -39,7 +40,12 @@ function global:az {
             $Sim.AgentApi = $Sim.Login -eq 'Works'
             break
         }
-        '^ad signed-in-user' { @{ id = $Sim.UserId; upn = 'user@example.com' } | ConvertTo-Json -Compress; break }
+        '^ad signed-in-user' {
+            if (-not $Sim.GraphDown) { @{ id = $Sim.UserId; upn = 'user@example.com' } | ConvertTo-Json -Compress; break }
+            Write-Error 'Continuous access evaluation resulted in challenge with result: InteractionRequired and code: TokenCreatedWithOutdatedPolicies' -ErrorAction Continue
+            $global:LASTEXITCODE = 1
+            break
+        }
         '^provider show .*locations' { '["Sweden Central"]'; break }
         '^provider show' { 'NotRegistered'; break }
         '^provider register' { break }
@@ -90,13 +96,16 @@ function global:Invoke-WebRequest {
 
 # Runs one iac/deploy.ps1. -Login says how the sign-in with a code ends: Works, Blocked, NoAccess (an account that cannot
 # see the subscription) or NoToken. -Deploys lets the deployment finish; without it, it fails when it is reached.
-function Invoke-Deployment([string] $Script, [hashtable] $With = @{}, [string] $Login = 'Works', [switch] $CloudShell, [switch] $AgentApi, [switch] $Deploys, [switch] $NoPlatformTools) {
+# -GraphDown: Microsoft Graph refuses az, and -Claims are the ones of the token of Azure Resource Manager.
+function Invoke-Deployment([string] $Script, [hashtable] $With = @{}, [string] $Login = 'Works', [switch] $CloudShell, [switch] $AgentApi, [switch] $Deploys, [switch] $NoPlatformTools, [switch] $GraphDown, [hashtable] $Claims) {
     $global:Sim = @{
         Calls = [Collections.Generic.List[string]]::new(); Saved = @{}; Group = $group; UserId = 'before-the-sign-in'
         Login = $Login; AgentApi = [bool]$AgentApi; Deploys = [bool]$Deploys; NoPlatformTools = [bool]$NoPlatformTools
+        GraphDown = [bool]$GraphDown; ArmToken = 'token'
         Account = @{ id = $subscription; name = 'Contoso'; tenantId = $tenant; user = @{ name = 'user@example.com'; type = 'user' } }
     }
     if ($CloudShell -and -not $AgentApi) { $Sim.Account.user.cloudShellID = $true }
+    if ($Claims) { $Sim.ArmToken = 'header.' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Claims | ConvertTo-Json -Compress))).TrimEnd('=').Replace('+', '-').Replace('/', '_') + '.signature' }
     $env:ACC_CLOUD = if ($CloudShell) { 'PROD' }
     $output = & $Script -Location swedencentral @With *>&1 | Out-String -Width 300
     $calls = $Sim.Calls
@@ -146,6 +155,24 @@ try {
         Assert-True (-not $run.Logins -and $run.Create -ge 0) "${case}: a Cloud Shell session that already has access must not sign in again"
     }
 
+    # Without Microsoft Graph, the user comes from the Azure token: the engine and the two cases with their own script.
+    $user = @{ iss = 'https://sts.windows.net/home/'; tid = $tenant; oid = '44444444-4444-4444-4444-444444444444'; unique_name = 'somebody@example.com'; scp = 'user_impersonation'; idtyp = 'user' }
+    foreach ($case in '05-service-health-events-review', '08-databricks-dependency-configuration-review', '11-fabric-finops-chargeback') {
+        $script = Join-Path $root "$case/iac/deploy.ps1"
+        foreach ($claims in $user, (@{} + $user + @{ upn = 'somebody@example.com' })) {
+            $run = Invoke-Deployment $script -AgentApi -GraphDown -Claims $claims
+            Assert-True ($run.Create -ge 0 -and $Sim.Deployer -eq $user.oid -and $run.Output -match 'user somebody@example\.com') "${case}: without Microsoft Graph it must go on with the user of the Azure token. $($run.Output)"
+            Assert-True ($run.Output -match 'Microsoft Graph did not answer' -and -not $run.Output.Contains($Sim.ArmToken.Split('.')[1])) "${case}: it must say where the user comes from, and never show the token"
+        }
+        foreach ($wrong in @{ idtyp = 'app'; scp = '' }, @{ idtyp = ''; scp = '' }, @{ tid = 'another' }, @{ oid = 'not-an-id' }, $null) {
+            $claims = if ($wrong) { $copy = @{} + $user; $wrong.Keys | ForEach-Object { $copy[$_] = $wrong[$_] }; $copy }
+            $run = Invoke-Deployment $script -AgentApi -GraphDown -Claims $claims
+            Assert-True ($run.Exit -eq 1 -and $run.Change -lt 0 -and $run.Output -match 'Could not read your user in Microsoft Entra ID') "${case}: the token of an application, of another tenant or unreadable must stop it: $($wrong | ConvertTo-Json -Compress). $($run.Output)"
+        }
+    }
+    $run = Invoke-Deployment $script -AgentApi -GraphDown -Claims (@{} + $user + @{ idp = 'https://sts.windows.net/another/' })
+    Assert-True ($run.Exit -eq 1 -and $run.Change -lt 0 -and $run.Output -match 'You are a guest in this tenant') "case 11 must still refuse a guest. $($run.Output)"
+
     $run = Invoke-Deployment (Join-Path $root '05-service-health-events-review/iac/deploy.ps1') -CloudShell -Deploys
     Assert-True ($run.Logins.Count -eq 1 -and $run.Output -match 'Done in') "the whole deployment must finish with one sign-in. $($run.Output)"
     Assert-True (-not ($run.Output -match 'failed|not readable') -and @($Sim.Saved.Keys -match '/tools/|/skills/|/agents/|/scheduledtasks/').Count -ge 4) 'the tool, skill, subagent and task must reach the agent'
@@ -157,6 +184,13 @@ try {
         Assert-True ($run.Output -match 'Done in' -and $tools -contains 'generate-azure-finops-review' -and ($tools -contains 'SaveReport') -ne $missing) "platform tools, missing=${missing}: $($tools -join ', '). $($run.Output)"
         Assert-True (($run.Output -match 'saved without the platform tools') -eq $missing) 'it must say when the agent does not have them'
     }
+
+    # Case 15 answers at once in a new agent and gets Reader without Microsoft Graph; the others say how long to wait.
+    $run = Invoke-Deployment (Join-Path $root '15-azure-finops-monthly-review/iac/deploy.ps1') -AgentApi -Deploys -GraphDown -Claims $user
+    Assert-True (($run.Calls -match "^PUT .*/subscriptions/$subscription/providers/Microsoft\.Authorization/roleAssignments/") -and -not ($run.Calls -match '^(GET|POST|PUT) https://graph|^az (ad sp|role) ')) "case 15 must assign Reader without Microsoft Graph. $($run.Calls -join ' | ')"
+    Assert-True ($run.Output -notmatch 'not complete|wait about|wait 5' -and $run.Output -match 'pick finops-reviewer and ask') "case 15 must not ask to wait. $($run.Output)"
+    $run = Invoke-Deployment (Join-Path $root '05-service-health-events-review/iac/deploy.ps1') -AgentApi -Deploys
+    Assert-True ($run.Output -match 'wait about 15 minutes') "case 05 needs the Python packages of the agent. $($run.Output)"
 
     # What the guides and the site say about it.
     $pages = @($scripts | ForEach-Object { Join-Path $_.Directory.Parent.FullName 'README.md' }) + @('README.md', 'site/app.js' | ForEach-Object { Join-Path $root $_ })

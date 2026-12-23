@@ -14,7 +14,7 @@ The agent **never changes anything**. It tells you where the money goes and what
 
 A real run in a Microsoft lab with version 1.1 (names and identifiers pseudonymized, costs real) found: **October 5,051 USD, up 8.9 %** on September; November heading for **4,847 USD, 129 % of the 3,750 USD budget**; **26 savings opportunities**; the `Project` tag, **detected automatically**, allocates **98.4 % of the cost to 6 projects**. Verdict: **Action required**. [All its results](#2-what-it-solves-and-business-value).
 
-> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. **Versions 2.2.1 and 2.2.3** correct the likely cause: when Azure does not let the review read the cost by resource of a day, or a rise is spread over several resources or services, it names no change and nobody, and the answer says what was not read. **Version 2.2.2** corrects the idle resources: a VM that was off when the review ran, such as one that stops every evening, counts only if it had [no compute cost](#idle-and-orphaned-resources). If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
+> **New in version 2 (December 2026):** the sections **Budget control** and **Cost guardrails**, with two quick chat views, `alerts` and `guardrails`. Only Advisor's open recommendations count, with commitments at 1 year, and the agent answers on one screen. **Version 2.2** adds the [likely cause](#why-a-cost-rose) of each cost rise, the [owner](#who-answers-for-each-action) of each action, the [AI spend](#ai-spend-and-the-cost-of-this-agent) by model, what the agent itself costs and the [report in the portal](#the-report-in-the-portal). No new permission: Reader already covers everything. **Versions 2.2.1 and 2.2.3** correct the likely cause: when Azure does not let the review read the cost by resource of a day, or a rise is spread over several resources or services, it names no change and nobody, and the answer says what was not read. **Version 2.2.2** corrects the idle resources: a VM that was off when the review ran, such as one that stops every evening, counts only if it had [no compute cost](#idle-and-orphaned-resources). **Version 2.2.4** answers from the first minutes of a new agent, before its Python packages are ready. If you have an earlier version, run the [one-command deployment](#deploy-everything-with-one-command-iac) again, or paste the new tool, skill and instructions.
 
 ## Contents
 
@@ -44,7 +44,7 @@ and step 7 below.
 | What | Created by |
 |---|---|
 | Resource group, Log Analytics, Application Insights, the Azure SRE Agent and its user-assigned managed identity (outbound access in **Limited** mode), and SRE Agent Administrator for you | [`shared/iac/agent.bicep`](../shared/iac/agent.bicep) |
-| **Reader** for the identity on the subscriptions it reviews, or on the management group ([step 3](#step-3---grant-the-read-only-permissions)) | [`grant-finops-review-permissions.ps1`](grant-finops-review-permissions.ps1), run by [`iac/deploy.ps1`](iac/deploy.ps1) |
+| **Reader** for the identity on the subscriptions it reviews, or on the management group | [`iac/deploy.ps1`](iac/deploy.ps1). To assign it by hand, see [step 3](#step-3---grant-the-read-only-permissions) |
 | The tool `generate-azure-finops-review` with the identity's client ID and your subscriptions (or management group), the skill `azure-finops-review`, the subagent `finops-reviewer` (also with the built-in tools that save the report in the portal), and the monthly task `Azure FinOps - Monthly cost review` (`0 7 3 * *` UTC) | [`iac/case.json`](iac/case.json), through the agent API |
 
 **You need:** Azure Cloud Shell (PowerShell), or PowerShell 7 with Azure CLI 2.60 or later; **Owner** or **User
@@ -71,10 +71,10 @@ cd sre-agent-use-cases/15-azure-finops-monthly-review
 parameters are described in [shared/iac](../shared/iac/README.md#parameters). The other settings of
 [step 4](#step-4---configure-the-tool-code) keep their defaults (for example, the tool detects the project tag).
 
-When it finishes, wait about **15 minutes** (a new agent prepares its Python environment and the permissions
-propagate). Then open **New chat**, type `/agent`, pick `finops-reviewer` and ask *Run the monthly Azure FinOps
-review and give me the report.* It is safe to run the script again; it prints the commands that remove everything it
-created.
+When it finishes, open **New chat**, type `/agent`, pick `finops-reviewer` and ask *Run the monthly Azure FinOps review
+and give me the report.* There is no need to wait for the Python packages of a new agent. If the answer says that
+something could not be read, the permissions are still propagating: ask again in 5 minutes. It is safe to run the script
+again; it prints the commands that remove everything it created.
 
 Checked on 22 December 2026 in a lab with version 2.0, on a new agent: deployed in **4 min 24 s**, with its Python
 environment ready about 3 minutes later. In the chat, `finops-reviewer` delivered the report, its data files and the
@@ -403,8 +403,8 @@ On 18 December 2026 Microsoft announced [**azure-finops**](https://techcommunity
 | [`deploy/deploy-sre-agent-components.py`](deploy/deploy-sre-agent-components.py) | Option B: creates the tool, skill, subagent and monthly task with one command |
 | [`deploy/sre-agent-components.json`](deploy/sre-agent-components.json) | Component definitions used by the deploy script |
 | [`iac/`](iac/) | One-command deployment: [`deploy.ps1`](iac/deploy.ps1) and [`case.json`](iac/case.json), run by the shared engine in [`shared/iac`](../shared/iac/README.md) ([Deploy everything with one command](#deploy-everything-with-one-command-iac)) |
-| [`requirements.txt`](requirements.txt) | The only package the tool imports (already present in the SRE Agent Python runtime) |
-| [`tests/`](tests/) | 134 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
+| [`requirements.txt`](requirements.txt) | The only package the tool imports. The SRE Agent Python runtime has it some minutes after the agent is created; until then, the tool asks the identity endpoint of the agent by itself |
+| [`tests/`](tests/) | 139 offline unit tests with mocked HTTP: `python -m unittest discover -s tests`. One of them checks that nothing private reaches this folder |
 | [`sample-report/`](sample-report/) | The complete output of version 2.2 with **simulated data**, written by `python tests/render_sample.py` |
 | [`sample-run/`](sample-run/) | Pseudonymized output of a real run (version 1.1) |
 | [`images/`](images/) | Screenshots used in this guide |
@@ -903,6 +903,7 @@ The analysis is deterministic and explainable; every rule is covered by unit tes
 | Symptom | Cause | Fix |
 |---|---|---|
 | `configuration_required` | Placeholders not replaced | Step 4, or use Option B |
+| *The agent is new and is still preparing Python* | In its first minutes, a new agent may have neither its identity nor its Python packages ready | Ask again in 5 minutes. There is nothing to install. On your computer, the tool needs `pip install -r requirements.txt` |
 | A subscription shows `denied` | The identity has no Reader on it | Step 3. The report lists it as a blind spot, never as zero cost |
 | Cost sources `error` with HTTP 429 | Cost Management throttling: a few queries per minute per scope, shared with other tools and users | The tool waits for `Retry-After` and retries; if the budget of 420 s runs out, it reports partial coverage. Run it again later, or schedule it at a quiet hour |
 | The **Test playground** stops with HTTP 504 after about 100 seconds | The playground ends a test at about 100 seconds, and the review can take longer, for example while it waits for Cost Management throttling. In the lab, the first test after the [one-command deployment](#deploy-everything-with-one-command-iac) stopped there and the next one answered in 67 seconds | Select **Test** again. The chat and the scheduled task use the tool timeout (600 s) |

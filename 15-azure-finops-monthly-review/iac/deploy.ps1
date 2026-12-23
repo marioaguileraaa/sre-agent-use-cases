@@ -6,8 +6,7 @@
 
 .DESCRIPTION
     Runs the shared engine in ../../shared/iac (see its README for every parameter). The case itself is described in
-    iac/case.json; the read-only access is granted by grant-finops-review-permissions.ps1. -WhatIf shows the plan and
-    changes nothing.
+    iac/case.json; the engine assigns Reader to the identity of the agent. -WhatIf shows the plan and changes nothing.
 
 .PARAMETER SubscriptionIds
     Subscriptions to review. Default: the current az subscription.

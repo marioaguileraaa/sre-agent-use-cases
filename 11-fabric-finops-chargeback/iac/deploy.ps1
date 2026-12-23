@@ -50,6 +50,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+$ProgressPreference = 'SilentlyContinue'  # the progress bar makes large answers many times slower in Cloud Shell
 $caseDir = Split-Path $PSScriptRoot -Parent
 $toolName = 'generate-fabric-chargeback-report'
 $specialist = 'fabric-chargeback-live'
@@ -57,7 +58,7 @@ $taskName = 'Monthly Fabric FinOps and chargeback report'
 $fabricApi = 'https://api.fabric.microsoft.com/v1'
 $clock = [Diagnostics.Stopwatch]::StartNew()
 if (-not $CapacityLocation) { $CapacityLocation = $Location }
-Import-Module (Join-Path $PSScriptRoot '../../shared/iac/SreAgentCase.psm1') -Force  # Connect-SreAgentApi
+Import-Module (Join-Path $PSScriptRoot '../../shared/iac/SreAgentCase.psm1') -Force  # Connect-SreAgentApi and Get-SreSignedInUser
 
 function Write-Step([string] $Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Write-Ok([string] $Text) { Write-Host "   OK  $Text" -ForegroundColor Green }
@@ -190,15 +191,8 @@ if (-not $WhatIf) {
     # Before anything is created. In Azure Cloud Shell it takes one more sign-in, with a code.
     try { $account = Connect-SreAgentApi $account } catch { Stop-Deploy $_.Exception.Message }
 }
-$me = Invoke-Az @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
-if (-not $me.Ok -and $me.Err -match 'InteractionRequired|TokenCreatedWithOutdatedPolicies|Continuous access') {
-    # Continuous access evaluation can revoke the cached Microsoft Graph token; asking for a new one usually renews it.
-    $null = Get-Token 'https://graph.microsoft.com'
-    $me = Invoke-Az @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
-}
-if (-not $me.Ok) { Stop-Deploy "Could not read your user in Microsoft Entra ID: $($me.Err) Run az login again, then this script." }
-$me = $me.Out | ConvertFrom-Json
-if ($me.upn -match '#EXT#') { Stop-Deploy "You are a guest in this tenant ($($me.upn)). Fabric capacity administrators must be members of the tenant." }
+try { $me = Get-SreSignedInUser $account } catch { Stop-Deploy $_.Exception.Message }
+if ($me.guest) { Stop-Deploy "You are a guest in this tenant ($($me.upn)). Fabric capacity administrators must be members of the tenant." }
 Write-Ok "Subscription '$($account.name)' ($subscriptionId), tenant $tenantId, user $($me.upn)"
 
 $agentRegions = (Invoke-Az @('provider', 'show', '-n', 'Microsoft.App', '--query', "resourceTypes[?resourceType=='agents'].locations | [0]", '-o', 'json')).Out | ConvertFrom-Json

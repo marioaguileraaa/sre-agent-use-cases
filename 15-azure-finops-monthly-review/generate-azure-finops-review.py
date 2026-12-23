@@ -8,7 +8,7 @@
 # It never creates, modifies or deletes anything, and adds no Azure cost (no exports, storage or Log Analytics).
 # BEFORE PASTING IT into the Builder, replace <YOUR_MANAGED_IDENTITY_CLIENT_ID> and <YOUR_SUBSCRIPTION_ID> in the
 # CONFIGURE block. A Client ID or a Subscription ID is not a secret. operation=self_test needs no configuration.
-# Version 2.2.1 - December 2026
+# Version 2.2.4 - December 2026
 
 import base64
 import calendar
@@ -24,7 +24,7 @@ import ssl
 import tempfile
 import time
 import unicodedata
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -56,14 +56,16 @@ SHOW_CHANGE_AUTHORS = True                            # False hides who made the
 # =======================================================================
 
 TOOL_NAME = "generate-azure-finops-review"
-TOOL_VERSION = "2.2.3"
+TOOL_VERSION = "2.2.4"
 ARM = "https://management.azure.com"
 ARG_API_VERSION = "2024-04-01"
 COST_API_VERSION = "2025-03-01"
 BUDGET_API_VERSION = "2023-05-01"
 ALERT_API_VERSION = "2025-03-01"
 ACTIVITY_API_VERSION = "2015-04-01"
+IDENTITY_API_VERSION = "2019-08-01"
 SIDECAR_TOKEN_ISSUER = "adc-msi-sidecar"
+NEW_AGENT = "The agent is new and is still preparing Python. Ask again in 5 minutes."  # the skill repeats it word for word
 TRANSPORT_BYTES = 3500
 ARTIFACT_BYTES = 4_800_000
 HTTP_BYTES = 16_000_000
@@ -882,14 +884,43 @@ def claim_check(token, client_id):
     return ("verified " if ok else "not matched to the configured identity (continuing): ") + ("sidecar token" if claims.get("iss") == SIDECAR_TOKEN_ISSUER else "token")
 
 
+AccessToken = namedtuple("AccessToken", "token expires_on")
+
+
+class EndpointCredential:
+    """A token of the managed identity straight from the identity endpoint of the platform, with the standard library alone. A new agent has its identity
+    some minutes before it has the azure-identity package."""
+
+    def __init__(self, client_id):
+        self.client_id, self.endpoint, self.secret = client_id, os.environ.get("IDENTITY_ENDPOINT", ""), os.environ.get("IDENTITY_HEADER", "")
+        if not self.secret or not re.match(r"https?://[^/?#]", self.endpoint):
+            raise FinOpsError("dependency_missing", NEW_AGENT, "identity")
+        self.opener = build_opener(NoRedirect())
+
+    def get_token(self, scope):
+        url = f"{self.endpoint}?api-version={IDENTITY_API_VERSION}&resource={quote(scope.removesuffix('/.default'), safe='')}&client_id={quote(self.client_id, safe='')}"
+        for attempt in (1, 2, 3):
+            try:
+                with self.opener.open(Request(url, headers={"X-IDENTITY-HEADER": self.secret, "Accept": "application/json"}), timeout=15) as response:
+                    data = json.loads(response.read(65_536))
+                break
+            except OSError as exc:  # also HTTPError and URLError
+                if attempt == 3 or getattr(exc, "code", 503) not in RETRYABLE:
+                    raise
+                time.sleep(2 * attempt)
+        expires = str(data.get("expires_on") or "")
+        return AccessToken(data["access_token"], int(expires) if expires.isdigit() else None)
+
+
 class Identity:
     def __init__(self, client_id):
         try:
             from azure.identity import ManagedIdentityCredential
-        except ImportError as exc:
-            raise FinOpsError("dependency_missing", "azure-identity is required; it is available in the Azure SRE Agent Python runtime.", "identity") from exc
+        except Exception:  # not there yet, or installed only in part
+            ManagedIdentityCredential = None
         self.client_id = client_id
-        self.credential = ManagedIdentityCredential(client_id=client_id)
+        self.new_agent = ManagedIdentityCredential is None
+        self.credential = EndpointCredential(client_id) if self.new_agent else ManagedIdentityCredential(client_id=client_id)
         self.cached = None
         self.check = ""
 
@@ -899,9 +930,11 @@ class Identity:
         try:
             access = self.credential.get_token(ARM + "/.default")
         except Exception as exc:
+            if self.new_agent and isinstance(exc, OSError) and getattr(exc, "code", 503) >= 500:  # the endpoint is not ready either
+                raise FinOpsError("dependency_missing", NEW_AGENT, "identity") from None
             raise FinOpsError("authentication_failed", f"The managed identity could not get a token for Azure Resource Manager ({type(exc).__name__}). "
                               "Check MANAGED_IDENTITY_CLIENT_ID.", "identity") from exc
-        self.check = claim_check(access.token, self.client_id)
+        self.check = claim_check(access.token, self.client_id) + (" from the identity endpoint" if self.new_agent else "")
         expires = getattr(access, "expires_on", None)
         self.cached = (access.token, expires if isinstance(expires, (int, float)) else time.time() + 300)
         return access.token

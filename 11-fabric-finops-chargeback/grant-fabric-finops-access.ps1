@@ -42,6 +42,7 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
+$ProgressPreference = "SilentlyContinue"  # the progress bar makes large answers many times slower in Cloud Shell
 $fab     = "https://api.fabric.microsoft.com"
 $pbi     = "https://analysis.windows.net/powerbi/api"
 $tokens  = @{}

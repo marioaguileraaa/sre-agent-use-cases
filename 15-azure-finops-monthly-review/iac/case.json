@@ -3,15 +3,7 @@
   "resourceGroup": "rg-sre-finops-review",
   "agentName": "sre-finops-review",
   "extraAllowedHosts": [],
-  "roles": [],
-  "grantScript": {
-    "file": "grant-finops-review-permissions.ps1",
-    "args": {
-      "IdentityClientId": "{identityClientId}",
-      "SubscriptionIds": "{subscriptionIds}",
-      "ManagementGroupId": "{managementGroupId}"
-    }
-  },
+  "roles": [ "Reader" ],
   "constants": [
     { "name": "MANAGED_IDENTITY_CLIENT_ID", "value": "{identityClientId}" },
     { "name": "SUBSCRIPTION_IDS", "value": "{subscriptionIds}", "type": "list" },
@@ -56,5 +48,6 @@
       "agentMode": "Autonomous"
     }
   ],
-  "firstPrompt": "Run the monthly Azure FinOps review and give me the report."
+  "firstPrompt": "Run the monthly Azure FinOps review and give me the report.",
+  "answersAtOnce": true
 }

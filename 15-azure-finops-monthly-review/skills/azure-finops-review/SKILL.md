@@ -50,6 +50,7 @@ Use only `generate-azure-finops-review`, one call at a time. `ListReports` and `
 - `project` narrows `summary`, `actions`, `savings`, `resources` and `projects` to one project ("What can project X save?" -> `view=savings`, `project=X`). The other views stay whole-environment.
 - `project_tag` sets the tag that names the projects for one run (for example `Proyecto`, `CostCenter`, or `Project,CostCenter` in priority order) when the user says which tag they use; it overrides `PROJECT_TAG_KEYS` and the detection.
 - `operation="self_test"` uses built-in SIMULATED data with no network and no configuration: the complete report or, with a view, that chat view. Use it only when the user asks for a demo or a test, and say in the first line that the data is simulated. Never run a live call to complete a demo.
+- An error with the code `dependency_missing` means that the agent is new. Repeat its message word for word and stop: there is nothing to install and no other way to read the data.
 
 ## Budgets: what each threshold means
 The tool applies this table. Repeat its fields `who_acts`, `expected` and `automation`; do not change them. When a long answer leaves out `automation`, use this table.

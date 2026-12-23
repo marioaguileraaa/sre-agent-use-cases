@@ -12,6 +12,9 @@ $script:RoleIds = @{
 }
 $script:GraphAppId = '00000003-0000-0000-c000-000000000000'
 $script:NoAgentToken = 'Could not get a token for the agent API. Run az login again.'
+# In Cloud Shell, the progress bar of Invoke-WebRequest makes a large answer many times slower. This turns it off only
+# inside this module: the session of the person who runs it does not change.
+$ProgressPreference = 'SilentlyContinue'
 
 function Write-SreStep([string] $Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Write-SreOk([string] $Text) { Write-Host "   OK  $Text" -ForegroundColor Green }
@@ -271,6 +274,41 @@ function Connect-SreAgentApi($Account) {
     $new
 }
 
+# The claims of a token, or nothing. They only say who signed in; the token is never shown.
+function Read-SreTokenClaims([string] $Token) {
+    $part = ($Token -split '\.')[1]
+    if (-not $part) { return }
+    $part = $part.Replace('-', '+').Replace('_', '/')
+    try { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part + '=' * ((4 - $part.Length % 4) % 4))) | ConvertFrom-Json } catch { return }
+}
+
+# The user who deploys: id, upn and guest. It comes from Microsoft Graph or, when Graph does not answer, from the token of
+# Azure Resource Manager: some organizations limit Graph in Azure CLI, and a continuous access policy can revoke only that token.
+function Get-SreSignedInUser($Account) {
+    $query = @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
+    $me = Invoke-SreAz $query
+    if (-not $me.Ok -and $me.Err -match 'InteractionRequired|TokenCreatedWithOutdatedPolicies|Continuous access') {
+        # Continuous access evaluation can revoke the cached Microsoft Graph token; asking for a new one usually renews it.
+        $null = Get-SreToken 'https://graph.microsoft.com'
+        $me = Invoke-SreAz $query
+    }
+    if ($me.Ok) {
+        $user = $me.Out | ConvertFrom-Json
+        return [pscustomobject]@{ id = $user.id; upn = $user.upn; guest = $user.upn -match '#EXT#' }
+    }
+    $claims = Read-SreTokenClaims (Get-SreToken 'https://management.azure.com')
+    $isUser = if ($claims.idtyp) { $claims.idtyp -eq 'user' } else { [bool]$claims.scp }  # an application has no delegated scope
+    if (-not $isUser -or $claims.tid -ne $Account.tenantId -or -not ($claims.oid -as [guid])) {
+        Stop-SreDeploy "Could not read your user in Microsoft Entra ID: $($me.Err) Run az login again, then this script."
+    }
+    Write-SreNote 'Microsoft Graph did not answer, so your user comes from your Azure sign-in.'
+    [pscustomobject]@{
+        id    = $claims.oid
+        upn   = @($claims.upn, $claims.unique_name, $claims.oid | Where-Object { $_ })[0]
+        guest = [bool]($claims.idp -and $claims.idp -ne $claims.iss)  # somebody whose account is in another organization
+    }
+}
+
 function Invoke-SreCaseDeployment {
     [CmdletBinding()]
     param(
@@ -308,14 +346,7 @@ function Invoke-SreCaseDeployment {
     $account = $account.Out | ConvertFrom-Json
     if ($account.user.type -ne 'user') { Stop-SreDeploy "Signed in as a $($account.user.type). Run it as a user." }
     if (-not $WhatIf) { $account = Connect-SreAgentApi $account }
-    $me = Invoke-SreAz @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
-    if (-not $me.Ok -and $me.Err -match 'InteractionRequired|TokenCreatedWithOutdatedPolicies|Continuous access') {
-        # Continuous access evaluation can revoke the cached Microsoft Graph token; asking for a new one usually renews it.
-        $null = Get-SreToken 'https://graph.microsoft.com'
-        $me = Invoke-SreAz @('ad', 'signed-in-user', 'show', '--query', '{id:id, upn:userPrincipalName}', '-o', 'json')
-    }
-    if (-not $me.Ok) { Stop-SreDeploy "Could not read your user in Microsoft Entra ID: $($me.Err) Run az login again, then this script." }
-    $me = $me.Out | ConvertFrom-Json
+    $me = Get-SreSignedInUser $account
     Write-SreOk "Subscription '$($account.name)' ($($account.id)), tenant $($account.tenantId), user $($me.upn)"
 
     $subscriptions = @()
@@ -695,7 +726,9 @@ function Invoke-SreCaseDeployment {
         if ($grantCommand) { Write-Host "   $grantCommand" }
     }
     $firstAgent = @($agents)[0].Spec.name
-    if ($existing -or $redeployed) {
+    if ($case.answersAtOnce) {
+        Write-Host "`n   Next: in the agent open New chat, type /agent, pick $firstAgent and ask:"
+    } elseif ($existing -or $redeployed) {
         Write-Host "`n   Next: wait 5 to 10 minutes for the permissions to propagate, then in the agent open New chat, type /agent,"
         Write-Host "   pick $firstAgent and ask:"
     } else {
@@ -703,6 +736,7 @@ function Invoke-SreCaseDeployment {
         Write-Host "   then in the agent open New chat, type /agent, pick $firstAgent and ask:"
     }
     Write-Host "   $($case.firstPrompt)"
+    if ($case.answersAtOnce) { Write-Host '   If it could not read something, the permissions are still propagating: ask again in 5 minutes.' }
     if ($existing) {
         Write-Host "`n   Remove this case (the agent stays; keep a role if another case on this agent still uses it):"
     } else {
@@ -714,4 +748,4 @@ function Invoke-SreCaseDeployment {
     if (-not $existing) { Write-Host "      az group delete -n $ResourceGroup --yes" }
 }
 
-Export-ModuleMember -Function Invoke-SreCaseDeployment, Get-SreTextBlock, Get-SreMainParameters, Set-SreConstant, Get-SreToken, Connect-SreAgentApi, Invoke-SreRest, Invoke-SreAz, Write-SreStep, Write-SreOk, Write-SreNote, Write-SreLine
+Export-ModuleMember -Function Invoke-SreCaseDeployment, Get-SreTextBlock, Get-SreMainParameters, Set-SreConstant, Get-SreToken, Connect-SreAgentApi, Get-SreSignedInUser, Invoke-SreRest, Invoke-SreAz, Write-SreStep, Write-SreOk, Write-SreNote, Write-SreLine

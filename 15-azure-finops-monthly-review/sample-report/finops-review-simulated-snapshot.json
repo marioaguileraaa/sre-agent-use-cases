@@ -1,6 +1,6 @@
 {
  "tool": "generate-azure-finops-review",
- "version": "2.2.3",
+ "version": "2.2.4",
  "generated_utc": "2026-12-22T07:00:00Z",
  "provenance": "SIMULATED",
  "status": "ok",

@@ -10,7 +10,7 @@ cd sre-agent-use-cases/<case folder>
 ```
 
 It runs in Azure Cloud Shell (PowerShell) or in PowerShell 7 with Azure CLI 2.60 or later, signed in with `az login`
-as a user of the tenant. Cases 08 and 11 have their own `iac/` scripts and take only the sign-in check from this folder;
+as a user of the tenant. Cases 08 and 11 have their own `iac/` scripts and take only the sign-in checks from this folder;
 the other cases use its engine.
 
 ## What it does
@@ -64,8 +64,12 @@ If yours does, press Ctrl+C and run the script from PowerShell 7 on your compute
 Microsoft Graph application permissions need a Global Administrator or Privileged Role Administrator; without one, the
 script deploys the rest and prints what is missing.
 
+Some organizations limit Microsoft Graph in Azure CLI. If Graph does not answer, the script takes your user from your
+Azure sign-in and goes on; the cases that need permissions in Microsoft Graph, or a grant script that uses it, say what
+is missing.
+
 After it finishes, wait about **15 minutes**: a new agent prepares its Python environment and the permissions
-propagate. Then open **New chat**, type `/agent`, pick the case's subagent and send the prompt the script prints.
+propagate. The cases that do not need that environment tell you to ask at once. Then open **New chat**, type `/agent`, pick the case's subagent and send the prompt the script prints.
 
 ## `iac/case.json`
 
@@ -84,6 +88,7 @@ propagate. Then open **New chat**, type `/agent`, pick the case's subagent and s
 | `agents` | `name`, `instructions` (`{ "file": ..., "heading": ... }` takes the first text code block under that heading; without `heading`, the whole file), `tools`, `skills`, `handoffDescription`, `allowParallelToolCalls`, and an optional `platformTools`: built-in tools of Azure SRE Agent for that subagent, such as `SaveReport` ([reports in the portal](../live-report)). If the agent does not have them, the subagent is saved without them. |
 | `tasks` | `name`, `agent`, `cronExpression` (UTC), `description`, `prompt` (text, or `{ "file", "heading" }`) and `agentMode` (`Autonomous` by default). Each run of a task created this way opens a new chat thread. |
 | `firstPrompt` | The prompt the script suggests at the end. |
+| `answersAtOnce` | Optional. `true` when the tools work without the Python packages that a new agent takes about 5 minutes to prepare: the script does not ask to wait for them. |
 | `removeNotes` | Extra clean-up lines printed with the removal commands. |
 
 Values: `{tenantId}`, `{subscriptionId}` (the first reviewed subscription), `{subscriptionIds}`, `{managementGroupId}`,
@@ -105,5 +110,6 @@ The agent definition is adapted from [microsoft/sre-agent](https://github.com/mi
 (`sreagent-templates/bicep/agent-core.bicep`, MIT License). The tool, skill, subagent and task are uploaded through the
 agent API rather than Bicep: the tools are 50 to 600 KB, more than Bicep can load from a file.
 
-The sign-in of every `iac/deploy.ps1` has an offline check. From the root of the repository:
-`pwsh -NoProfile -File shared/iac/tests/test-cloud-shell-sign-in.ps1`.
+Two offline checks, from the root of the repository. The sign-in of every `iac/deploy.ps1`:
+`pwsh -NoProfile -File shared/iac/tests/test-cloud-shell-sign-in.ps1`. And that no script draws the progress bar that makes
+Cloud Shell slow: `pwsh -NoProfile -File shared/iac/tests/test-no-progress-bar.ps1`.
