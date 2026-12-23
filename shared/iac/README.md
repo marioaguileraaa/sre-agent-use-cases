@@ -137,6 +137,10 @@ Some organizations block sign-in with a code (device code flow) in Conditional A
 [Microsoft recommends](https://learn.microsoft.com/entra/identity/conditional-access/policy-block-authentication-flows).
 If yours does, press Ctrl+C and run the script from PowerShell 7 on your computer, after `az login`.
 
+The sign-in that comes with Cloud Shell can read Microsoft Graph, but it cannot grant permissions: Microsoft Entra ID
+answers `Authorization_RequestDenied` (403). So the scripts that only grant permissions, in cases 11 and 13, ask for the
+same sign-in with a code before the first one, and only when something is missing.
+
 ## Parameters
 
 These are the parameters of `iac/deploy.ps1`. `Install.ps1` has [its own](#answer-with-parameters).
@@ -210,11 +214,12 @@ agent API rather than Bicep: the tools are 50 to 600 KB, more than Bicep can loa
 
 ## Tests
 
-Four offline checks, from the root of the repository. They need no sign-in and create nothing.
+Five offline checks, from the root of the repository. They need no sign-in and create nothing.
 
 | Command | What it checks |
 |---|---|
 | `pwsh -NoProfile -File shared/iac/tests/test-install.ps1` | `Install.ps1` with a simulated Azure: the questions, the form, several cases, an agent that exists, what Azure Policy refuses and `-WhatIf`. |
 | `pwsh -NoProfile -File shared/iac/tests/test-deploy-unchanged.ps1` | Every `iac/deploy.ps1` makes the same calls and writes the same as before. After a change on purpose, `-Update` writes the record again. |
 | `pwsh -NoProfile -File shared/iac/tests/test-cloud-shell-sign-in.ps1` | The sign-in of every `iac/deploy.ps1`. |
+| `pwsh -NoProfile -File shared/iac/tests/test-graph-grants.ps1` | In Cloud Shell, the scripts of cases 11 and 13 that grant Microsoft Graph permissions ask for a sign-in with a code, and only when something is missing. |
 | `pwsh -NoProfile -File shared/iac/tests/test-no-progress-bar.ps1` | No script draws the progress bar that makes Cloud Shell slow. |

@@ -211,7 +211,7 @@ function Grant-SreGraphAppRoles([string] $PrincipalId, [string[]] $Permissions) 
         if ($r.Status -eq 201) { Write-SreOk "Microsoft Graph $permission"; continue }
         $ok = $false
         if ($r.Status -eq 403) {
-            Write-SreNote "Your account cannot grant Microsoft Graph ${permission}: it takes Global Administrator or Privileged Role Administrator."
+            Write-SreNote "Your account cannot grant Microsoft Graph ${permission}: the Global Administrator or Privileged Role Administrator role is missing or not active."
         } else {
             Write-SreNote "Microsoft Graph $permission failed: HTTP $($r.Status) $($r.Data.error.message)"
         }

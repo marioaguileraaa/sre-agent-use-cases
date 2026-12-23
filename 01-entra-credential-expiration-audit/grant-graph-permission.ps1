@@ -7,7 +7,7 @@
 # - It is idempotent: if the permission is already assigned, no duplicate assignment is created.
 # - It only grants read access. Do not grant Microsoft Graph write permissions to the tool.
 #
-# Version 1.1 · October 2026
+# Version 1.2 · December 2026
 
 [CmdletBinding()]
 param()
@@ -38,7 +38,8 @@ $operationFailed = $false
 try {
     Write-Host "[3/7] Signing in to Microsoft Graph; complete the interactive sign-in prompt..."
     Write-Verbose "The operator requests delegated Application.Read.All and AppRoleAssignment.ReadWrite.All; the identity receives only the read-only application role."
-    Connect-MgGraph -Scopes "Application.Read.All", "AppRoleAssignment.ReadWrite.All" -ErrorAction Stop | Out-Null
+    # Without a browser, as in Azure Cloud Shell, the sign-in is with a code. The module gives the code as output, so it goes to the screen.
+    Connect-MgGraph -Scopes "Application.Read.All", "AppRoleAssignment.ReadWrite.All" -NoWelcome -ErrorAction Stop | Out-Host
     $graphConnected = $true
     Write-Host "[3/7] Microsoft Graph sign-in completed."
 
@@ -93,6 +94,9 @@ try {
 }
 catch {
     $operationFailed = $true
+    if ("$_" -match "Authorization_RequestDenied|Insufficient privileges") {
+        throw "Your account cannot grant Application.Read.All: the Privileged Role Administrator role is missing or not active. If you can activate it (PIM: Entra ID > Roles and administrators > My roles > Activate), do it and run the script again. Microsoft Graph said: $_"
+    }
     throw
 }
 finally {

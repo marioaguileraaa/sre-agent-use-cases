@@ -219,7 +219,7 @@ If your organization uses PIM, activate those roles before step 3.
 ### 5.3 Technical requirements
 
 - An existing **Azure SRE Agent** with its user-assigned managed identity.
-- **Azure CLI** signed in (`az login`) for the grant script; Azure Cloud Shell works (PowerShell).
+- **Azure CLI** signed in (`az login`) for the grant script; Azure Cloud Shell works (PowerShell), with one more sign-in, with a code, for the Graph permissions.
 - **Python 3.9+** only if you use the Option B deploy script (standard library only).
 - Language of the report: English. The agent answers in the user's language.
 
@@ -272,6 +272,10 @@ Options:
 - `-ManagementGroupId <mg-id>`: assigns **Reader** on a Management Group instead (inherited by all its subscriptions). You still list the subscriptions to review in step 4.
 - `-SkipGraph`: assigns only Reader (for example if the Entra ID administrator grants the Graph permissions separately). The review then reports partial coverage.
 - `-IdentityClientId <client-id>` with Form B: selects the identity when the agent has more than one user-assigned identity (the script stops and asks for it).
+
+**In Cloud Shell**, if a Graph permission is missing, the script asks you to sign in once more with a code: the sign-in that comes with Cloud Shell can read Microsoft Graph, but it cannot grant permissions. Then Cloud Shell goes on with the subscription that you had. Some organizations block sign-in with a code; if yours does, run the script from PowerShell on your computer, after `az login`.
+
+If it answers *Your account cannot grant …*, the Global Administrator or Privileged Role Administrator role is missing or not active. Activate it, sign in again and run the script again.
 
 Form B sets the Azure CLI default subscription to `-SubscriptionId` (`az account set`) and prints the agent endpoint. Without `-SubscriptionIds` or `-ManagementGroupId`, it assigns Reader on that subscription only.
 

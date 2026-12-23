@@ -2016,7 +2016,7 @@ Resource changes: 6 to create.
 > GET https://graph.microsoft.com/v1.0/servicePrincipals(appId='00000003-0000-0000-c000-000000000000')?$select=id,appRoles
 > GET https://graph.microsoft.com/v1.0/servicePrincipals/<object ID>/appRoleAssignments
 > POST https://graph.microsoft.com/v1.0/servicePrincipals/<object ID>/appRoleAssignments {appRoleId:"Application.Read.All",principalId:"<object ID>",resourceId:"graph"}
-   !!  Your account cannot grant Microsoft Graph Application.Read.All: it takes Global Administrator or Privileged Role Administrator.
+   !!  Your account cannot grant Microsoft Graph Application.Read.All: the Global Administrator or Privileged Role Administrator role is missing or not active.
 == Uploading the case to the agent
 > az account get-access-token --resource https://azuresre.ai --query accessToken -o tsv --only-show-errors
 > PUT https://sre-entra-credentials.azuresre.invalid/api/v2/extendedAgent/tools/generate-entra-credential-expiration {name,properties{attributes,authEnabled,dependencies,description,functionCode,parameters,timeoutSeconds,toolMode,type},tags,type}

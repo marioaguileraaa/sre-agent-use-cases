@@ -20,7 +20,8 @@
 .NOTES
     Run in the Fabric tenant as Global Administrator or Privileged Role Administrator (if the role is eligible in
     PIM, activate it first: Entra ID > Roles and administrators > My roles > Activate). Azure CLI 2.60+. Works in
-    Windows PowerShell 5.1, PowerShell 7 and Azure Cloud Shell (already signed in there).
+    Windows PowerShell 5.1, PowerShell 7 and Azure Cloud Shell. In Cloud Shell it asks you to sign in once more, with a
+    code, and only if a permission is missing: the sign-in that comes with Cloud Shell cannot grant them.
 
 .EXAMPLE
     # Option A - same tenant
@@ -44,7 +45,9 @@ param(
     [switch] $SkipLogin
 )
 $ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $false  # the script reads the exit code of az and says what to do
 $graphAppId = "00000003-0000-0000-c000-000000000000"
+$login = "az login $(if ($env:ACC_CLOUD) { '--use-device-code ' })--allow-no-subscriptions --tenant $FabricTenantId"
 
 function Invoke-AzCli {
     $o = & az @args
@@ -52,10 +55,31 @@ function Invoke-AzCli {
     return $o
 }
 
+# Cloud Shell signs you in by itself. That session can read Microsoft Graph, but Microsoft Entra ID answers 403 when it
+# grants a permission. A sign-in with a code can grant it. Returns the subscription to go back to.
+function Connect-ToGrant {
+    if (-not $env:ACC_CLOUD) { return }
+    $session = Invoke-AzCli account show -o json | ConvertFrom-Json
+    if (-not $session.user.cloudShellID) { return }
+    Write-Host "Sign in once more, with the code below: the sign-in that comes with Cloud Shell cannot grant Microsoft Graph permissions." -ForegroundColor Yellow
+    Write-Host "Use an account that is Global Administrator or Privileged Role Administrator in this tenant. Nothing has changed yet."
+    Write-Host "The sign-in page can show another city: it is where Cloud Shell runs."
+    # az writes the code to the error stream, which stays on the screen; with a pipe it does not ask for a subscription.
+    & az login --use-device-code --allow-no-subscriptions --tenant $FabricTenantId --only-show-errors | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The sign-in did not finish, and nothing was granted. If your organization blocks sign-in with a code, run this script from PowerShell on your computer." }
+    $session.id
+}
+
+function Add-AppRole([string] $BodyFile) {
+    $ErrorActionPreference = "Continue"  # in Windows PowerShell, what az writes as an error would stop the script here
+    & az rest --method POST --url "https://graph.microsoft.com/v1.0/servicePrincipals/$spId/appRoleAssignments" `
+        --headers "Content-Type=application/json" --body "@$BodyFile" -o none 2>&1
+}
+
 # Cloud Shell is already signed in; elsewhere sign in to the Fabric tenant unless -SkipLogin.
 if (-not $SkipLogin -and -not $env:ACC_CLOUD) { Invoke-AzCli login --tenant $FabricTenantId --allow-no-subscriptions | Out-Null }
 $current = Invoke-AzCli account show --query tenantId -o tsv
-if ($current -ne $FabricTenantId) { throw "Signed in to tenant $current, expected $FabricTenantId. Run: az login --tenant $FabricTenantId" }
+if ($current -ne $FabricTenantId) { throw "Signed in to tenant $current, expected $FabricTenantId. Run: $login" }
 
 if ($PSCmdlet.ParameterSetName -eq "CrossTenant") {
     $spId = Invoke-AzCli ad sp list --filter "appId eq '$AppClientId'" --query "[0].id" -o tsv
@@ -68,26 +92,32 @@ if ($PSCmdlet.ParameterSetName -eq "CrossTenant") {
 $graphSp = Invoke-AzCli ad sp list --filter "appId eq '$graphAppId'" --query "[0].id" -o tsv
 $roles = Invoke-AzCli ad sp show --id $graphSp --query "appRoles[].{id:id,value:value}" -o json | ConvertFrom-Json
 $granted = @(Invoke-AzCli rest --method GET --url "https://graph.microsoft.com/v1.0/servicePrincipals/$spId/appRoleAssignments" `
-        --query "value[?resourceId=='$graphSp'].appRoleId" -o json | ConvertFrom-Json)
+        --query "value[?resourceId=='$graphSp'].appRoleId" -o json | ConvertFrom-Json | ForEach-Object { $_ })  # Windows PowerShell gives the list as one object
 
-foreach ($p in $Permissions) {
-    $role = $roles | Where-Object { $_.value -eq $p }
-    if (-not $role) { throw "Permission $p not found in Microsoft Graph." }
-    if ($granted -contains $role.id) { Write-Host "[OK] $p was already granted" -ForegroundColor Green; continue }
-    if ($DryRun) { Write-Host "[DRY-RUN] Would grant $p ($($role.id)) to $spId" -ForegroundColor Yellow; continue }
-    $body = Join-Path ([IO.Path]::GetTempPath()) ("sre-fabric-approle-" + [guid]::NewGuid().ToString("N") + ".json")
-    [IO.File]::WriteAllText($body, (@{ principalId = $spId; resourceId = $graphSp; appRoleId = $role.id } | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
-    $out = & az rest --method POST --url "https://graph.microsoft.com/v1.0/servicePrincipals/$spId/appRoleAssignments" `
-        --headers "Content-Type=application/json" --body "@$body" -o none 2>&1
-    $code = $LASTEXITCODE
-    Remove-Item $body -ErrorAction SilentlyContinue
-    if ($code -ne 0) {
-        if ("$out" -match "Authorization_RequestDenied|Insufficient privileges") {
-            throw "Your account cannot grant Microsoft Graph application permissions. Activate Global Administrator or Privileged Role Administrator (PIM: Entra ID > Roles and administrators > My roles > Activate) and run the script again."
+$ready, $before = $false, $null
+try {
+    foreach ($p in $Permissions) {
+        $role = $roles | Where-Object { $_.value -eq $p }
+        if (-not $role) { throw "Permission $p not found in Microsoft Graph." }
+        if ($granted -contains $role.id) { Write-Host "[OK] $p was already granted" -ForegroundColor Green; continue }
+        if ($DryRun) { Write-Host "[DRY-RUN] Would grant $p ($($role.id)) to $spId" -ForegroundColor Yellow; continue }
+        if (-not $ready) { $before = Connect-ToGrant; $ready = $true }
+        $body = Join-Path ([IO.Path]::GetTempPath()) ("sre-fabric-approle-" + [guid]::NewGuid().ToString("N") + ".json")
+        [IO.File]::WriteAllText($body, (@{ principalId = $spId; resourceId = $graphSp; appRoleId = $role.id } | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+        $out = Add-AppRole $body
+        $code = $LASTEXITCODE
+        Remove-Item $body -ErrorAction SilentlyContinue
+        if ($code -ne 0) {
+            if ("$out" -match "Authorization_RequestDenied|Insufficient privileges") {
+                throw "Your account cannot grant Microsoft Graph application permissions: the Global Administrator or Privileged Role Administrator role is missing or not active. If you can activate it (PIM: Entra ID > Roles and administrators > My roles > Activate), do it, sign in again ($login) and run the script again."
+            }
+            throw "Could not grant ${p}: $out"
         }
-        throw "Could not grant ${p}: $out"
+        Write-Host "[OK] $p granted" -ForegroundColor Green
     }
-    Write-Host "[OK] $p granted" -ForegroundColor Green
+} finally {
+    # Cloud Shell goes on with the subscription that it had.
+    if ($before) { & az account set --subscription $before }
 }
 Write-Host ""
 Write-Host "Done. Wait 10-15 minutes and ask the fabric-chargeback-live subagent for the report again." -ForegroundColor Cyan

@@ -8,7 +8,8 @@
   Returns the Client ID to paste into the tool code.
 
 .DESCRIPTION
-  - Uses only Azure CLI (az), no modules to install. Works in Azure Cloud Shell.
+  - Uses only Azure CLI (az), no modules to install. Works in Azure Cloud Shell. There it asks you to sign in once more,
+    with a code, and only if a Graph permission is missing: the sign-in that comes with Cloud Shell cannot grant them.
   - Requires:
       * Owner, User Access Administrator or Role Based Access Control Administrator on the scope
         to assign Reader (skipped if the identity already has Reader).
@@ -38,14 +39,31 @@ param(
     [switch] $SkipGraph
 )
 $ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $false  # the script reads the exit code of az and says what to do
 function Invoke-Az { param([string[]]$Arguments)
     $out = & az @Arguments 2>&1
     if ($LASTEXITCODE -ne 0) { throw "az $($Arguments -join ' ') failed:`n$out" }
     return ($out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n"
 }
 function Write-Step($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
+# Cloud Shell signs you in by itself. That session can read Microsoft Graph, but Microsoft Entra ID answers 403 when it
+# grants a permission. A sign-in with a code can grant it. Returns the subscription to go back to.
+function Connect-ToGrant {
+    if (-not $env:ACC_CLOUD) { return }
+    $session = Invoke-Az @("account","show","-o","json") | ConvertFrom-Json
+    $script:login = "az login --use-device-code --allow-no-subscriptions --tenant $($session.tenantId)"
+    if (-not $session.user.cloudShellID) { return }
+    Write-Host "  Sign in once more, with the code below: the sign-in that comes with Cloud Shell cannot grant Microsoft Graph permissions." -ForegroundColor Yellow
+    Write-Host "  Use an account that is Global Administrator or Privileged Role Administrator in this tenant. Nothing has changed in Microsoft Graph yet."
+    Write-Host "  The sign-in page can show another city: it is where Cloud Shell runs."
+    # az writes the code to the error stream, which stays on the screen; with a pipe it does not ask for a subscription.
+    & az login --use-device-code --allow-no-subscriptions --tenant $session.tenantId --only-show-errors | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The sign-in did not finish, and no Graph permission was granted. If your organization blocks sign-in with a code, run this script from PowerShell on your computer, after az login." }
+    $session.id
+}
 $graphAppId = "00000003-0000-0000-c000-000000000000"
 $readerRoleId = "acdd72a7-3385-48ef-bd42-f606fba81ae7"
+$login = "az login"
 $graphRoles = @("User.Read.All", "Application.Read.All", "GroupMember.Read.All", "AuditLog.Read.All")
 
 Write-Step "1/5 SRE Agent managed identity"
@@ -91,23 +109,30 @@ if (-not $SkipGraph) {
     $assigned = Invoke-Az @("rest","--method","get","--url","https://graph.microsoft.com/v1.0/servicePrincipals/$($miSp.id)/appRoleAssignments","-o","json") | ConvertFrom-Json
 
     Write-Step "4/5 Assignment (idempotent)"
-    foreach ($name in $graphRoles) {
-        $role = $graphSp.appRoles | Where-Object { $_.value -eq $name -and $_.allowedMemberTypes -contains "Application" }
-        if (-not $role) { throw "App role $name was not found in Microsoft Graph." }
-        if ($assigned.value | Where-Object { $_.resourceId -eq $graphSp.id -and $_.appRoleId -eq $role.id }) {
-            Write-Host "  [already exists] $name" -ForegroundColor Yellow; continue
-        }
-        $body = Join-Path ([IO.Path]::GetTempPath()) ("approle-" + [guid]::NewGuid() + ".json")
-        [IO.File]::WriteAllText($body, (@{ principalId = $miSp.id; resourceId = $graphSp.id; appRoleId = $role.id } | ConvertTo-Json -Compress))
-        try {
-            Invoke-Az @("rest","--method","post","--url","https://graph.microsoft.com/v1.0/servicePrincipals/$($miSp.id)/appRoleAssignments","--headers","Content-Type=application/json","--body","@$body","-o","none") | Out-Null
-            Write-Host "  [assigned] $name" -ForegroundColor Green
-        } catch {
-            if ("$_" -match "Authorization_RequestDenied|Forbidden") {
-                throw "Insufficient Entra ID permissions to assign $name. Run the script with a Privileged Role Administrator or Global Administrator account (activate the role in PIM if it is eligible)."
+    $ready, $before = $false, $null
+    try {
+        foreach ($name in $graphRoles) {
+            $role = $graphSp.appRoles | Where-Object { $_.value -eq $name -and $_.allowedMemberTypes -contains "Application" }
+            if (-not $role) { throw "App role $name was not found in Microsoft Graph." }
+            if ($assigned.value | Where-Object { $_.resourceId -eq $graphSp.id -and $_.appRoleId -eq $role.id }) {
+                Write-Host "  [already exists] $name" -ForegroundColor Yellow; continue
             }
-            throw
-        } finally { Remove-Item $body -ErrorAction SilentlyContinue }
+            if (-not $ready) { $before = Connect-ToGrant; $ready = $true }
+            $body = Join-Path ([IO.Path]::GetTempPath()) ("approle-" + [guid]::NewGuid() + ".json")
+            [IO.File]::WriteAllText($body, (@{ principalId = $miSp.id; resourceId = $graphSp.id; appRoleId = $role.id } | ConvertTo-Json -Compress))
+            try {
+                Invoke-Az @("rest","--method","post","--url","https://graph.microsoft.com/v1.0/servicePrincipals/$($miSp.id)/appRoleAssignments","--headers","Content-Type=application/json","--body","@$body","-o","none") | Out-Null
+                Write-Host "  [assigned] $name" -ForegroundColor Green
+            } catch {
+                if ("$_" -match "Authorization_RequestDenied|Forbidden") {
+                    throw "Your account cannot grant ${name}: the Global Administrator or Privileged Role Administrator role is missing or not active. If you can activate it (PIM: Entra ID > Roles and administrators > My roles > Activate), do it, sign in again ($login) and run the script again."
+                }
+                throw
+            } finally { Remove-Item $body -ErrorAction SilentlyContinue }
+        }
+    } finally {
+        # Cloud Shell goes on with the subscription that it had.
+        if ($before) { & az account set --subscription $before }
     }
 } else {
     Write-Warning "Graph permissions skipped: the review will not be able to detect deleted identities or sign-in activity."

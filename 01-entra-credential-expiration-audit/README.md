@@ -329,7 +329,7 @@ with the customer's administrator before execution. This guide is not consent.
    approved script-review/signing/execution process. Do not bypass execution
    policy or an operating-system trust warning.
 
-3. Sign in when prompted. The script installs the `Microsoft.Graph` module for the current user, connects with the scopes `Application.Read.All` and `AppRoleAssignment.ReadWrite.All`, grants the permission and disconnects.
+3. Sign in when prompted. The script installs the `Microsoft.Graph` module for the current user, connects with the scopes `Application.Read.All` and `AppRoleAssignment.ReadWrite.All`, grants the permission and disconnects. In Cloud Shell, which has no browser, it shows a code to sign in with. If it answers that your account cannot grant the permission, the Privileged Role Administrator role is missing or not active: activate it and run the script again.
 
 Use an approved compliant sign-in flow and verify the **Entra tenant**. The
 script's `Connect-MgGraph` call has no tenant parameter; an Azure CLI default

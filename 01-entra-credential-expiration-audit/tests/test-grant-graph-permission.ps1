@@ -35,7 +35,8 @@ function Invoke-Scenario {
         [switch]$NonTerminating,
         [ValidateSet("", "identity", "graph", "role")]
         [string]$Missing = "",
-        [switch]$CleanupFails
+        [switch]$CleanupFails,
+        [switch]$Denied
     )
 
     $ErrorActionPreference = "Continue"
@@ -62,6 +63,9 @@ function Invoke-Scenario {
             if ($NonTerminating) {
                 Write-Error "Mock $Name failure."
             }
+            elseif ($Denied) {
+                throw "[Authorization_RequestDenied] : Insufficient privileges to complete the operation."
+            }
             else {
                 throw "Mock $Name failure."
             }
@@ -87,10 +91,10 @@ function Invoke-Scenario {
 
     function Connect-MgGraph {
         [CmdletBinding()]
-        param([string[]]$Scopes)
+        param([string[]]$Scopes, [switch]$NoWelcome)
         Invoke-MockCommand "Connect-MgGraph"
         $state.Scopes = $Scopes
-        [pscustomobject]@{ MockSdkOutput = "Connection metadata" }
+        "To sign in, enter the code ABC123."  # what the module gives as output when there is no browser
     }
 
     function Get-MgServicePrincipal {
@@ -160,6 +164,10 @@ function Invoke-Scenario {
         [pscustomobject]@{ MockSdkOutput = "Disconnected metadata" }
     }
 
+    function Out-Host {
+        process { [void]$state.Messages.Add([string]$_) }
+    }
+
     function Write-Host {
         [CmdletBinding()]
         param([object]$Object, [string]$ForegroundColor)
@@ -193,6 +201,7 @@ $new = Invoke-Scenario
 Assert-True ($null -eq $new.Error) "A new assignment should succeed."
 Assert-True ($new.Records.Count -eq 0) "Default progress must not emit SDK objects or verbose output."
 Assert-True ($new.State.Scopes.Count -eq 2 -and $new.State.Scopes -contains "Application.Read.All" -and $new.State.Scopes -contains "AppRoleAssignment.ReadWrite.All") "Delegated operator scopes changed."
+Assert-True ($new.State.Messages.Contains("To sign in, enter the code ABC123.")) "The code of a sign-in without a browser must be on the screen."
 Assert-True ($new.State.AllAssignments) "All assignment pages must be requested."
 Assert-True ($new.State.Grant.ServicePrincipalId -eq $new.State.IdentityId) "Grant targets the wrong service principal."
 Assert-True ($new.State.Grant.Body.Count -eq 3 -and $new.State.Grant.Body.principalId -eq $new.State.IdentityId -and $new.State.Grant.Body.resourceId -eq $new.State.GraphId -and $new.State.Grant.Body.appRoleId -eq $new.State.RoleId) "Only the selected Application.Read.All app role must be assigned."
@@ -259,6 +268,10 @@ foreach ($missing in @("identity", "graph", "role")) {
     Assert-True ($failed.State.Calls.Contains("Disconnect-MgGraph")) "Missing $missing must still disconnect."
     $caseCount++
 }
+
+$denied = Invoke-Scenario -FaultAt "New-MgServicePrincipalAppRoleAssignment" -Denied
+Assert-True ($denied.Error.Exception.Message -match "Privileged Role Administrator role is missing or not active" -and $denied.State.Calls.Contains("Disconnect-MgGraph")) "A 403 must say that the role is missing or not active, and still disconnect."
+$caseCount++
 
 $bothFailed = Invoke-Scenario -FaultAt "New-MgServicePrincipalAppRoleAssignment" -CleanupFails
 Assert-True ($bothFailed.Error.Exception.Message.Contains("Mock New-MgServicePrincipalAppRoleAssignment failure.")) "Cleanup failure must not hide the original grant error."
