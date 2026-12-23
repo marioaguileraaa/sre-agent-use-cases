@@ -6,7 +6,7 @@
 # Live sources, all read-only: Power BI/Fabric admin APIs (activity, workspaces, items, refreshes, settings, access), Spark sessions,
 #   OneLake sizes, group members (Microsoft Graph), Azure Cost Management, Azure Activity Log and public Azure prices.
 # operation="self_test" builds the complete report from SIMULATED data: no network, no identity and no configuration.
-# Read-only: it never pauses, resizes or changes anything. Version 6.4, December 2026
+# Read-only: it never pauses, resizes or changes anything. Version 6.5, December 2026
 
 
 def main(operation: str = "report", period: str = "last_30d", identities: str = "masked", view: str = "overview", limit: int = 15, data: str = "recent") -> dict:
@@ -75,7 +75,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
     }
     # ------------------------------------------------------------------------------------------------
 
-    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.4"
+    TOOL_NAME, TOOL_VERSION = "generate-fabric-chargeback-report", "6.5"
     FABRIC_API = "https://api.fabric.microsoft.com/v1"
     PBI_API = "https://api.powerbi.com/v1.0/myorg"
     ARM_API = "https://management.azure.com"
@@ -360,7 +360,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             rows = [{"workspace": cut(r["workspace"], 60), "direct": r["direct"], "unused_share": r["idle_share"], "total": r["total"], "share_pct": r["share_pct"], "operations": r["operations"], "spark_h": r["spark_hours"]}
                     for r in full["chargeback_by_workspace"] or []]
             return rows_answer(rows, total_cost=split["total"], workspaces_total=split["workspaces"], not_allocated={cut(n, 70): v for n, v in list(full["chargeback_not_assignable"].items())[:10]},
-                               workspaces_without_cost=split["workspaces_without_cost"], reading="A model, not an invoice. Workspaces plus not allocated add up to the total." + ("" if len(rows) <= max_rows else " Not all workspaces are listed.") + chat["caution"])
+                               workspaces_without_cost=split["workspaces_without_cost"], workspaces_not_on_a_paid_capacity=split["not_paid"], reading="A model, not an invoice. Workspaces plus not allocated add up to the total." + ("" if len(rows) <= max_rows else " Not all workspaces are listed.") + chat["caution"])
         if name == "capacity":
             return {"main_capacity": full["focus_capacity"], "hours_on": h["on_hours"], "time_on_pct": h["uptime_pct"], "pause_basis": chat["pause_basis"],
                     "pause_options": [{"pause_utc": f"{w['pause_hour_utc']:02d}:00", "hours_avoided": w["hours_saved"], "saving_per_month": w["saving_per_month"], "days_with_activity_affected": w["days_with_work_cut"]} for w in full["pause_whatif"]],
@@ -371,7 +371,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                                not_read="" if full["top_identities"] is not None else "The Fabric activity was not read: who uses Fabric is not known.", people_with_access=p_["total"], without_recorded_activity=p_["without_activity"], activity_not_known=p_["activity_not_known"],
                                without_activity_basis=p_["without_activity_basis"], new_accounts=p_["new"])
         if name == "groups":
-            return rows_answer([{"group": g["group"], "members": g["members"], "active": g["active_members"], "operations": g["member_operations"], "cost_of_its_use": g["member_cost"], "cost_of_what_it_can_open": g["cost_of_accessible_resources"],
+            return rows_answer([{"group": g["group"], "members": g["members"], "active": g["active_members"], "operations": g["member_operations"], "cost_of_its_use": g.get("member_cost_note", g["member_cost"]), "cost_of_what_it_can_open": g.get("cost_of_accessible_resources_note", g["cost_of_accessible_resources"]),
                                  **({"spark_not_read_in": count(g["workspaces_without_spark_data"], "workspace")} if g["workspaces_without_spark_data"] else {}),
                                  "scope": [cut(f"{r['workspace']} ({r['role']})", 50) for r in g["roles"][:3]] + [cut(f"{i['item']} ({i['permission']})", 50) for i in g["items"][:2]]} for g in full["access_by_group"] or []],
                                not_read="" if full["access_by_group"] is not None else "The access lists were not read: the groups with access are not known.",
@@ -379,7 +379,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         if name == "items":
             return rows_answer([{"item": cut(i["item"], 60), "type": i["type"], "workspace": cut(i["workspace"], 40), "operations": i["operations"], "identities": i["identities"]} for i in full["top_items"] or []],
                                not_read="" if full["top_items"] is not None else "The Fabric activity was not read: the most used items are not known.",
-                               spark=None if full["spark_notebooks"] is None else [{"notebook": cut(n["notebook"], 50), "workspace": cut(n["workspace"], 40), "sessions": n["sessions"], "failed": n["failed"], "hours": n["hours"], "cost": n["cost"]} for n in full["spark_notebooks"][:max_rows]])
+                               spark=None if full["spark_notebooks"] is None else [{"notebook": cut(n["notebook"], 50), "workspace": cut(n["workspace"], 40), "sessions": n["sessions"], "failed": n["failed"], "hours": n["hours"], "cost": n.get("cost_note", n["cost"])} for n in full["spark_notebooks"][:max_rows]])
         if name == "governance":
             listed = lambda key, text: None if full[key] is None else [text(r) for r in full[key][:max_rows]]
             return {"capacities": listed("capacities", lambda c: {"name": cut(c["name"], 40), "sku": c["sku"], "state": c["state"], "workspaces": c["workspaces"], "finding": c["finding"], "tags": c["tags"]}),
@@ -676,6 +676,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                                or e.get("ReportName") or e.get("DashboardName") or ""),
                         "itt": e.get("ArtifactKind") or e.get("ItemType") or e.get("ObjectType") or "",
                         "ua": (e.get("UserAgent") or "")[:80],
+                        "cap": (e.get("CapacityId") or "").lower(), "capn": e.get("CapacityName") or "",
                     })
                 return key, st, evs, err
 
@@ -1547,7 +1548,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                 return alias("Personal workspace" if value.casefold() in personal else "Resource", value.casefold())
             return value
 
-        for collection, fields in (("workspaces", ("name",)), ("items", ("name",)), ("events", ("ws", "it")),
+        for collection, fields in (("workspaces", ("name",)), ("items", ("name",)), ("events", ("ws", "it", "capn")),
                                    ("livy", ("item",)), ("onelake", ("item",)), ("refreshables", ("ws", "name")),
                                    ("access", ("item",)), ("pbi_capacities", ("name",)), ("arm_capacities", ("name",))):
             for record in raw.get(collection) or []:
@@ -1655,8 +1656,16 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             if it.strip().lower() in ("unknown", "none", "null"):
                 it = "(no name in the log)"
             work = kind in ("user", "app") and not is_admin_act(a)
-            evs.append({"t": t, "k": k, "kind": kind, "a": a, "ws": wsid, "it": it, "itt": itt, "cat": ev_cat(a, itt), "work": work})
+            evs.append({"t": t, "k": k, "kind": kind, "a": a, "ws": wsid, "it": it, "itt": itt, "cat": ev_cat(a, itt), "work": work, "cap": e.get("cap") or "", "capn": e.get("capn") or ""})
         work_ev = [e for e in evs if e["work"]]
+        # Most operations say the capacity where they ran. It is the right one, also if the workspace moved or was deleted later. Without it, the one where the workspace is now.
+        cap_names = {e["cap"]: e["capn"] for e in evs if e["cap"] and e["capn"]}
+        listed_caps = {(c.get("name") or "").lower(): c for c in pbi_caps if c.get("name")}
+
+        def capacity_of(cid):
+            """The capacity in the list of Fabric, or {}, and its name. One that was deleted and created again has a new ID and the same name."""
+            cap = pcap.get(cid) or listed_caps.get(cap_names.get(cid, "").lower()) or {}
+            return cap, cap.get("name") or cap_names.get(cid, "")
 
         # ---------------------------------------------------------------- Spark / Livy sessions
         livy = []
@@ -1994,8 +2003,17 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         on_billed_hours = sum(x["on_h"] for x in billed_days)
 
         # ---------------------------------------------------------------- time on after the last activity, per on-interval
-        work_times = sorted(e["t"] for e in work_ev if not focus_pbi_id or not e["ws"] or ws_cap.get(e["ws"], focus_pbi_id) in (focus_pbi_id, ""))
-        livy_focus = [x for x in livy if x["start"] and (not focus_pbi_id or x["cap"] in (focus_pbi_id, ""))]
+        def on_focus(x):
+            """Whether this work can have needed the main capacity. When nobody knows where it ran, it counts: a doubt cannot make a pause look safe."""
+            if not focus_pbi_id:
+                return True
+            if x["cap"]:
+                cap, name = capacity_of(x["cap"])
+                return (cap.get("id") or "").lower() == focus_pbi_id if cap else not name
+            return not x["ws"] or ws_cap.get(x["ws"], focus_pbi_id) in (focus_pbi_id, "")
+
+        work_times = sorted(e["t"] for e in work_ev if on_focus(e))
+        livy_focus = [x for x in livy if x["start"] and (not x["cap"] or on_focus(x))]
         import bisect
         runs = []
         for a, b in focus_iv:
@@ -2098,11 +2116,46 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         not_read_why = f"{its} subscription is not in the configuration" if SUBSCRIPTION_IDS else f"the agent cannot read {its} subscription"
         if cost_without and arm_src.get("status") == "ok":
             arm_src.update(status="partial", note=f"The cost of {cost_without} is missing: {not_read_why}")
-        far_ids = {(c.get("id") or "").lower() for c in unseen_paid} - {""} if cost_without else set()
-        off_bill = {wid for wid, cid in ws_cap.items() if cid in far_ids}  # their workspaces
         cost_ok = cost_src.get("status") == "ok"
-        # The cost is not known for lack of access: the report starts with who has to approve it.
-        need_fabric = not cost_ok and fabric_denied and (fabric_off or not was_read("capacities"))
+        # Before the approval of Fabric, or if its list fails, nobody knows whether there are more capacities in other subscriptions.
+        caps_complete = (sources.get("capacities") or {}).get("status") == "ok"
+        more_caps = cost_ok and bool(crow) and not caps_complete
+        NOT_PAID = "not on a paid capacity"
+        azure_ids = {**{rid.rsplit("/", 1)[-1]: rid for rid in cap_cost}, **{(a.get("name") or "").lower(): (a.get("id") or "").lower() for a in arm_caps}}
+        gone_rids = [rid for rid, _ in cap_cost.most_common() if caps_complete and rid not in cap_by_rid and rid.rsplit("/", 1)[-1] not in listed_caps]  # deleted in the period
+        first_rid = next((rid for rid, _ in cap_cost.most_common() if rid not in gone_rids), "")
+
+        def payer(cid):
+            """What pays the work of a capacity, and the ID in Azure of that capacity. "bill": the bill of this report. "gone": this bill, of a capacity that Fabric no longer lists.
+            "none": nothing, because it is a trial, Premium Per User or no capacity at all. "other": a bill that is not here."""
+            if cid is None:  # the workspace is not in the inventory, so nobody knows where it ran
+                return "bill", first_rid
+            cap, name = capacity_of(cid)
+            # Without a capacity, the activity log gives the one that Microsoft shares: "Shared On Premium - Reserved".
+            if not cid.strip("0-") or re.match("FT|PP", cap.get("sku") or "", re.I) or not cap and re.match("shared on premium|premium per user|trial", name, re.I):
+                return "none", ""
+            if not cap and not name:
+                return ("gone" if gone_rids else "other", "") if caps_complete else ("bill", first_rid)
+            rid = azure_ids.get(name.lower())
+            return ("other", "") if not rid else ("gone" if rid in gone_rids else "bill", rid)
+
+        def work_cost(cost, pays):
+            """The cost of some work: NOT_PAID when nothing of it ran on a paid capacity, and None when it is not known."""
+            if cost >= 0.005 or pays <= {"bill"}:
+                return cost
+            return NOT_PAID if pays == {"none"} else cost if pays == {"bill", "none"} else None
+
+        amount = lambda cost: cost if isinstance(cost, (int, float)) else 0.0
+        all_of = lambda sets: set().union(*sets)
+        for x in work_ev + livy:
+            x["at"] = x["cap"] or ws_cap.get(x["ws"])
+        pays_of = {cid: payer(cid) for cid in {None, *ws_cap.values(), *(x["at"] for x in work_ev + livy)}}
+        ws_pays = defaultdict(set, {wid: {pays_of[cid][0]} for wid, cid in ws_cap.items()})
+        for x in work_ev + livy:
+            x["pay"], x["rid"] = pays_of[x["at"]]
+            ws_pays[x["ws"]].add(x["pay"])
+        # The first action says who has to approve the access. If the cost is not known for that reason, the report starts with it.
+        need_fabric = fabric_denied and (fabric_off or not was_read("capacities"))
         need_azure = not cost_ok and (no_subs or cost_http in (401, 403) or bool(bill_gap and unseen_paid))
         cost_short = cost_short or ("The agent has no access to it" if need_azure else "Not available in this run")
         cost_fact, cost_next = ((bill_gap, "") if bill_gap else ("The agent cannot read any Azure subscription.", "") if no_subs else
@@ -2185,13 +2238,16 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         nb = {}
         for x in livy:
             key = (x["ws"], x["item"])
-            n = nb.setdefault(key, {"ws": x["ws"], "item": x["item"], "sessions": 0, "sched": 0, "pipe": 0, "failed": 0, "run": 0.0,
+            n = nb.setdefault(key, {"ws": x["ws"], "item": x["item"], "sessions": 0, "sched": 0, "pipe": 0, "failed": 0, "run": 0.0, "billed": Counter(), "pays": set(),
                                     "queued": 0.0, "users": Counter(), "first": None, "last": None})
             n["sessions"] += 1
             n["sched"] += x["sched"]
             n["pipe"] += x["pipe"]
             n["failed"] += x["state"].lower() == "failed"
             n["run"] += x["run"]
+            if x["pay"] == "bill":
+                n["billed"][x["rid"]] += x["run"]
+            n["pays"].add(x["pay"])
             n["queued"] += x["queued"]
             n["users"][x["user"]] += 1
             if x["start"]:
@@ -2199,10 +2255,20 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                 n["last"] = max(n["last"] or x["start"], x["start"])
         spark_cost = cat_cost.get("spark", 0.0)
         nb_list = sorted(nb.values(), key=lambda n: -n["run"])
-        billed_s = sum(x["run"] for x in livy if x["ws"] not in off_bill)
+        cap_cat = defaultdict(Counter)  # the bill of each capacity, by type of use
+        for c in crow:
+            cap_cat[c["rid"]][meter_cat(c["meter"])] += c["cost"]
+        spark_run = Counter()
+        for x in livy:
+            if x["pay"] == "bill":
+                spark_run[x["rid"]] += x["run"]
+
+        def spark_part(seconds):
+            """The part of the Spark cost of some sessions. seconds: their running time on each capacity."""
+            return sum((cap_cat[rid]["spark"] * (run / spark_run[rid]) for rid, run in seconds.items() if spark_run[rid]), 0.0)
         for n in nb_list:
             n["share"] = n["run"] / livy_total_s if livy_total_s else 0
-            n["cost"] = None if n["ws"] in off_bill else spark_cost * (n["run"] / billed_s) if billed_s else 0.0
+            n["cost"] = work_cost(spark_part(n["billed"]), n["pays"])
         livy_failed = [x for x in livy if x["state"].lower() == "failed"]
 
         # ---------------------------------------------------------------- chargeback by workspace (meter cost x usage signal)
@@ -2210,27 +2276,29 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                   "iq": "Ontology and Graph operations", "rti": "Eventhouse, Eventstream and KQL operations",
                   "db": "Warehouse and SQL operations", "pbi": "Power BI operations",
                   "df": "pipeline and dataflow operations", "api": "function and API calls"}
-        drv = defaultdict(Counter)
+        # The bill of each capacity is shared among the work that ran on it, and never with the work of another one.
+        drv = defaultdict(Counter)  # (capacity, type of use): use of each workspace
         for x in livy:
-            if x["ws"] not in off_bill:
-                drv["spark"][x["ws"] or "?"] += x["run"]
+            if x["pay"] == "bill":
+                drv[x["rid"], "spark"][x["ws"] or "?"] += x["run"]
         for e in work_ev:
-            if e["cat"] in DRIVER and e["cat"] != "spark" and e["ws"] not in off_bill:
-                drv[e["cat"]][e["ws"] or "?"] += 1
-        alloc = defaultdict(Counter)
-        unassigned = Counter()
-        for cat, cost in cat_cost.items():
-            if cat == "idle":
-                continue
-            w = drv.get(cat)
-            tot = sum(w.values()) if w else 0
-            if cat in DRIVER and tot > 0:
-                for ws, v in w.items():
-                    alloc[ws][cat] += cost * v / tot
-            else:
-                unassigned[cat] += cost
+            if e["cat"] in DRIVER and e["cat"] != "spark" and e["pay"] == "bill":
+                drv[e["rid"], e["cat"]][e["ws"] or "?"] += 1
+        drv_tot = {key: sum(w.values()) for key, w in drv.items()}
+        alloc, cap_direct, unassigned = defaultdict(Counter), defaultdict(Counter), Counter()
+        for rid, cats in cap_cat.items():
+            for cat, cost in cats.items() if rid not in gone_rids else ():
+                if cat in DRIVER and drv_tot.get((rid, cat)):
+                    for ws, v in drv[rid, cat].items():
+                        part = cost * v / drv_tot[rid, cat]
+                        alloc[ws][cat] += part
+                        cap_direct[rid][ws] += part
+                elif cat != "idle":
+                    unassigned[cat] += cost
         direct_ws = {ws: sum(c.values()) for ws, c in alloc.items()}
         direct_total = sum(v for ws, v in direct_ws.items() if ws != "?")
+        known_direct = {rid: sum(v for ws, v in w.items() if ws != "?") for rid, w in cap_direct.items()}
+        idle_unshared = sum(cats["idle"] for rid, cats in cap_cat.items() if rid not in gone_rids and not known_direct.get(rid))
         ws_ev = Counter(e["ws"] for e in work_ev if e["ws"])
         ws_ai = Counter(e["ws"] for e in work_ev if e["ws"] and e["cat"] == "ai")
         ws_spark = Counter()
@@ -2242,11 +2310,11 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             wid = (w.get("id") or "").lower()
             cid = ws_cap.get(wid, "")
             d_ = direct_ws.get(wid, 0.0)
-            idle_share = idle_cost * (d_ / direct_total) if direct_total else 0.0
+            idle_share = sum((cap_cat[rid]["idle"] * (w[wid] / known_direct[rid]) for rid, w in cap_direct.items() if known_direct[rid] and wid in w), 0.0)
             cb.append({"id": wid, "name": ws_name.get(wid) or w.get("name") or wid, "type": w.get("type") or "", "cap": (pcap.get(cid) or {}).get("name") or ("Capacity not known" if cid else "Not on a capacity"),
                        "sku": (pcap.get(cid) or {}).get("sku") or "", "items": ws_items.get(wid, 0), "events": ws_ev.get(wid, 0),
                        "ai": ws_ai.get(wid, 0), "spark_h": ws_spark.get(wid, 0.0), "direct": d_, "idle": idle_share,
-                       "total": d_ + idle_share, "by_cat": alloc.get(wid, Counter())})
+                       "total": d_ + idle_share, "by_cat": alloc.get(wid, Counter()), "pays": ws_pays[wid]})
         cb.sort(key=lambda r: (-r["total"], -r["events"], r["name"].lower()))
         no_ws_cost = sum(alloc.get("?", Counter()).values())
         unassigned_total = sum(unassigned.values())
@@ -2257,34 +2325,37 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
         idle_ws = [r for r in cb if absence_ok and r["id"] in allowed and r["events"] == 0 and r["spark_h"] == 0 and ws_cap.get(r["id"]) in paid_caps and r["type"] != "Personal"]
 
         # ---------------------------------------------------------------- access and use by group
-        drv_tot = {c_: sum(w_.values()) for c_, w_ in drv.items()}
-        idle_factor = (idle_cost / direct_total) if direct_total else 0.0
+        # The unused part of a capacity goes with its own work. The factor of the first one is applied to every sum, and here is the difference of the others.
+        idle_rate = {rid: cap_cat[rid]["idle"] / known for rid, known in known_direct.items() if known}
+        idle_factor = idle_rate.get(first_rid, 0.0)
+        idle_weight = lambda rid: (1 + idle_rate.get(rid, 0.0)) / (1 + idle_factor)
         item_direct = Counter()
         ires_ops, ires_cost, ires_last = defaultdict(Counter), defaultdict(Counter), defaultdict(dict)
+        ires_pays, item_pays = defaultdict(lambda: defaultdict(set)), defaultdict(set)
         for e in work_ev:
             if not discovering and e["ws"] not in allowed:
                 continue
             c_ = e["cat"]
-            share = cat_cost.get(c_, 0.0) / drv_tot[c_] if (c_ in DRIVER and c_ != "spark" and drv_tot.get(c_) and e["ws"] not in off_bill) else 0.0
+            share = cap_cat[e["rid"]][c_] / drv_tot[e["rid"], c_] * idle_weight(e["rid"]) if c_ != "spark" and drv_tot.get((e["rid"], c_)) else 0.0
             if e["it"]:
                 item_direct[(e["ws"], e["it"].lower())] += share
             _rk = (e["ws"], e["it"] or "(no item)")
             ires_ops[e["k"]][_rk] += 1
             ires_cost[e["k"]][_rk] += share
+            ires_pays[e["k"]][_rk].add(e["pay"])
+            item_pays[(e["ws"], e["it"].lower())].add(e["pay"])
             ires_last[e["k"]][_rk] = max(ires_last[e["k"]].get(_rk, e["t"]), e["t"])
         for x in livy:
-            sh = cat_cost.get("spark", 0.0) * x["run"] / drv_tot["spark"] if drv_tot.get("spark") and x["ws"] not in off_bill else 0.0
+            sh = cap_cat[x["rid"]]["spark"] * x["run"] / drv_tot[x["rid"], "spark"] * idle_weight(x["rid"]) if drv_tot.get((x["rid"], "spark")) else 0.0
             item_direct[(x["ws"], (x["item"] or "").lower())] += sh
             _rk = (x["ws"], x["item"] or "(no item)")
             ires_ops[x["user"]][_rk] += 1
             ires_cost[x["user"]][_rk] += sh
+            ires_pays[x["user"]][_rk].add(x["pay"])
+            item_pays[(x["ws"], (x["item"] or "").lower())].add(x["pay"])
             if x["start"]:
                 ires_last[x["user"]][_rk] = max(ires_last[x["user"]].get(_rk, x["start"]), x["start"])
         cb_by_id = {r["id"]: r for r in cb}
-
-        def or_unknown(cost, places):
-            """The cost, or None when all of it is in workspaces whose capacity has a bill that was not read."""
-            return None if cost < 0.005 and any(wid in off_bill for wid in places) else cost
 
         def blind(wid, role):
             """Whether somebody with this role could have run Spark in a workspace where the sessions were not read. A viewer cannot run it."""
@@ -2327,7 +2398,7 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                     p_["created"] = p_["created"] or P(m.get("created"))
             exp_ws = sum(cb_by_id[w]["total"] for w in g["ws"] if w in cb_by_id)
             exp_it = sum(item_direct.get(k, 0.0) for k in g["items"] if k[0] not in g["ws"]) * (1 + idle_factor)
-            g["exposure"] = or_unknown(exp_ws + exp_it, [*g["ws"], *(k[0] for k in g["items"])])
+            g["exposure"] = work_cost(exp_ws + exp_it, all_of([*(ws_pays[w] for w in g["ws"]), *(item_pays.get(k) or {pays_of[ws_cap.get(k[0])][0]} for k in g["items"])]))
             g["item_ops"] = sum(ws_ops[w] for w in g["ws"]) + sum(item_ops[k] for k in g["items"] if k[0] not in g["ws"])
             if mem is not None:
                 upns = {m["upn"] for m in mem if m["upn"]}
@@ -2346,18 +2417,18 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
                         gr_cost[rk] += ires_cost[u][rk]
                     top = sorted(own, key=lambda rk: (-ires_cost[u][rk], -ires_ops[u][rk]))[:5]
                     mdet.append({"k": u, "ops": sum(ires_ops[u][rk] for rk in own),
-                                 "cost": or_unknown(sum(ires_cost[u][rk] for rk in own) * (1 + idle_factor), (rk[0] for rk in own)),
-                                 "top": [(rk, ires_ops[u][rk], or_unknown(ires_cost[u][rk] * (1 + idle_factor), rk[:1])) for rk in top]})
-                mdet.sort(key=lambda r: (-(r["cost"] or 0), -r["ops"], r["k"]))
-                g["res"] = sorted(((rk, gr_ops[rk], or_unknown(gr_cost[rk] * (1 + idle_factor), rk[:1])) for rk in gr_ops), key=lambda t: (-(t[2] or 0), -t[1]))
+                                 "cost": work_cost(sum(ires_cost[u][rk] for rk in own) * (1 + idle_factor), all_of(ires_pays[u][rk] for rk in own)),
+                                 "top": [(rk, ires_ops[u][rk], work_cost(ires_cost[u][rk] * (1 + idle_factor), ires_pays[u][rk])) for rk in top]})
+                mdet.sort(key=lambda r: (-amount(r["cost"]), -r["ops"], r["k"]))
+                g["res"] = sorted(((rk, gr_ops[rk], work_cost(gr_cost[rk] * (1 + idle_factor), all_of(ires_pays[u][rk] for u in upns if rk in ires_pays[u]))) for rk in gr_ops), key=lambda t: (-amount(t[2]), -t[1]))
                 g["mdetail"] = mdet
                 g["member_ops"] = sum(m["ops"] for m in mdet)
-                g["member_cost"] = or_unknown(sum(m["cost"] or 0 for m in mdet), (rk[0] for rk in gr_ops))
+                g["member_cost"] = work_cost(sum(amount(m["cost"]) for m in mdet), all_of(ires_pays[u][rk] for u in upns for rk in gr_ops if rk in ires_pays[u]))
                 g["active"] = len(mdet)
             else:
                 g["n_members"] = g["active"] = g["member_ops"] = g["member_cost"] = g["new"] = None
                 g["res"] = g["mdetail"] = None
-        grp_list = sorted([g for g in grp.values() if not g["technical"]], key=lambda g: (-(g["member_cost"] or 0), -(g["exposure"] or 0), g["name"].lower()))
+        grp_list = sorted([g for g in grp.values() if not g["technical"]], key=lambda g: (-amount(g["member_cost"]), -amount(g["exposure"]), g["name"].lower()))
         grp_tech = [g for g in grp.values() if g["technical"]]
         # Without its members, a group that can run Spark where it was not read could have anybody in it.
         any_member = any(g["blind"] and g["members"] is None and not g["technical"] for g in grp.values())
@@ -2367,9 +2438,9 @@ def main(operation: str = "report", period: str = "last_30d", identities: str = 
             ops = sum(ires_ops[upn][rk] for rk in own)
             new = bool(p_["created"] and win0 <= p_["created"] < win1)
             people_list.append({"k": upn, "via": sorted(p_["via"], key=lambda v: (v != "direct", v.lower())), "n_ws": len(p_["ws"]), "n_items": len(p_["items"]),
-                                "ops": ops, "cost": or_unknown(sum(ires_cost[upn][rk] for rk in own) * (1 + idle_factor), (rk[0] for rk in own)),
+                                "ops": ops, "cost": work_cost(sum(ires_cost[upn][rk] for rk in own) * (1 + idle_factor), all_of(ires_pays[upn][rk] for rk in own)),
                                 "last": max((ires_last[upn][rk] for rk in own if rk in ires_last[upn]), default=None), "new": new,
-                                "top": [(rk, ires_ops[upn][rk], or_unknown(ires_cost[upn][rk] * (1 + idle_factor), rk[:1]))
+                                "top": [(rk, ires_ops[upn][rk], work_cost(ires_cost[upn][rk] * (1 + idle_factor), ires_pays[upn][rk]))
                                         for rk in sorted(own, key=lambda rk: (-ires_cost[upn][rk], -ires_ops[upn][rk]))[:3]],
                                 "created": p_["created"], "blind": p_["blind"] or any_member})
         people_list.sort(key=lambda r: (r["ops"] == 0, -r["ops"], r["k"]))
@@ -2880,7 +2951,8 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         asks = []  # who has to approve what: for the verdict, and in one sentence for the summary
         subscription_owner = {"name": "Subscription owner", "source": "or its User Access Administrator"}
         if need_fabric:
-            asks.append(("Fabric administrator", f"approve the agent identity (step {guide_step} of the guide)", "A <b>Fabric administrator</b> has to approve the agent identity."))
+            if not cost_ok:
+                asks.append(("Fabric administrator", f"approve the agent identity (step {guide_step} of the guide)", "A <b>Fabric administrator</b> has to approve the agent identity."))
             denied = [v for k, v in sources.items() if v.get("status") == "denied" and k not in ("subscriptions", "arm", "activity_log", "cost", "cost_monthly", "sub_costs", "group_members")]
             codes = and_list([str(code) for code in sorted({v["http"] for v in denied if v.get("http")})])
             act("access", "Approve the agent identity in Microsoft Fabric",
@@ -2939,11 +3011,11 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                 f"{pc(s0['peak_load'], 0)} of an {s0['sku']}. Averages hide short peaks: check them in the Capacity Metrics app before you change the size.",
                 f"Billed CU-hours minus Compute Pool CU-hours, over {fn(on_billed_hours, 1)} hours with cost",
                 "Cost Management", s0["save_month"], "/month", "scenario, to check", focus_owner)
-        for n in [n for n in nb_list if n["sched"] >= 3][:2]:
+        for n in [n for n in nb_list if n["sched"] >= 3 and n["pays"] != {"none"}][:2]:
             act("review", f"Review how often “{n['item']}” runs",
                 f"{count(n['sched'], 'scheduled run')} and {fn(n['run'] / 3600, 1)} h of Spark, {pc(n['share'], 0)} of all Spark time. The capacity cannot be paused while it runs.",
                 f"Workspace {ws_label(n['ws'])}; first run {moment(n['first'])}, last run {moment(n['last'])} UTC",
-                "Spark sessions and Spark meter", n["cost"] or None, "", "Spark cost in the period", owner_in([n["ws"]]))
+                "Spark sessions and Spark meter", amount(n["cost"]) or None, "", "Spark cost in the period", owner_in([n["ws"]]))
         for c in paused_empty:
             if c["hourly_if_on"]:
                 act("risk", f"Decide what to do with the paused capacity {c['name']} ({c['sku']})",
@@ -2953,7 +3025,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             wasted = sum(x["run"] for x in livy_failed)
             act("review", f"Review {count(len(livy_failed), 'failed Spark session')}", f"{'It' if len(livy_failed) == 1 else 'They'} used {fn(wasted / 3600, 1)} h of Spark.",
                 ", ".join(sorted({x["item"] for x in livy_failed}))[:240], "Spark sessions",
-                (spark_cost * sum(x["run"] for x in livy_failed if x["ws"] not in off_bill) / billed_s or None) if billed_s else None, "", "Spark cost in the period", owner_in(x["ws"] for x in livy_failed))
+                spark_part(Counter({rid: sum(x["run"] for x in livy_failed if x["pay"] == "bill" and x["rid"] == rid) for rid in spark_run})) or None, "", "Spark cost in the period", owner_in(x["ws"] for x in livy_failed))
         ai_cost = cat_cost.get("ai", 0.0)
         cop_set = next((r for r in ts_rows if "copilot capacities" in (r["title"] or "").lower()), None)
         if ai_cost > 0:
@@ -3176,21 +3248,39 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
 
         drv_top = {}
         for cat in DRIVER:
-            w = drv.get(cat) or Counter()
+            w = Counter()
+            for (rid, c), use in drv.items():
+                for ws, v in use.items() if c == cat else ():
+                    w[ws] += cap_cat[rid][cat] * v / drv_tot[rid, cat]
             if sum(w.values()):
                 drv_top[cat] = [(ws_label(k), v / sum(w.values())) for k, v in w.most_common(3)]
         item_by_cat = defaultdict(Counter)
         for e in work_ev:
-            if e["it"] and e["ws"] not in off_bill:
+            if e["it"] and e["pay"] == "bill":
                 item_by_cat[e["cat"]][e["it"]] += 1
         for x in livy:
-            if x["ws"] not in off_bill:
+            if x["pay"] == "bill":
                 item_by_cat["spark"][x["item"]] += x["run"]
 
-        no_cost_there = f"The cost of {count(len(off_bill), 'workspace')} on {cost_without} is not known: {its} bill was not read."
+        # Work and workspaces that take no part of this bill.
+        unread_caps = [c for c in pbi_caps if cost_ok and pays_of.get((c.get("id") or "").lower(), ("", ""))[0] == "other" and (c.get("id") or "").lower() in ws_cap.values()]
+        unread_ws = sum(ws_cap[w] in {(c.get("id") or "").lower() for c in unread_caps} for w in ws_cap)
+        no_cost_there = f"The cost of {count(unread_ws, 'workspace')} on {caps_text(unread_caps)} is not known: {'its' if len(unread_caps) == 1 else 'their'} bill was not read." if unread_caps else ""
+        unpaid_ops, unpaid_runs = sum(e["pay"] == "none" for e in work_ev), sum(x["pay"] == "none" for x in livy)
+        no_longer = "a capacity that Fabric no longer lists"
+        far_ops, gone_ops = (Counter(capacity_of(x["at"])[1] for x in work_ev + livy if x["pay"] == pay and not capacity_of(x["at"])[0]) for pay in ("other", "gone"))
+        named = lambda ops: and_list([n for n in ops if n][:3] + (["others"] if "" in ops and len(ops) > 1 or len(ops) > 3 else [])) if any(ops) else ""
+        no_part = []
+        if unpaid_ops or unpaid_runs:
+            no_part.append(f"{and_list([count(n, word) for n, word in ((unpaid_ops, 'operation'), (unpaid_runs, 'Spark session')) if n])} did not run on a paid capacity, so no part of the cost goes to that work.")
+        if far_ops:
+            no_part.append(f"{count(sum(far_ops.values()), 'operation')} ran on {named(far_ops) or 'a capacity'}{', which is' if named(far_ops) and len(far_ops) == 1 else ', which are' if named(far_ops) else ' that is'} not in this bill.")
+        if gone_ops:
+            no_part.append(f"{count(sum(gone_ops.values()), 'operation')} ran on {no_longer if len(gone_ops) == 1 else 'capacities that Fabric no longer lists'}{f' ({named(gone_ops)})' if named(gone_ops) else ''}, so {'its' if len(gone_ops) == 1 else 'their'} cost is not allocated.")
+        no_part = " ".join(no_part) if cost_ok else ""
 
         def cash(value):
-            return money(value) if cost_ok and value is not None else "—"
+            return "—" if not cost_ok or value is None else value if value == NOT_PAID else money(value)
 
         # The chargeback is shown in cents that add up exactly to the billed total (largest remainder, at most one cent per row).
         extra_rows = []
@@ -3202,12 +3292,19 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         spark_bias = (f"Spark was not read in {count(blind_ws, 'other workspace')} of this capacity, so the whole Spark cost is shared among the workspaces that were read. Their part may be too high."
                       if blind_ws and livy_total_s and spark_cost > 0.005 else "")
         no_signal = lambda c: "no use was recorded" if (spark_read if c == "spark" else use_read) else "the use was not read"
-        if idle_cost > 0.005 and not direct_total:
+        if idle_unshared > 0.005:
             # Without any use to share it, the unused capacity belongs to nobody.
-            extra_rows.append(["Capacity on without use, not shared: " + no_signal("idle"), idle_cost])
-            residual -= idle_cost
+            extra_rows.append(["Capacity on without use, not shared: " + no_signal("idle"), idle_unshared])
+            residual -= idle_unshared
         if no_ws_cost > 0.005:
             extra_rows.append(["Operations without a workspace in the event", no_ws_cost])
+        gone_cost = Counter()
+        for rid in gone_rids:
+            gone_cost[rid.rsplit("/", 1)[-1]] += cap_cost[rid]
+        for name, v in gone_cost.items():
+            residual -= v
+            if v > 0.005:
+                extra_rows.append([f"{name}, {no_longer}", v])
         if abs(residual) > 0.005:
             extra_rows.append(["Workspaces deleted or not in the inventory" if was_read("workspaces") else "Workspaces without a name: the list was not read", residual])
         for c, v in unassigned.most_common():
@@ -3225,7 +3322,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             r["idle_c"] = round(r["total_c"] - r["direct_c"], 2)
         for row, value in zip(extra_rows, cents[len(cb):]):
             row.append(value / 100)
-        for g in [g for g in grp_list if g["exposure"] is not None]:
+        for g in [g for g in grp_list if g["exposure"] not in (None, NOT_PAID)]:
             g["exposure"] += sum(cb_by_id[w]["total_c"] - cb_by_id[w]["total"] for w in g["ws"] if w in cb_by_id)
         cb_sum_c = round(sum(r["total_c"] for r in cb), 2)
 
@@ -3278,7 +3375,9 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         log_read = (sources.get("activity_log") or {}).get("status") == "ok"  # then, without hours on, what is missing is the capacity
         if cost_ok:
             lead.append(f"{'In this simulation, ' if simulated else ''}Microsoft Fabric cost <b>{money(total_cost)}</b> in the last {days_n} closed days"
-                        + (f", <b>without {E(cost_without)}</b>: {not_read_why}" if cost_without else "") + ".")
+                        + (f", <b>without {E(cost_without)}</b>: {not_read_why}" if cost_without else f" in {read_subs}" if more_caps else "") + ".")
+            if more_caps:
+                lead.append("<b>Other capacities are not known</b>: " + ("a <b>Fabric administrator</b> has to approve the agent identity first." if fabric_denied else "Fabric did not give their list."))
             if focus_cu and cu_billed:
                 used = f"{'only ' if util_all < 0.6 else ''}<b>{pc(util_all, 0)}</b> of what was paid for in that time."
                 lead.append(f"The {E(focus_sku)} capacity was on for <b>{fn(on_hours, 0)} hours</b> ({pc(uptime, 0)} of the time), and work used {used}" if hours_known else
@@ -3310,9 +3409,9 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             v_cls, v_word, v_line = "review", "Partial view", "The cost of the period is not known yet." if bill_gap else "The billed cost could not be read in this run."
         else:
             v_cls, v_word = (("action", "Action required") if idle_pct >= 0.5 else
-                             ("review", "Review recommended") if idle_pct >= 0.2 or headline_save >= 1 or n_kind.get("risk") else ("review", "Partial view") if cost_without else ("ok", "On track"))
+                             ("review", "Review recommended") if idle_pct >= 0.2 or headline_save >= 1 or n_kind.get("risk") else ("review", "Partial view") if cost_without or more_caps else ("ok", "On track"))
             v_line = (f"<b>{pc(idle_pct, 0)}</b> of the cost {'that was read ' if cost_without else ''}is capacity that was on and that no work used." if crow else "There was no Fabric cost in the period.") + (
-                f" The cost of <b>{E(cost_without)}</b> is missing." if cost_without else "")
+                f" The cost of <b>{E(cost_without)}</b> is missing." if cost_without else " Other capacities are not known." if more_caps else "")
         v_more = (f"<b>{count(len(actions), 'proposed action')}</b>: " + ", ".join(count(n_kind[k], *kind_words[k]) for k in kind_words if n_kind.get(k)) + ".") if actions else "No actions were found with the data that was read." if partial else "No actions were found."
         parts_of_cost = [("Used by work", consumption_cost, "var(--main)"), ("On without use", idle_cost, CATS["idle"][1]), ("Storage", stor, CATS["storage"][1])]
         dist = ""
@@ -3327,7 +3426,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
 
         # What may still move is said next to the figure.
         cost_note = "; ".join(f"{dlabel(x['date'])} shows {pc(x['share'], 0)} of what its hours on explain, so the total can " + ("go down" if x["share"] > 1 else "go up") for x in unsettled) or f"The last {SETTLE_DAYS} days can still change"
-        kpis = [kpi(fn(total_cost, 2), E(CUR), "Cost of the period", E((f"Without {cost_without}. " if cost_without else "") + cost_note) if crow else "No Fabric cost") if cost_ok else
+        kpis = [kpi(fn(total_cost, 2), E(CUR), "Cost of the period", E((f"Without {cost_without}. " if cost_without else f"Only in {read_subs}. " if more_caps else "") + cost_note) if crow else "No Fabric cost") if cost_ok else
                 kpi("—", "", "Cost of the period", cost_short),
                 kpi(fn(on_hours, 1), "h", "Hours on", f"of {fn(win_hours)} h ({pc(uptime, 0)} of the time)") if hours_known else kpi("—", "", "Hours on", "No capacity was found" if log_read else "The agent cannot read any subscription" if no_subs else "The Activity Log was not read completely"),
                 kpi(pc(util_all, 0), "", "Capacity used while on", f"{fn(cu_consumed)} of {fn(cu_billed)} billed CU-hours did work") if cost_ok and cu_billed else
@@ -3340,7 +3439,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         simulated_text = f"Simulated data as of {dmon(gen, ' %Y')}" if demo else "Simulated data (test replay)"
         meta = [f'<span class="sim">{simulated_text}</span>' if simulated else "<span>Live data</span>",
                 '<span class="warn">Partial coverage</span>' if partial else "", f"<span>{period_dates} · {days_n} days</span>",
-                f"<span>{'Capacity' if cost_without else 'Main capacity'} {E(focus_name)}{' (' + E(focus_sku) + ')' if focus_sku else ''}</span>" if focus_rid else "",
+                f"<span>{'Capacity' if cost_without or more_caps else 'Main capacity'} {E(focus_name)}{' (' + E(focus_sku) + ')' if focus_sku else ''}</span>" if focus_rid else "",
                 f"<span>{ok_src} of {len(checks)} sources {'simulated' if simulated else 'read'} completely</span>", f"<span>{'People visible' if show_ids else 'People masked'}</span>",
                 f'<span class="m-gen">Generated {dmon(made, " %Y %H:%M")} UTC</span>']
         nav = [("actions", "Actions", len(actions)), ("costs", "Costs", None), ("changes", "Why it changed", None), ("usage", "Hours on", None), ("consumers", "Who uses it", None), ("chargeback", "Chargeback", None),
@@ -3357,9 +3456,9 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             body.append(note(f"<b>Read-only. Not an invoice.</b> {E(scope_summary)}."))
         unread = len(missing_dates)
         if fabric_off:
-            if not asks:  # if not, the first action says it
+            if cost_ok:
                 body.append(note("<b>Fabric denied access to the agent identity.</b> " + ("This report has the billed cost, the hours on, the reservation and the size. " if cost_ok and hours_known else "")
-                                 + f"Who uses Fabric, the chargeback, the pause saving and the governance are not known yet. {how_to_fix}", True))
+                                 + f"Who uses Fabric, the chargeback, the pause saving and the governance are not known yet. {see_fix}", True))
         elif not use_read:
             body.append(note(f"<b>The Fabric activity was not read.</b> Who uses Fabric, the chargeback and the pause saving need it. No day is treated as idle. {how_to_fix}", True))
         elif missing_dates:
@@ -3410,7 +3509,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         if not cost_ok:
             body.append(section("costs", "Where the money goes", "Cost by meter, by day and by month.", note(f"<b>This section needs the billed cost.</b> {E(cost_why)}", True)))
         else:
-            lag = (f" It does not include {E(cost_without)}." if cost_without else "") + (f" {E(sentence(cost_note))}" if crow else "")
+            lag = (f" It does not include {E(cost_without)}." if cost_without else f" Only in {read_subs}: other capacities are not known." if more_caps else "") + (f" {E(sentence(cost_note))}" if crow else "")
             by_cat = []
             for c in cat_order:
                 tops = drv_top.get(c)
@@ -3551,7 +3650,8 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                             + ("People are shown because you asked for it." if show_ids else "People are masked."), who))
 
         # ---------------------------------------------------------------- chargeback
-        cb_zero = [r["name"] for r in cb if r["total"] < 0.005 and r["id"] not in off_bill]
+        cb_zero = [r["name"] for r in cb if r["total"] < 0.005 and r["pays"] in ({"bill"}, {"bill", "none"})]
+        cb_free = [r["name"] for r in cb if r["pays"] == {"none"}]
         cbrows, charged = [], [r for r in cb if r["total"] >= 0.005]
         cb_shown, cb_rest = (charged, []) if len(charged) <= 120 else (charged[:100], charged[100:])
         for r in cb_shown:
@@ -3560,27 +3660,35 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                            num(r["events"]) if use_read else "—", num(r["ai"]) if use_read else "—", hours_cell(spark_hours(r["spark_h"], r["id"] in allowed)), num(r["direct"], money(r["direct_c"])), num(r["idle"], money(r["idle_c"])), num(r["total"], f"<b>{money(r['total_c'])}</b>"),
                            num(r["total"] / total_cost if total_cost else 0, pc(r["total"] / total_cost if total_cost else 0))))
         nbrows = [(name_cell(n["item"], E(ws_label(n["ws"]))), num(n["sessions"]), num(n["sched"]), num(n["failed"], pill("warn", str(n["failed"])) if n["failed"] else "0"), num(n["run"], f"{fn(n['run'] / 3600, 1)} h"),
-                   num(n["share"], pc(n["share"], 0)), num(n["cost"] or 0.0, cash(n["cost"])), seen_at(n["last"])) for n in nb_list[:15]]
-        if cost_ok and not direct_total:
-            why_not = f"All the recorded use is in the workspaces of {E(cost_without)}, and its bill was not read." if any(x["ws"] in off_bill for x in work_ev + livy) else "No use was recorded on the days that were read." if use_read and spark_read else "The chargeback shares each meter by its recorded use, and the use was not read."
-            cb_block = note(f"<b>No cost could be allocated to a workspace.</b> {why_not} The whole cost of the period, {money(total_c)}, stays as not allocated." + ("" if use_read and spark_read else f" {see_fix}"), True)
+                   num(n["share"], pc(n["share"], 0)), num(amount(n["cost"]), cash(n["cost"])), seen_at(n["last"])) for n in nb_list[:15]]
+        if cost_ok and not total_c:
+            cb_block = note(f"<b>The cost of the period is {money(0)}, so there is nothing to allocate.</b>")
+        elif cost_ok and not direct_total:
+            why_not = ("The chargeback shares each meter by its recorded use, and the use was not read." if not (use_read and spark_read) else "No use was recorded on the days that were read." if not (work_ev or livy) else
+                       "No recorded use matches the meters of this bill." if any(x["pay"] == "bill" for x in work_ev + livy) else "None of the recorded use ran on a capacity of this bill.")
+            cb_block = note(f"<b>No cost could be allocated to a workspace.</b> {why_not} The whole cost of the period, {money(total_c)}, stays as not allocated." + (f" {E(no_part)}" if no_part else "") + ("" if use_read and spark_read else f" {see_fix}"), True)
         elif cost_ok:
             foot = [((f"{len(cb_rest)} more workspaces: the CSV file has all of them", fn(sum(r["events"] for r in cb_rest)) if use_read else "—", "", "", money(sum(r["direct_c"] for r in cb_rest)), money(sum(r["idle_c"] for r in cb_rest)),
                       money(sum(r["total_c"] for r in cb_rest)), pc(sum(r["total"] for r in cb_rest) / total_cost if total_cost else 0)), False)] if cb_rest else []
             foot += [((E(n), "", "", "", "", "", money(v), pc(exact_v / total_cost if total_cost else 0)), False) for n, exact_v, v in extra_rows] + [(("Total", "", "", "", "", "", money(total_c), "100%"), True)]
+            several = "" if sum(cost > 0.005 and rid not in gone_rids for rid, cost in cap_cost.items()) < 2 else "The bill of each capacity is shared only among the work that ran on it."
             rules = '<ul class="plain how">' + "".join(f"<li>{cat_sw(c)}<b>{E(CATS[c][0])}</b> ({money(cat_cost[c])}): {'by ' + d if drv_top.get(c) else 'not shared, ' + no_signal(c)}.</li>" for c, d in DRIVER.items() if cat_cost.get(c, 0) > 0.005)
             rules += (f"<li>{cat_sw('idle')}<b>{E(CATS['idle'][0])}</b> ({money(idle_cost)}): in proportion to the direct cost of each workspace.</li>"
                       f"<li>{cat_sw('storage')}<b>Storage, OneLake transactions and other meters</b>: shared platform cost. There is not enough evidence to link them to one workspace.</li></ul>")
             recon = tiles([("Workspaces", money(cb_sum_c), "allocated by the model"), ("Not allocated", money(round(total_c - cb_sum_c, 2)), "shared or without a workspace"), ("Total cost", money(total_c), f"billed in the period, without {E(cost_without)}" if cost_without else "billed in the period")], " auto one")
-            cb_block = ((note(f"<b>{E(no_cost_there)}</b> The work done there takes no part of the cost below.", True) if off_bill else "")
+            cb_block = ((note(f"<b>{E(no_cost_there)}</b> The work done there takes no part of the cost below.", True) if unread_caps else "")
                         + (note(f"<b>Part of the activity is not known.</b> {split_days}", True) if split_days else "")
                         + (note(f"<b>Part of Spark is not known.</b> {spark_bias} Give the agent identity the Viewer role on every workspace of the capacity.", True) if spark_bias else "")
-                        + f'<div class="g2">{card("How each cost is allocated", rules)}{card("Reconciliation", recon + "<p class=tx>The model does not measure the exact CU of each person or workspace. To check individual use, open the Capacity Metrics app.</p>")}</div>'
+                        + f'<div class="g2">{card("How each cost is allocated", rules, several)}{card("Reconciliation", recon + "<p class=tx>The model does not measure the exact CU of each person or workspace. To check individual use, open the Capacity Metrics app.</p>")}</div>'
                         + card("Chargeback", table([("Workspace", "t"), ("Operations", "n"), ("AI requests", "n"), ("Spark", "n"), ("Direct cost", "n"), ("Unused share", "n"), ("Total", "n"), ("Share", "n")], cbrows, foot, "No cost could be allocated to a workspace.", page=25),
-                               "Direct cost is the cost of the work done in the workspace. Unused share is its part of the capacity that was on without use. The small bar shows the types of use.",
+                               "Direct cost is the cost of the work done in the workspace. Unused share is its part of the capacity that was on without use. The small bar shows the types of use."
+                               + (" The capacity under each name is the one of today: work that ran on another one before takes its part of that other bill." if any(r["total"] >= 0.005 and pays_of[ws_cap.get(r["id"])][0] != "bill" for r in cb) else ""),
                                '<button class="btn" type="button" data-csv="csv-chargeback" data-name="fabric-chargeback-by-workspace.csv">Download chargeback CSV</button>', " mt"))
-            if cb_zero:
-                cb_block += f'<p class="sm" style="margin:12px 4px 0"><b>{count(len(cb_zero), "workspace")} without allocated cost in the period:</b> {E(", ".join(sorted(cb_zero, key=str.lower)[:40]))}{f" and {len(cb_zero) - 40} more" if len(cb_zero) > 40 else ""}.</p>'
+            for listed_, text_ in ((cb_zero, "without allocated cost in the period"), (cb_free, NOT_PAID)):
+                if listed_:
+                    cb_block += f'<p class="sm" style="margin:12px 4px 0"><b>{count(len(listed_), "workspace")} {text_}:</b> {E(", ".join(sorted(listed_, key=str.lower)[:40]))}{f" and {len(listed_) - 40} more" if len(listed_) > 40 else ""}.</p>'
+            if no_part:
+                cb_block += f'<p class="sm" style="margin:12px 4px 0">{E(no_part)}</p>'
         else:
             cb_block = note(f"<b>The cost is not known, so there is nothing to allocate.</b> {E(cost_why)}" + (" “Who uses it” shows the activity that was read." if use_read else ""), True)
         body.append(section("chargeback", "Chargeback by workspace", "A model, not an invoice. Each meter is allocated with the best usage signal available, and the workspaces plus the part that is not allocated add up to the cost of the period.",
@@ -3602,15 +3710,15 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                 grows.append((name_cell(g["name"]), first(scope, 8),
                               ((f'{g["active"]} of {g["n_members"]}' + (f'<span class="sm">{count(g["new"], "new account")}</span>' if g["new"] else "")) if known else "—", g["active"] if known else -1),
                               (fn(g["member_ops"] if known else g["item_ops"]) + f'<span class="sm">{"by its members" if known else "on what it can open"}</span>', g["member_ops"] if known else g["item_ops"]),
-                              num(g["member_cost"] or 0, cash(g["member_cost"]) + (f'<span class="sm">without Spark in {count(g["blind"], "workspace")}</span>' if g["blind"] else "")), num(g["exposure"] or 0.0, cash(g["exposure"]))))
+                              num(amount(g["member_cost"]) or 0, cash(g["member_cost"]) + (f'<span class="sm">without Spark in {count(g["blind"], "workspace")}</span>' if g["blind"] else "")), num(amount(g["exposure"]), cash(g["exposure"]))))
                 if g.get("res") is None:
                     continue
-                head = f'<summary><b>{E(g["name"])}</b> · {g["active"]} of {count(g["n_members"], "member")} with recorded activity' + (f' · {"cost not known" if g["member_cost"] is None else money(g["member_cost"])}' if cost_ok else "") + "</summary>"
+                head = f'<summary><b>{E(g["name"])}</b> · {g["active"]} of {count(g["n_members"], "member")} with recorded activity' + (f' · {"cost not known" if g["member_cost"] is None else cash(g["member_cost"])}' if cost_ok else "") + "</summary>"
                 if g["res"]:
                     inner = ("<h3>Resources its members used</h3>" + table([("Item", "t"), ("Workspace", "t"), ("Operations", "n"), ("Cost", "n")],
-                                                                          [(name_cell(rk[1]), E(ws_label(rk[0])), num(o), num(c or 0.0, cash(c))) for rk, o, c in g["res"][:12]])
+                                                                          [(name_cell(rk[1]), E(ws_label(rk[0])), num(o), num(amount(c), cash(c))) for rk, o, c in g["res"][:12]])
                              + '<h3 class="gap">Use by member</h3>' + table([("Person", "t"), ("Operations", "n"), ("Cost", "n"), ("Resources used", "w")],
-                                                                             [(name_cell(plabel(m["k"])), num(m["ops"]), num(m["cost"] or 0.0, cash(m["cost"])), resources(m["top"], True)) for m in g["mdetail"][:25]])
+                                                                             [(name_cell(plabel(m["k"])), num(m["ops"]), num(amount(m["cost"]), cash(m["cost"])), resources(m["top"], True)) for m in g["mdetail"][:25]])
                              + (f'<p class="sm">The 25 members with the highest use, of {len(g["mdetail"])}.</p>' if len(g["mdetail"]) > 25 else ""))
                 else:
                     inner = '<p class="muted">No recorded activity of its members on these resources. Check the coverage.</p>'
@@ -3620,7 +3728,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                 state = pill("ok", "Active") if r["ops"] else pill("warn", "No recorded activity") if absence_ok and not r["blind"] else pill("neutral", "Not known")
                 arows.append((name_cell(plabel(r["k"])), first([tag("Direct" if v == "direct" else v) for v in r["via"]], 5),
                               num(r["n_ws"] + r["n_items"], "<br>".join(x for x in (count(r["n_ws"], "workspace") if r["n_ws"] else "", count(r["n_items"], "shared item") if r["n_items"] else "") if x)), num(r["ops"]),
-                              num(r["cost"] or 0.0, cash(r["cost"])), resources(r["top"]), seen_at(r["last"]), state + (" " + pill("info", "New") if r["new"] else "")))
+                              num(amount(r["cost"]), cash(r["cost"])), resources(r["top"]), seen_at(r["last"]), state + (" " + pill("info", "New") if r["new"] else "")))
             if "group_members" in left_out_sources:
                 members_note = note("<b>Who belongs to each group is not read.</b> " + ("It is turned off in the configuration of the tool." if gm_src.get("status") == "disabled" else
                                     "It is optional: it needs two read permissions in Microsoft Graph (step 2b of the guide). Without them, the use of each group is not known."))
@@ -3635,12 +3743,12 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
                                 ("New accounts", str(len(new_people)) if members_known else "—", "created in the period" if members_known else "Needs the members of the groups")])
                          + members_note + card("Use by group", table([("Group", "t"), ("Scope and role", "w"), ("Active members", "n"), ("Operations", "n"), ("Cost of its use", "n"), ("Cost of what it can open", "n")], grows,
                                                                      empty="No groups were found in the workspaces that were read.", cls=" fit") + technical,
-                                               "Costs include the share of unused capacity. A person can belong to several groups, so never add these columns up. “Cost of what it can open” is not use: it is the cost of all the resources of the group." + (f" {E(no_cost_there)}" if off_bill else "")
+                                               "Costs include the share of unused capacity. A person can belong to several groups, so never add these columns up. “Cost of what it can open” is not use: it is the cost of all the resources of the group." + (f" {E(no_cost_there)}" if unread_caps else "")
                                                + (f" The first {gmax} of {len(grp_list)} groups: the JSON file has all of them." if len(grp_list) > gmax else ""))
                          + (card("Detail by group", "".join(gdet), "Open a group to see the resources that its members used and the use of each member.", cls=" mt") if gdet else "")
                          + card("People with access", table([("Person", "t"), ("Access through", "x"), ("Scope", "n"), ("Operations", "n"), ("Cost of their use", "n"), ("Resources", "w"), ("Last (UTC)", "t"), ("Status", "x")], arows,
                                                             empty="No people were found in the workspaces that were read.", page=12, cls=" slim fit"),
-                                "No recorded activity does not prove that an access is not needed." + (f" {E(no_cost_there)}" if off_bill else "") + (f" The first {pmax} of {len(people_list)}." if len(people_list) > pmax else ""), cls=" mt"))
+                                "No recorded activity does not prove that an access is not needed." + (f" {E(no_cost_there)}" if unread_caps else "") + (f" The first {pmax} of {len(people_list)}." if len(people_list) > pmax else ""), cls=" mt"))
         else:
             acc_block = note(f"<b>The access was not read.</b> The groups and people with access are not known: this does not mean that nobody has access. {see_fix}", True)
         items_note = (sources.get("access_items") or {}).get("note") if acc_ok else ""
@@ -3810,7 +3918,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         cats_cb = [c for c in cat_order if c in DRIVER]
         share_of = lambda v: dec(v / total_cost * 100 if total_cost else 0, 2)
         cb_csv = csv_text(["workspace", "workspace_id", "capacity", "sku", "items", "operations", "ai_requests", "spark_hours"] + [f"cost_{c}" for c in cats_cb] + ["direct_cost", "unused_capacity_share", "total", "percentage", "currency"],
-                          [[r["name"], r["id"], r["cap"], r["sku"], r["items"], r["events"] if use_read else "", r["ai"] if use_read else "", "" if spark_hours(r["spark_h"], r["id"] in allowed) is None else dec(r["spark_h"], 2)] + [dec(r["by_cat"].get(c, 0)) if cost_ok and r["id"] not in off_bill else "" for c in cats_cb] + ([dec(r["direct"]), dec(r["idle"]), dec(r["total"]), share_of(r["total"])] if cost_ok and r["id"] not in off_bill else [""] * 4) + [CUR] for r in cb]
+                          [[r["name"], r["id"], r["cap"], r["sku"], r["items"], r["events"] if use_read else "", r["ai"] if use_read else "", "" if spark_hours(r["spark_h"], r["id"] in allowed) is None else dec(r["spark_h"], 2)] + [dec(r["by_cat"].get(c, 0)) if cost_ok and work_cost(r["total"], r["pays"]) is not None else "" for c in cats_cb] + ([dec(r["direct"]), dec(r["idle"]), dec(r["total"]), share_of(r["total"])] if cost_ok and work_cost(r["total"], r["pays"]) is not None else [""] * 4) + [CUR] for r in cb]
                           + [[n] + [""] * (7 + len(cats_cb)) + [dec(v), "", dec(v), share_of(v), CUR] for n, v, _ in extra_rows if cost_ok])
         cap_nm = {rid: (c.get("name") or rid.rsplit("/", 1)[-1]) for rid, c in cap_by_rid.items()}
         mt_csv = csv_text(["date", "capacity", "meter", "type_of_use", "quantity", "cost", "currency"],
@@ -3849,6 +3957,10 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
         def r2_or_none(v):
             return None if v is None else r2(v)
 
+        def use_cost(value, key="cost"):
+            """The cost of some use in the JSON. Instead of a number, the reason when it did not run on a paid capacity."""
+            return {key: None if not cost_ok or value in (None, NOT_PAID) else r2(value), **({f"{key}_note": NOT_PAID} if cost_ok and value == NOT_PAID else {})}
+
         def percent(v):
             """Share of the cost, with the same decimals as the page."""
             return round(v / total_cost * 100, 1) if total_cost else None
@@ -3860,7 +3972,7 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             "status": "partial" if partial else "ok", "data_mode": data_mode, "tool": TOOL_NAME, "version": TOOL_VERSION, "optional_sources_not_read": left_out_sources,
             "note": f"{simulated_text}. {DEMO_NOTE}" if demo else "Simulated data from a test replay." if simulated else "Analysis of live data. It is not an invoice.",
             "auth_mode": raw.get("auth_mode", AUTH_MODE), "generated_utc": made.strftime("%Y-%m-%dT%H:%M:%SZ"), "period": period_label,
-            "window_utc": [win0.strftime("%Y-%m-%d"), win1.strftime("%Y-%m-%d")], "window_end_exclusive": True, "window_hours": win_hours, "currency": CUR, "cost_without": cost_without if cost_ok and cost_without else None, "identities": "visible" if show_ids else "masked",
+            "window_utc": [win0.strftime("%Y-%m-%d"), win1.strftime("%Y-%m-%d")], "window_end_exclusive": True, "window_hours": win_hours, "currency": CUR, "cost_without": cost_without if cost_ok and cost_without else "other capacities: they are not known, because Fabric has not given their list" if more_caps else None, "identities": "visible" if show_ids else "masked",
             "settled_through": iso(settled_day), "cost_note": cost_note if cost_ok and crow else None, "days_to_watch": [{"date": iso(x["date"]), "share_of_expected_pct": round(x["share"] * 100), "cost": r2(x["cost"])} for x in unsettled],
             "change": None if not change else {"summary": change_text(), "days_compared": len(settled_days), "from": iso(settled_days[0]), "to": iso(settled_days[-1]), "before_from": iso(before_days[0]), "before_to": iso(before_days[-1]),
                                                "cost": r2(change["now"]["cost"]), "cost_before": r2(change["before"]["cost"]), "delta": r2(change["delta"]), "delta_pct": round(change["pct"] * 100, 1) if change["pct"] is not None else None,
@@ -3896,21 +4008,23 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             "size_scenarios": [{"sku": s_["sku"], "avg_load_pct": round(s_["avg_load"] * 100), "peak_day_load_pct": round(s_["peak_load"] * 100), "saving_per_month": r2(s_["save_month"])} for s_ in sizes],
             "chargeback_by_workspace": [{"workspace": r["name"], "capacity": r["cap"], "operations": r["events"] if use_read else None, "ai_queries": r["ai"] if use_read else None, "spark_hours": r2_or_none(spark_hours(r["spark_h"], r["id"] in allowed)), "direct": r["direct_c"], "idle_share": r["idle_c"], "total": r["total_c"], "share_pct": percent(r["total"])} for r in cb if r["total_c"] >= 0.01] if cost_ok else None,
             "chargeback_not_assignable": {n: v for n, _, v in extra_rows} if cost_ok else None,
+            "not_in_the_chargeback": None if not cost_ok else {"operations_not_on_a_paid_capacity": unpaid_ops, "spark_sessions_not_on_a_paid_capacity": unpaid_runs, "operations_on_a_capacity_that_is_not_in_the_bill": sum(x["pay"] == "other" for x in work_ev + livy), "operations_on_a_capacity_no_longer_listed": sum(x["pay"] == "gone" for x in work_ev + livy),
+                                                              "workspaces_not_on_a_paid_capacity": cb_free},
             "access_by_group": None if not acc_ok else [{"group": g["name"], "workspaces": [ws_label(w) for w in g["ws"]], "roles": [{"workspace": ws_label(w), "role": role} for w, role in g["ws"].items()],
                                  "items": [{"item": v[0], "type": v[1], "workspace": ws_label(k[0]), "permission": v[2]} for k, v in g["items"].items()], "members": g["n_members"], "workspaces_without_spark_data": g["blind"], "active_members": g["active"], "new_members": g["new"],
-                                 "member_operations": g["member_ops"], "member_cost": r2(g["member_cost"]) if g["member_cost"] is not None and cost_ok else None, "member_scope": "operations of the group members on the workspaces and items granted to the group",
-                                 "cost_of_accessible_resources": r2_or_none(g["exposure"]) if cost_ok else None,
-                                 "resources_consumed_by_members": [{"item": rk[1], "workspace": ws_label(rk[0]), "operations": o, "cost": r2_or_none(c) if cost_ok else None} for rk, o, c in (g["res"] or [])[:15]],
-                                 "members_consumption": [{"person": plabel(m["k"]), "operations": m["ops"], "cost": r2_or_none(m["cost"]) if cost_ok else None,
-                                                          "top_resources": [{"item": rk[1], "workspace": ws_label(rk[0]), "operations": o, "cost": r2_or_none(c) if cost_ok else None} for rk, o, c in m["top"]]} for m in (g["mdetail"] or [])[:25]]} for g in grp_list],
+                                 "member_operations": g["member_ops"], **use_cost(g["member_cost"], "member_cost"), "member_scope": "operations of the group members on the workspaces and items granted to the group",
+                                 **use_cost(g["exposure"], "cost_of_accessible_resources"),
+                                 "resources_consumed_by_members": [{"item": rk[1], "workspace": ws_label(rk[0]), "operations": o, **use_cost(c)} for rk, o, c in (g["res"] or [])[:15]],
+                                 "members_consumption": [{"person": plabel(m["k"]), "operations": m["ops"], **use_cost(m["cost"]),
+                                                          "top_resources": [{"item": rk[1], "workspace": ws_label(rk[0]), "operations": o, **use_cost(c)} for rk, o, c in m["top"]]} for m in (g["mdetail"] or [])[:25]]} for g in grp_list],
             "people_with_access": {"total": len(people_list) if acc_ok else None, "without_activity": len(no_activity) if absence_ok else None, "activity_not_known": not_known if absence_ok else None, "without_activity_basis": f"in the {days_read}" if absence_ok else f"not evaluated: it needs all Spark sessions and at least {MIN_ABSENCE_DAYS} days with complete activity data",
                                    "new": len(new_people) if members_known else None, "group_membership": "read" if members_known and gm_src.get("status") == "ok" else gm_src.get("status") or "not_read",
                                    "without_activity_list": [plabel(r["k"]) for r in no_activity][:25],
-                                   "consumers": [{"person": plabel(r["k"]), "via": r["via"], "operations": r["ops"], "cost": r2_or_none(r["cost"]) if cost_ok else None,
-                                                  "top_resources": [{"item": rk[1], "workspace": ws_label(rk[0]), "operations": o, "cost": r2_or_none(c) if cost_ok else None} for rk, o, c in r["top"]]} for r in people_list if r["ops"]][:30]},
+                                   "consumers": [{"person": plabel(r["k"]), "via": r["via"], "operations": r["ops"], **use_cost(r["cost"]),
+                                                  "top_resources": [{"item": rk[1], "workspace": ws_label(rk[0]), "operations": o, **use_cost(c)} for rk, o, c in r["top"]]} for r in people_list if r["ops"]][:30]},
             "top_identities": None if not use_read and not spark_read else [{"identity": plabel(p["k"]), "kind": p["kind"], "operations": p["work"] if use_read else None, "active_days": len(p["days"]) if use_read else None, "spark_hours": r2_or_none(spark_hours(p.get("spark_h", 0))), "workspaces": [ws_label(w) for w, _ in p["ws"].most_common(3)]} for p in humans[:50]],
             "top_items": None if not use_read else [{"item": r["it"], "type": r["itt"], "workspace": ws_label(r["ws"]), "operations": r["n"], "identities": len(r["users"])} for r in top_items],
-            "spark_notebooks": None if not spark_read else [{"notebook": n["item"], "workspace": ws_label(n["ws"]), "sessions": n["sessions"], "scheduled": n["sched"], "failed": n["failed"], "hours": round(n["run"] / 3600, 2), "cost": r2_or_none(n["cost"]) if cost_ok else None} for n in nb_list[:15]],
+            "spark_notebooks": None if not spark_read else [{"notebook": n["item"], "workspace": ws_label(n["ws"]), "sessions": n["sessions"], "scheduled": n["sched"], "failed": n["failed"], "hours": round(n["run"] / 3600, 2), **use_cost(n["cost"])} for n in nb_list[:15]],
             "capacities": None if not caps_tbl and not was_read("capacities") else [{"name": c["name"], "sku": c["sku"], "state": c["state"], "workspaces": c["ws"], "items": c["items"], "cost": r2_or_none(c["cost"]) if cost_ok else None, "finding": c["finding"], "tags": c["tags"]} for c in caps_tbl],
             "failed_refreshes": None if not was_read("refreshables") else [{"item": r["name"], "workspace": r["ws"], "last": r["last"].strftime("%Y-%m-%d") if r["last"] else None, "error": r["err"]} for r in ref_failed],
             "stale_refreshes": None if not was_read("refreshables") else [{"item": r["name"], "workspace": r["ws"], "last": r["last"].strftime("%Y-%m-%d") if r["last"] else None, "days": r["age"]} for r in ref_stale],
@@ -3953,10 +4067,10 @@ table.stk .nw{white-space:normal}table.stk td{display:block;border:0;padding:0;t
             coverage["note"] = f"{cost_left_out} {other_bill}".strip()
         if left_out_sources:
             coverage["optional_not_read"] = and_list([{"onelake": "OneLake sizes", "group_members": "group members"}[key] for key in left_out_sources])
-        full["chat"] = {"settings": SETTINGS, "verdict": v_word, "summary": plain(" ".join(lead + second)), "coverage": coverage, "caution": "".join(" " + x for x in (no_cost_there if off_bill else "", split_days, spark_bias) if x), "onelake": ol_summary,
+        full["chat"] = {"settings": SETTINGS, "verdict": v_word, "summary": plain(" ".join(lead + second)), "coverage": coverage, "caution": "".join(" " + x for x in (no_cost_there, no_part, split_days, spark_bias) if x), "onelake": ol_summary,
                         "saving_basis": f"Pause one hour after the last activity. {pause_basis[:1].upper() + pause_basis[1:]}.{blind_note}" if pause_evaluable else pause_reason,
                         "pause_basis": pause_basis + "." + blind_note if pause_evaluable else pause_reason,
-                        "chargeback": {"workspaces": cb_sum_c, "total": total_c, "workspaces_without_cost": len(cb_zero) if direct_total else None} if cost_ok else None}
+                        "chargeback": {"workspaces": cb_sum_c, "total": total_c, "workspaces_without_cost": len(cb_zero) if direct_total else None, "not_paid": len(cb_free)} if cost_ok else None}
         demo_note = {"note": f"SIMULATED DATA as of {dmon(gen, ' %Y')}. {DEMO_NOTE}"} if demo else {}
         if run_mode == "summary" or view_key != "overview":
             if m_tid and not simulated and not show_ids:

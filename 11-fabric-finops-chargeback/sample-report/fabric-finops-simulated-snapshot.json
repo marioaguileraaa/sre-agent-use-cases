@@ -2,7 +2,7 @@
  "status": "ok",
  "data_mode": "synthetic",
  "tool": "generate-fabric-chargeback-report",
- "version": "6.4",
+ "version": "6.5",
  "optional_sources_not_read": [],
  "note": "Simulated data as of 18 Dec 2026. This demo includes the two optional sources: OneLake sizes and the members of each group.",
  "auth_mode": "none (simulated data)",
@@ -1032,6 +1032,16 @@
   "Shared platform cost: OneLake storage": 138.32,
   "Shared platform cost: OneLake transactions": 62.63
  },
+ "not_in_the_chargeback": {
+  "operations_not_on_a_paid_capacity": 76,
+  "spark_sessions_not_on_a_paid_capacity": 0,
+  "operations_on_a_capacity_that_is_not_in_the_bill": 0,
+  "operations_on_a_capacity_no_longer_listed": 0,
+  "workspaces_not_on_a_paid_capacity": [
+   "Data Science Sandbox",
+   "Microsoft Fabric Capacity Metrics"
+  ]
+ },
  "access_by_group": [
   {
    "group": "Data engineering",
@@ -1149,7 +1159,8 @@
      "item": "Demand forecast experiment",
      "workspace": "Data Science Sandbox",
      "operations": 76,
-     "cost": 0.0
+     "cost": null,
+     "cost_note": "not on a paid capacity"
     }
    ],
    "members_consumption": [
@@ -1242,7 +1253,8 @@
        "item": "Demand forecast experiment",
        "workspace": "Data Science Sandbox",
        "operations": 76,
-       "cost": 0.0
+       "cost": null,
+       "cost_note": "not on a paid capacity"
       },
       {
        "item": "BronzeLakehouse",
@@ -2327,7 +2339,8 @@
       "item": "Demand forecast experiment",
       "workspace": "Data Science Sandbox",
       "operations": 76,
-      "cost": 0.0
+      "cost": null,
+      "cost_note": "not on a paid capacity"
      },
      {
       "item": "BronzeLakehouse",
@@ -3189,14 +3202,15 @@
    "auth_mode": "none (simulated data)",
    "activity_days_read": "27 of 30"
   },
-  "caution": "",
+  "caution": " 76 operations did not run on a paid capacity, so no part of the cost goes to that work.",
   "onelake": "OneLake sizes: 9 of 9 items read, names and sizes only",
   "saving_basis": "Pause one hour after the last activity. 17 start-to-pause intervals with recorded activity, in the 25 settled days with complete activity data.",
   "pause_basis": "17 start-to-pause intervals with recorded activity, in the 25 settled days with complete activity data.",
   "chargeback": {
    "workspaces": 5337.27,
    "total": 5559.2,
-   "workspaces_without_cost": 3
+   "workspaces_without_cost": 1,
+   "not_paid": 2
   }
  },
  "operation": "self_test"

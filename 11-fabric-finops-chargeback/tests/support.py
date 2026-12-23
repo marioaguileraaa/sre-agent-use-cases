@@ -24,7 +24,7 @@ VIEWS = ("overview", "actions", "meters", "daily", "changes", "chargeback", "cap
 
 
 def uid(n):
-    return f"00000000-0000-0000-0000-0000000000{n:02d}"
+    return f"0000000a-0000-0000-0000-0000000000{n:02d}"
 
 
 SUB, CAPACITY, SCAN, CLIENT, PERSON = uid(2), uid(3), uid(4), uid(5), uid(41)
@@ -107,12 +107,15 @@ def offline():
         yield
 
 
+@contextmanager
 def clock(*moment):
+    """Now is this moment, in UTC. The local time is the one of Madrid in winter, also in a computer without time zones: a Windows without the package tzdata."""
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
             return cls(*moment, tzinfo=timezone.utc).astimezone(tz)
-    return patch("datetime.datetime", Clock)
+    with patch("datetime.datetime", Clock), patch("zoneinfo.ZoneInfo", lambda name: timezone(timedelta(hours=1))):
+        yield
 
 
 def fixed():
@@ -193,6 +196,7 @@ class FabricAPI:
         self.free = ()  # workspaces without capacity: the list of the identity says so, and the one of the administrator can still have their old one
         self.capacity, self.log, self.listed = "Active", None, (("demo", "F2", "Active"),)  # its state in Azure (None: it is not in the subscriptions), its starts and pauses, and what Fabric lists
         self.bill, self.http = None, {}  # rows of the daily cost (None: the usual ones, []: none), and an error for the addresses that have a text
+        self.ran = CAPACITY.upper(), "demo"  # the capacity that the activity log gives for each operation
         self.yesterday = (dt.datetime.now(timezone.utc) - timedelta(days=1)).date()
 
     def modules(self):
@@ -222,7 +226,7 @@ class FabricAPI:
 
     def events(self, day):
         """The activity of one day."""
-        event = {"CreationTime": f"{self.yesterday}T12:00:00Z", "Activity": "ViewReport", "UserId": MAIL, "WorkspaceId": WORKSPACES[0], "ReportName": "Summary", "ArtifactKind": "Report"}
+        event = {"CreationTime": f"{self.yesterday}T12:00:00Z", "Activity": "ViewReport", "UserId": MAIL, "WorkspaceId": WORKSPACES[0], "ReportName": "Summary", "ArtifactKind": "Report", "CapacityId": self.ran[0], "CapacityName": self.ran[1]}
         if self.failure == "edges":
             return [dict(event, CreationTime="2026-12-" + t) for t in ("08T23:59:59.9999999Z", "09T00:00:00Z", "16T00:59:59.9999999+01:00", "16T00:00:00Z")]
         if self.failure in ("one-gap", "zero", "invalid", "reservation") and day == "2026-12-10":

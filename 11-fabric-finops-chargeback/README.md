@@ -16,7 +16,7 @@ With live data, every figure comes from the tenant, and what cannot be read is s
 | **Why the cost changed** against the same weekdays just before (hours on, size, price), and what was different from the usual routine: a change of size, a night without pause, a start by somebody else, with who and when | Why a person took a decision, or what happened inside a workload |
 | **CU-h paid vs CU-h used**, hours on, time on after the last activity, days with almost no use, fixed-time pause simulation | Real-time CU utilization from the *Capacity Metrics* app (a service principal cannot query it; see [limits](#security-and-limits)) |
 | **FinOps actions with amount, evidence and owner**: pause sooner, days with almost no use, reservation yes/no, a smaller size, expensive notebooks, paused capacities, governance | Any automatic change. The tool never pauses, resumes, resizes, re-assigns or edits settings; a person applies the actions |
-| **Chargeback per workspace**: direct consumption of each meter by its real usage + a proportional share of the unused capacity; what cannot be allocated is shown apart | A perfect split: storage, transactions and deleted workspaces stay **not allocated** on purpose |
+| **Chargeback per workspace**: the bill of each capacity goes only to the work that ran on it, each meter by its real usage + a proportional share of the unused capacity; what cannot be allocated is shown apart | A perfect split: storage, transactions and deleted workspaces stay **not allocated** on purpose |
 | Who uses what: people (**masked by default**), top items, Spark notebooks, activity heat map, governance (failed refreshes, stale items, trial capacities, sensitive tenant settings) | Names of people unless explicitly requested for an authorized recipient |
 | **Access and use by group**: which groups and people can open each workspace and item, what each group's members used there, detail per person, and people with access but without activity (*not known* for those who could have run Spark where it was not read) | Group members without the optional Microsoft Graph read permissions (the report then shows what each group can open) |
 
@@ -25,13 +25,13 @@ With live data, every figure comes from the tenant, and what cannot be read is s
 - **Why the cost changed.** The settled days against the same weekdays just before, split into hours on, size of the capacity and price. And only what was different from the routine, with who and when.
 - **An owner for each action**, from your own tags or from the group that administers the workspace. Never a guess.
 - **Days that Azure has not settled yet** stay out of the conclusions, and a note next to the cost says that it can still change.
-- **"Not read" instead of zero** when a permission is missing, and what to do about it. For example, when the capacity is in another subscription. If only some of them are there, the total says which ones it does not include.
+- **"Not read" instead of zero** when a permission is missing, and what to do about it. For example, when the capacity is in another subscription. If only some of them are there, the total says which ones it does not include. Before a Fabric administrator approves the agent, nobody knows whether there are more, and the report says that too.
 - **A demo with simulated data**, without Fabric, permissions or cost ([see it first](#see-it-first-a-demo-with-simulated-data)).
 - **Short answers.** A report is answered on one screen, and 12 views answer one question each. For one hour, the questions of a chat use the data of its last report, and the answer says what time it is from.
 - **The report in the portal**, on its Live Reports page, updated by each run ([how](#the-report-in-the-portal)).
 - **The price that you pay**, taken from your bill, and a warning when a reservation probably covers the capacity already.
 
-**What was checked.** On 23 December 2026, this tool read a real tenant from the agent of another one, with the capacity paused, and changed nothing there. It read all the activity that Fabric keeps. The chargeback plus the cost that is not allocated added up to the bill, and the reasons of the change added up to the change. In a real chat, a second question used the data of the first one and said what time it was from, and asking for new data read the sources again. The one-command deployment put the case in a new agent in 4 min 28 s (with `-SkipCapacity -SkipFabric`: only Azure and the agent) and updated it in 3 minutes, and its reports were saved in the portal. Those runs used versions 6.1 and 6.2, and the later ones fix what they found. The tool passes 116 offline tests, which imitate the real shape of those answers. [`sample-run/`](sample-run/) is an earlier run, of version 5.2, with the names replaced. **Not checked with live data yet:** the sign-in with a certificate, the report in the portal with the data of a tenant that has Fabric, and a tenant with a capacity that the agent cannot read.
+**What was checked.** On 23 December 2026, this tool read a real tenant from the agent of another one, with the capacity paused, and changed nothing there. It read all the activity that Fabric keeps. The chargeback plus the cost that is not allocated added up to the bill, and the reasons of the change added up to the change. In a real chat, a second question used the data of the first one and said what time it was from, and asking for new data read the sources again. The one-command deployment put the case in a new agent in 4 min 28 s (with `-SkipCapacity -SkipFabric`: only Azure and the agent) and updated it in 3 minutes, and its reports were saved in the portal. Those runs used versions 6.1 and 6.2, and version 6.4 gave the same figures. The tool passes 119 offline tests, which imitate the real shape of those answers. [`sample-run/`](sample-run/) is an earlier run, of version 5.2, with the names replaced. **Not checked with live data yet:** the sign-in with a certificate, the report in the portal with the data of a tenant that has Fabric, and a tenant with two paid capacities, or with one that the agent cannot read.
 
 ## Business value
 
@@ -177,7 +177,7 @@ cd sre-agent-use-cases/11-fabric-finops-chargeback
 | `-TimeZone` | `Europe/Madrid` | IANA time zone of the pause recommendations |
 | `-SkipCapacity` | Off | For a tenant that already has Fabric capacities: no new capacity and no demo workspace. The report reads the capacities you have |
 | `-CapacitySubscriptionIds` | None | Other subscriptions with Fabric capacities, separated by commas. The identity also gets **Reader** and **Cost Management Reader** there |
-| `-SkipFabric` | Off | Azure and the agent only. At the end it prints the grant command for a Fabric administrator. Until they run it, the report has at most the cost and the hours on. Without a cost either, its verdict is *Access needed* |
+| `-SkipFabric` | Off | Azure and the agent only. At the end it prints the grant command for a Fabric administrator. Until they run it, the report has at most the cost and the hours on of the subscriptions that it reads, and that approval is its first action. Without a cost either, its verdict is *Access needed* |
 | `-IncludeGraphPermissions` | Off | Also runs [step 2b](#step-2b---optional-let-the-report-read-group-members-both-options). Needs Global Administrator or Privileged Role Administrator |
 | `-SkipScheduledTask` | Off | No monthly task |
 
@@ -222,7 +222,7 @@ In that tenant you need **Owner** on the subscription (it covers the capacity, t
 
 An F2 bills 2 CU for every hour it is switched on: **0.36 USD/h** in East US 2 and **0.44 USD/h** in West Europe (Azure retail prices, 10 December 2026), about 9-11 USD for a full day. A paused capacity bills nothing, apart from any smoothed usage still pending when you pause it ([Learn](https://learn.microsoft.com/fabric/enterprise/pause-resume)).
 
-> Do not use a **Fabric trial** capacity for this case. It is not an Azure resource, so it has no bill in Cost Management and no Activity Log. The report only lists it under governance.
+> Do not use a **Fabric trial** capacity for this case. It is not an Azure resource, so it has no bill in Cost Management and no Activity Log. The report lists it under governance and counts its work, without a cost.
 
 ### D2 - Add a workspace and real work
 
@@ -706,7 +706,7 @@ Day 2 gives Cost Management the 24-48 h it needs to publish the last days of the
 
 ![Summary](images/01-summary.png)
 
-The opening screen leads with the answer: the cost, the hours on, how much of what was paid for was used, why the cost changed and the possible saving. The verdict is *Action required* when half of the cost or more is capacity that no work used, *Review recommended* when it is 20 % or more, or when there is a saving or a risk to act on, and otherwise *On track*. If the cost is not known because the agent lacks an access, it is *Access needed*, with who has to approve it. If it is not known for another reason, such as a cost that Azure has not published yet, it is *Partial view*. When Fabric has a paid capacity that the agent cannot read, the total says which one it does not include, the first action says how to include it, and the verdict is never *On track*: it is *Partial view* if there is nothing else to act on. Below, where the cost goes and five key figures. When the last days can still change, the cost says so. The top bar has a **Print / PDF** button (A4, colours kept, page footer with title and date).
+The opening screen leads with the answer: the cost, the hours on, how much of what was paid for was used, why the cost changed and the possible saving. The verdict is *Action required* when half of the cost or more is capacity that no work used, *Review recommended* when it is 20 % or more, or when there is a saving or a risk to act on, and otherwise *On track*. If the cost is not known because the agent lacks an access, it is *Access needed*, with who has to approve it. If it is not known for another reason, such as a cost that Azure has not published yet, it is *Partial view*. When Fabric has a paid capacity that the agent cannot read, the total says which one it does not include, the first action says how to include it, and the verdict is never *On track*: it is *Partial view* if there is nothing else to act on. It is the same before a Fabric administrator approves the agent: the total is the one of the subscriptions that it reads, the report says that other capacities are not known, and the first action is that approval. Below, where the cost goes and five key figures. When the last days can still change, the cost says so. The top bar has a **Print / PDF** button (A4, colours kept, page footer with title and date).
 
 ### 9.2 FinOps actions - what to do, with amount, evidence and owner
 
@@ -754,7 +754,15 @@ People and applications (masked by default), the most used items and a day × ho
 
 ![Chargeback by workspace](images/07-chargeback-by-workspace.png)
 
-Direct cost + proportional share of the unused capacity = total, plus what is not allocated. The workspaces and the part not allocated always add up to the cost of the period. Then the Spark notebooks, with their time, failures and cost. Also exported to the chargeback CSV.
+Direct cost + proportional share of the unused capacity = total, plus what is not allocated. The workspaces and the part not allocated always add up to the cost of the period.
+
+The bill of each capacity goes only to the work that ran on it. Fabric says where each Spark session and most of the operations ran. For the rest, it is the capacity where the workspace is now. So:
+
+- A workspace that moved keeps the cost of what it did before.
+- The work on a trial, on Pro or on Premium Per User takes no part of the bill. It is counted in *Who uses it*, and it says *not on a paid capacity* instead of a cost.
+- The cost of a capacity that somebody deleted stays as not allocated, with its name.
+
+Then the Spark notebooks, with their time, failures and cost. Also exported to the chargeback CSV.
 
 ### 9.8 Access and use by group
 
@@ -795,7 +803,7 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 
 | Figure | Formula | Source |
 |---|---|---|
-| Billed cost | Sum of ActualCost for meters of `Microsoft.Fabric/capacities` in the closed days of the period. If Azure gives no cost at all, it is 0 only when no capacity could have one: Fabric lists none in another subscription, and the one that the agent can read was not on. Otherwise it is *not known*, never 0. If only a part of the paid capacities is there, the total names the ones that are missing | Cost Management + Fabric capacities + Activity Log |
+| Billed cost | Sum of ActualCost for meters of `Microsoft.Fabric/capacities` in the closed days of the period. If Azure gives no cost at all, it is 0 only when no capacity could have one: Fabric lists none in another subscription, and the one that the agent can read was not on. Otherwise it is *not known*, never 0. If only a part of the paid capacities is there, the total names the ones that are missing. If Fabric has not given its list, the total says that other capacities are not known | Cost Management + Fabric capacities + Activity Log |
 | Settled days | All but the last two closed days. The use, the pause, the size, the reservation, the price, the days with almost no use and the change of the cost use only these, because the cost and the activity of the last days can still change. The total has every day, and a note when one of the last two costs far more or less than its hours on explain | Cost Management + Activity Log |
 | On without use | The **Compute Pool** meter. Fabric bills the full capacity per hour; what no workload uses appears as Compute Pool | Cost Management |
 | CU-h paid vs used | Paid = CU-h of all the capacity meters. Used = the same without Compute Pool | Cost Management |
@@ -810,7 +818,7 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 | Reservation | Break-even = annual price of the reservation ÷ (pay-as-you-go × 8,760 h). It pays off only if the time on of the settled days is above it | Retail Prices |
 | A reservation probably covers it | The price in the bill is below 60 % of the public one, or the hours on have no cost | Cost Management + Retail Prices |
 | Size scenarios | Average CU used per hour on, and of the busiest day, divided by the CU of each smaller size | Cost Management (CU-h) |
-| Chargeback | Each meter split by its own real usage - **Spark:** seconds of each session; **AI:** Copilot / Data Agent requests; **Real-Time, Warehouse, Power BI, Data Factory:** operations. The unused capacity, in proportion to the direct cost. Storage, transactions and deleted workspaces stay **not allocated**. The work on a capacity whose bill was not read takes no part of this cost, and its own cost is *not known* | Cost Management + activity + Spark |
+| Chargeback | The bill of each capacity, split among the work that ran on it: each meter by its own real usage - **Spark:** seconds of each session; **AI:** Copilot / Data Agent requests; **Real-Time, Warehouse, Power BI, Data Factory:** operations. The unused capacity, in proportion to the direct cost. Storage, transactions, deleted workspaces and deleted capacities stay **not allocated**. The work on a trial, on Pro or on Premium Per User takes no part of the bill. Neither does the work on a capacity whose bill was not read, and its own cost is *not known* | Cost Management + activity + Spark |
 | Cost of the use of a group | Sum, over its members, of their allocated cost on the workspaces and items that the group can open (same allocation as the chargeback, share of unused capacity included). Not additive across groups | Activity + access + Graph members |
 | Cost of what a group can open | Chargeback total of the workspaces where the group has a role + allocated cost of the items shared with it | Chargeback + access |
 | Paused capacity to decide on | It has no workspaces and no cost in the period. To be paused when the report runs is not enough: it could be in use every day | Azure and Fabric capacities + Cost Management |
@@ -825,6 +833,8 @@ Ready-made questions for the agent, and the [coverage](#step-7---first-run-in-ch
 | The run is cancelled: *Call canceled by the client* | In its first minutes, a new agent can cancel a run while it prepares Python. Seen once, with [case 15](../15-azure-finops-monthly-review/README.md) | The agent can repeat it by itself, as it did then. If it does not, ask again in 5 minutes |
 | Verdict *Access needed* | The agent cannot read Fabric, the subscription of the capacity, or both | The first actions of the report say which approval is missing, who can give it and how. 15 minutes after it, ask for new data |
 | The total is *without* a capacity, such as “without prod (F64)” | Fabric lists that paid capacity, but the agent cannot read its subscription, or `SUBSCRIPTION_IDS` leaves it out | Run `grant-fabric-finops-access.ps1` with that subscription, as the first action says. If `SUBSCRIPTION_IDS` has a list, add it there too. Then ask for new data |
+| *Other capacities are not known* | Fabric has not given the list of its capacities, so there can be more in other subscriptions | Approve the agent identity, as the first action says. If Fabric failed, ask for new data later |
+| A group or a person has *not on a paid capacity* instead of a cost | Their work ran on a trial, on Pro or on Premium Per User, and no capacity bill pays for it | Nothing to fix. If a workspace should be on the paid capacity, a capacity administrator can move it in Fabric |
 | Admin APIs **401/403** (capacities, workspaces, items, activity) | Tenant setting *read-only admin APIs* does not include the group, has not propagated yet, or (Option B) the app has Power BI / Fabric API permissions with admin consent | Re-check step A2 / B2 setting 2, wait 15 min, remove any Power BI / Fabric API permission from the app |
 | Spark **403** | Tenant setting *call Fabric public APIs* missing for the group, or the identity is not on the workspace | Re-run the grant script, or add the group as Viewer in **Manage access** |
 | Cost **429** - *The billed cost is not available* | Cost Management limits the requests per subscription | Temporary. The tool waits as long as Azure asks, if it has time. In a few minutes, ask for new data or for another report. Meanwhile hours, activity, pause saving (at the public price) and governance still show, and amounts are `null`, never an invented 0 |

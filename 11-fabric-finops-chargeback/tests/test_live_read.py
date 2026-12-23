@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from support import (ARM, AZURE, DFS, EXCLUDED, EXCLUDED_GROUP, FAB, FOREIGN_GROUP, GRAPH, GROUP_NAME, ITEM_GROUP, LIMIT, MAIL, NAME, PAGE, PBI, PERSON, REGION, RID, SUB, VAULT, VIEWS, WORKSPACES, FabricAPI, Page, Response,
+from support import (ARM, AZURE, CAPACITY, DFS, EXCLUDED, EXCLUDED_GROUP, FAB, FOREIGN_GROUP, GRAPH, GROUP_NAME, ITEM_GROUP, LIMIT, MAIL, NAME, PAGE, PBI, PERSON, REGION, RID, SUB, VAULT, VIEWS, WORKSPACES, FabricAPI, Page, Response,
                      bad_joins, clock, files, fixed, folder, group, in_chat, size, sys, tool, uid)
 
 UNREAD = ("top_identities", "top_items", "spark_notebooks", "access_by_group", "failed_refreshes", "stale_refreshes", "tenant_settings", "items_unchanged_90_days", "idle_workspaces_on_paid_capacity")
@@ -523,6 +523,7 @@ class AccessTests(unittest.TestCase):
                 answer, page, data = self.read(**dict({"bill": []}, **state))
                 self.assertEqual((answer["verdict"], answer["headline"]["cost"], data["headline"]["total_cost"]), (verdict, cost, cost))
                 self.assertIn(text, page)
+                self.assertEqual(bool(re.search(r"The cost of the period is 0\.00 \w+, so there is nothing to allocate", page)), cost == 0)
                 self.assertEqual([a for a in data["actions"] if a["kind"] == "approval"], [])
                 self.assertEqual(answer["coverage"]["status"], "partial" if cost is None else "complete")
                 self.assertEqual("how_to_fix" in answer["coverage"], name == "Fabric failed")
@@ -541,6 +542,14 @@ class AccessTests(unittest.TestCase):
             with self.subTest(log=log, capacity=capacity):
                 answer, _, data = self.read(capacity=capacity, log=log, bill=[[20261212, "OneLake Storage Data Stored", 0.06, 2]])
                 self.assertEqual((answer["headline"]["hours_on"], data["change"]["on_hours_before"]), (hours, hours and 120))
+
+    def test_the_capacity_of_each_operation_is_the_one_of_the_activity_log(self):
+        listed = (("demo", "F2", "Active"), ("trial", "FT1", "Active"))
+        for ran, unpaid, not_allocated in (((CAPACITY.upper(), "demo"), 0, 0), ((uid(91).upper(), None), 1, 2.4), ((uid(97).upper(), "Shared On Premium - Reserved"), 1, 2.4)):
+            with self.subTest(ran[1]):
+                _, page, data = self.read(listed=listed, ran=ran)
+                self.assertEqual((data["not_in_the_chargeback"]["operations_not_on_a_paid_capacity"], data["chargeback_not_assignable"].get("Power BI: no use was recorded", 0)), (unpaid, not_allocated))
+                self.assertEqual("1 operation did not run on a paid capacity" in page, bool(unpaid))
 
     def test_the_total_says_which_paid_capacity_it_does_not_include(self):
         """Fabric lists the capacities of the whole tenant, and the bill has only the ones of the subscriptions that the agent can read."""
@@ -576,8 +585,19 @@ class MissingDataTests(unittest.TestCase):
         self.assertEqual([(c["name"], c["workspaces"], c["items"]) for c in data["capacities"]], [("demo", None, None)])
         self.assertEqual(sum(data["chargeback_not_assignable"].values()), 4.8)
         self.assertIn("Fabric denied access to the agent identity.", page)
-        self.assertEqual((answer["verdict"], [a for a in data["actions"] if a["kind"] == "approval"]), ("Action required", []))  # with the cost, the verdict is about the cost
+        self.assertEqual((answer["verdict"], [(a["title"], a["owner"]) for a in answer["top_actions"]]), ("Action required", [("Approve the agent identity in Microsoft Fabric", AccessTests.FABRIC)]))  # with the cost, the verdict is about the cost
         self.assertIn("step A2 of the guide has the script and the two tenant settings", answer["coverage"]["how_to_fix"])
+        # nobody knows yet whether there are more capacities in other subscriptions
+        self.assertIn("Microsoft Fabric cost 4.80 EUR in the last 30 closed days in the subscription that the agent can read. Other capacities are not known: a Fabric administrator has to approve the agent identity first.", answer["summary"])
+        for text in ('<div class="l">Cost of the period</div><div class="s">Only in the subscription that the agent can read. ', "no work used. Other capacities are not known.</p>", "by type of use and by meter. Only in the subscription that the agent can read: other capacities are not known."):
+            self.assertIn(text, page)
+        with fixed():
+            for state, reason in ((dict(failure="fabric-denied"), "a Fabric administrator has to approve"), (dict(http={f"{PBI}/admin/capacities": 500}), "Fabric did not give their list.")):
+                api = FabricAPI(state.pop("failure", None))
+                api.capacity, api.log, api.bill, api.http = "Paused", (), [[20261212, "OneLake Storage Data Stored", 0.06, 2]], state.get("http", {})
+                quiet = run(api)[0]
+                self.assertEqual((quiet["verdict"], quiet["headline"]["cost"], quiet["cost_without"]), ("Partial view", 0.06, "other capacities: they are not known, because Fabric has not given their list"))
+                self.assertIn(f"Other capacities are not known: {reason}", quiet["summary"])
         for wrong in ("None recorded", "No operations were recorded", "No refreshes were", "deleted or not in the inventory", "with recorded operations", "No records."):
             self.assertNotIn(wrong, page)
 

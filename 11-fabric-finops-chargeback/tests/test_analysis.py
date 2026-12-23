@@ -124,7 +124,7 @@ class CoverageTests(unittest.TestCase):
         raw["workspaces"][0]["capacity_id"] = uid(90)  # and now nobody works on the capacity of this bill
         _, page, data, _ = run(raw)
         self.assertEqual((data["chargeback_by_workspace"], round(sum(data["chargeback_not_assignable"].values()), 2)), ([], 34.6))
-        self.assertIn("All the recorded use is in the workspaces of prod (F64), and its bill was not read.", page)
+        self.assertIn("None of the recorded use ran on a capacity of this bill.", page)
 
     def test_without_a_capacity_it_says_what_to_do(self):
         answer, page, _, _ = run(dict(small_read(), cost_rows=[], arm_capacities=[]))
@@ -170,6 +170,76 @@ class CoverageTests(unittest.TestCase):
             gap = "Spark was not read in 1 other workspace of this capacity"
             self.assertEqual([gap in text for text in (page, answer["saving_basis"], answer["reading"])], [expected] * 3)
             self.assertEqual({r["workspace"]: r["spark_hours"] for r in data["chargeback_by_workspace"]}, {"Sales example": 1, "Operations example": None if expected else 0})
+
+
+class WhereTheWorkRanTests(unittest.TestCase):
+    """The activity log says the capacity of most operations. The bill of each capacity is shared only among the work that ran on it."""
+    DEV, TRIAL, USERS, SHARED, OLD, FAR = (uid(n) for n in range(90, 96))
+    NAMES = {CAPACITY: "demo", DEV: "dev", TRIAL: "Trial-demo", USERS: "Premium Per User - Reserved", SHARED: "Shared On Premium - Reserved", OLD: "oldcap", FAR: "elsewhere"}
+
+    def event(self, ws, where, who=MAIL, at="2026-12-14T10:00:00Z", activity="ViewReport"):
+        return {"t": at, "u": who, "a": activity, "itt": "Report", "it": "Report", "wsid": ws, "cap": where, "capn": self.NAMES.get(where, "")}
+
+    def tenant(self):
+        """The small one, with two more bills: dev (2 EUR of Power BI and 3 without use) and one that was deleted (1.50 EUR, and 1 of Spark)."""
+        raw, other = small_read(), lambda name: RID.lower().replace("demo", name)
+        raw["pbi_capacities"] += [dict(raw["pbi_capacities"][0], id=cid, name=self.NAMES[cid], sku=sku) for cid, sku in ((self.DEV, "F2"), (self.TRIAL, "FT1"), (self.USERS, "PP3"))]
+        raw["arm_capacities"].append(dict(raw["arm_capacities"][0], id=other("dev"), name="dev"))
+        raw["cost_rows"] += [dict(bill(day(25), meter, quantity), rid=other(name)) for name, meter, quantity in (("dev", "Power BI", 20), ("dev", "Compute Pool", 30), ("oldcap", "Power BI", 15), ("oldcap", "Spark Memory Optimized", 10))]
+        raw["workspaces"][1]["capacity_id"] = self.TRIAL  # it moved
+        raw["workspaces"].append({"id": uid(88), "name": "Pro example", "type": "Workspace", "capacity_id": ""})
+        raw["scope"].append(uid(88))
+        sales, operations = WORKSPACES[:2]
+        raw["events"] = [self.event(ws, where, who) for ws, where, who, times in (
+            (sales, CAPACITY, MAIL, 4), (sales, self.DEV, MAIL, 2), (sales, self.OLD, MAIL, 2), (sales, self.FAR, MAIL, 1), (operations, CAPACITY, "operator@example.invalid", 1), (operations, self.TRIAL, "operator@example.invalid", 5),
+            (uid(88), self.SHARED, "pro@example.invalid", 4), (uid(88), self.USERS, "pro@example.invalid", 1), (uid(89), CAPACITY, MAIL, 1)) for _ in range(times)]
+        raw["livy"] = [{"ws": ws, "item": "Prepare", "op": "Notebook", "user_id": who, "state": "Succeeded", "start": "2026-12-14T10:00:00Z", "end": "2026-12-14T10:10:00Z", "running_s": 600, "cap": where}
+                       for ws, who, where in ((sales, PERSON, self.OLD), (operations, uid(42), self.TRIAL))]
+        raw["access"] = [{"ws": w["id"], "item_id": None, "ptype": "Group", "name": f"Team {n}", "gid": uid(31 + n), "right": "Viewer"} for n, w in enumerate(raw["workspaces"])]
+        raw["group_members"] = {uid(31 + n): [{"id": uid(41 + n), "upn": who, "name": "", "created": None}] for n, who in enumerate((MAIL, "operator@example.invalid", "pro@example.invalid"))}
+        raw["sources"]["group_members"] = {"status": "ok"}
+        return raw
+
+    def split(self, data):
+        return {r["workspace"]: (r["direct"], r["idle_share"], r["total"]) for r in data["chargeback_by_workspace"]}, data["chargeback_not_assignable"]
+
+    def test_the_bill_of_each_capacity_goes_to_the_work_that_ran_on_it(self):
+        """demo has 33.60 EUR for 6 operations: 4 of Sales, 1 of Operations and 1 of a workspace that was deleted. dev has 5 EUR for 2 operations of Sales."""
+        raw = self.tenant()
+        answer, page, data, table = run(raw)
+        expected = {"Sales example": (9.47, 17.93, 27.4), "Operations example": (1.87, 3.73, 5.6)}, {"oldcap, a capacity that Fabric no longer lists": 2.5, "Workspaces deleted or not in the inventory": 5.6}
+        self.assertEqual((self.split(data), data["headline"]["total_cost"]), (expected, 41.1))
+        self.assertEqual(data["not_in_the_chargeback"], {"operations_not_on_a_paid_capacity": 10, "spark_sessions_not_on_a_paid_capacity": 1, "operations_on_a_capacity_that_is_not_in_the_bill": 1, "operations_on_a_capacity_no_longer_listed": 3, "workspaces_not_on_a_paid_capacity": ["Pro example"]})
+        for text in ("10 operations and 1 Spark session did not run on a paid capacity, so no part of the cost goes to that work.", "1 operation ran on elsewhere, which is not in this bill.", "3 operations ran on a capacity that Fabric no longer lists (oldcap), so its cost is not allocated."):
+            self.assertIn(text, page)
+            self.assertIn(text, answer["reading"])
+        for text in ("<b>1 workspace not on a paid capacity:</b> Pro example.", "The bill of each capacity is shared only among the work that ran on it.", "The capacity under each name is the one of today"):
+            self.assertIn(text, page)
+        self.assertRegex(table, r"(?m)^Operations example,.*,Trial-demo,FT1,.*,5\.6000,")
+        # what each group used is what its workspace takes, and there is a reason where nothing is paid
+        self.assertEqual([(g["group"], g["member_cost"], g["cost_of_accessible_resources"], g.get("member_cost_note")) for g in data["access_by_group"]], [("Team 0", 27.4, 27.4, None), ("Team 1", 5.6, 5.6, None), ("Team 2", None, None, "not on a paid capacity")])
+        with folder():
+            rows = replay(json.loads(json.dumps(raw)), operation="summary", view="groups")["rows"]
+        self.assertEqual([(r["cost_of_its_use"], r["cost_of_what_it_can_open"]) for r in rows], [(27.4, 27.4), (5.6, 5.6), ("not on a paid capacity", "not on a paid capacity")])
+        # a workspace that moves later keeps its cost, and a capacity that was deleted and created again is the same one
+        raw["workspaces"][0]["capacity_id"] = self.TRIAL
+        raw["pbi_capacities"][0]["id"] = uid(99)
+        self.assertEqual(self.split(run(raw)[2]), expected)
+        # an operation without its capacity counts where the workspace is now
+        raw["workspaces"][1]["capacity_id"] = uid(99)
+        raw["events"].append({"t": "2026-12-14T11:00:00Z", "u": "operator@example.invalid", "a": "ReadArtifact", "itt": "Report", "it": "Report", "wsid": WORKSPACES[1]})
+        self.assertEqual(self.split(run(raw)[2])[0]["Operations example"], (3.2, 6.4, 9.6))
+
+    def test_only_work_on_the_capacity_can_stop_its_pause(self):
+        raw, base = thirty_days(), run(thirty_days())[2]["headline"]["monthly_saving_identified"]
+        late = [self.event(WORKSPACES[1], self.TRIAL, at=(day(n) + timedelta(hours=19.5)).isoformat()) for n in range(3, 30)]
+        raw["pbi_capacities"].append(dict(raw["pbi_capacities"][0], id=self.TRIAL, name="Trial-demo", sku="FT1"))
+        for name, where, capn, today, saving in (("on a trial, and now it is on the capacity", self.TRIAL, "Trial-demo", CAPACITY, base), ("on the capacity, and now it is on a trial", CAPACITY, "demo", self.TRIAL, 0),
+                                                 ("on the capacity, before someone created it again", uid(98), "demo", self.TRIAL, 0), ("nobody knows where", uid(97), "", self.TRIAL, 0)):
+            with self.subTest(name):
+                raw["workspaces"][1]["capacity_id"] = today
+                data = run(dict(raw, events=raw["events"] + [dict(e, cap=where, capn=capn) for e in late]))[2]
+                self.assertEqual(data["headline"]["monthly_saving_identified"], saving)
 
 
 class SettledDayTests(unittest.TestCase):

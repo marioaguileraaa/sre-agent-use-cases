@@ -17,7 +17,7 @@ The report covers:
 - **Why the cost changed**: the settled days against the same weekdays just before, split into hours on, size of the capacity, price and the rest. And what was different from the usual routine (a change of size, a night without pause, a start by somebody else), with who and when.
 - **Hours on**: starts, pauses, time on after the last activity and what a fixed pause time would avoid.
 - **Who uses it**: people, items, notebooks and activity by hour.
-- **Chargeback by workspace**: direct cost plus a share of the unused capacity. What cannot be allocated stays apart.
+- **Chargeback by workspace**: the bill of each capacity goes only to the work that ran on it, as direct cost plus a share of the unused capacity. What cannot be allocated stays apart.
 - **Access and use by group**: what each group can open, what its members used, and who has access without activity.
 - **Reservation and size**, **governance** (capacities, refreshes, old items, tenant settings) and **coverage** of every source.
 
@@ -55,7 +55,8 @@ Use only `generate-fabric-chargeback-report`, one call at a time. `ListReports` 
 ## How to read the figures
 - `on_without_use` is the *Compute Pool* meter: Fabric bills the whole capacity for each hour on, and this is the part that no work used.
 - The verdict `Access needed` means that the cost is not known because the agent lacks an access. `Partial view` means that it is not known for another reason, such as a cost that Azure has not published yet, or that only a part of it is known. What is not known is never 0.
-- `cost_without` names the paid capacities that no cost of the answer includes, because their subscription was not read. Say it in the same sentence as the total, never call that total the cost of all Fabric, and give the approval that includes them.
+- `cost_without` names the paid capacities that no cost of the answer includes, because their subscription was not read. Say it in the same sentence as the total, never call that total the cost of all Fabric, and give the approval that includes them. Before Fabric gives its list, it says that other capacities are not known: then the total is only the one of the subscriptions that were read.
+- `not on a paid capacity` instead of a cost means that the work ran on a trial, on Pro or on Premium Per User, so no capacity bill pays for it. Say it like that: it is not a zero and nothing is missing. `workspaces_not_on_a_paid_capacity` counts those workspaces.
 - `cost_note` goes with the cost of the period. Repeat it: the last days can still go up or down.
 - Savings are estimates and some replace each other. Never add them up, and repeat the `unit` as it comes ("alternative", "to check").
 - `reservation_suspected: true` means that a reservation probably covers the capacity already. Then a pause saves only what the reservation does not cover: promise no saving.
