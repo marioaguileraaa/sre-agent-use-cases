@@ -9,9 +9,10 @@
 .DESCRIPTION
     Idempotent. Safe to run again. Every step prints OK or CHECK, and a summary table is printed at the end.
       1. Security group (default sg-sre-agent-fabric) with the identity as member.
-      2. Fabric tenant settings, scoped to that group only:
+      2. Fabric tenant settings for that group:
            - Service principals can call Fabric public APIs
            - Service principals can access read-only admin APIs
+         One that is on keeps the groups that it has. One that is off is turned on only for this group. The rest of it stays as it was.
       3. Workspace role (default Viewer) for the group on every active shared workspace (Spark sessions; OneLake needs more, see README).
       4. Azure RBAC on each capacity subscription: Reader + Cost Management Reader.
     It does NOT grant any write role on Fabric items, capacities, billing or tenant settings to the identity.
@@ -100,8 +101,12 @@ $gid = az ad group show --group $GroupName --query id -o tsv 2>$null
 if (-not $gid) { $gid = az ad group create --display-name $GroupName --mail-nickname $GroupName --description "Read-only identities for the Azure SRE Agent Fabric FinOps tool" --query id -o tsv }
 if ($gid) {
     $in = az ad group member check --group $gid --member-id $spId --query value -o tsv
-    if ($in -ne "true") { az ad group member add --group $gid --member-id $spId | Out-Null }
-    Note "Group $GroupName" $true "Identity is a member (group id $gid)"
+    $member = $in -eq "true"; $why = ""
+    if (-not $member) {
+        $why = (@(az ad group member add --group $gid --member-id $spId 2>&1 | ForEach-Object { "$_".Trim() }) -join " ").Trim()
+        $member = $LASTEXITCODE -eq 0 -or $why -match "already exist"
+    }
+    Note "Group $GroupName" $member $(if ($member) { "Identity is a member (group id $gid)" } else { "Could not add the identity to the group ($why). Without it, the identity has no access to Fabric. An owner of the group can add it in Entra ID (object ID $spId)." })
 } else { Note "Group $GroupName" $false "Could not create the group. Create it in Entra ID and add the identity manually."; return }
 
 # ---------- 3. Fabric tenant settings (scoped to the group) ----------
@@ -117,22 +122,40 @@ if ($ts.err -match "UserNotLicensed") {
         @{ label = "Service principals can call Fabric public APIs";      match = "Service principals can (call|use) Fabric" },
         @{ label = "Service principals can access read-only admin APIs";  match = "read-only admin API" }
     )
+    $settings = @($ts.data.tenantSettings) + @($ts.data.value)  # the service and its documentation do not give the list the same name
     foreach ($w in $wanted) {
-        $set = $ts.data.tenantSettings | Where-Object { $_.title -match $w.match } | Select-Object -First 1
+        $set = $settings | Where-Object { $_.title -match $w.match } | Select-Object -First 1
         if (-not $set) { Note $w.label $false "Setting not found by title; enable it in the Admin portal"; continue }
-        $groups = @()
-        if ($set.enabledSecurityGroups) { $groups += $set.enabledSecurityGroups | ForEach-Object { @{ graphId = $_.graphId; name = $_.name } } }
-        $wholeOrg = $set.enabled -and $groups.Count -eq 0
-        if ($wholeOrg -or ($set.enabled -and ($groups.graphId -contains $gid))) { Note $w.label $true "Already enabled (covers $GroupName)"; continue }
-        if (-not ($groups.graphId -contains $gid)) { $groups += @{ graphId = $gid; name = $GroupName } }
+        if ($set.excludedSecurityGroups.graphId -contains $gid) {
+            Note $w.label $false "$GroupName is one of the groups that this setting leaves out, so the identity has no access. Take it out of that list in Fabric > Admin portal > Tenant settings, and run this script again."; continue
+        }
+        $saved = @($set.enabledSecurityGroups | Where-Object { $_ })
+        if ($set.enabled -and $saved.Count -eq 0) { Note $w.label $true "Already enabled for the whole organization, which includes $GroupName"; continue }
+        if ($set.enabled -and $saved.graphId -contains $gid) { Note $w.label $true "Already enabled for $GroupName"; continue }
+        # A setting that is off can keep old groups. They have no access now, so turning it on must not give it to them.
+        $old = @(if (-not $set.enabled) { $saved | Where-Object { $_.graphId -ne $gid } | ForEach-Object { if ($_.name) { $_.name } else { $_.graphId } } })
+        $groups = @(if ($set.enabled) { $saved | ForEach-Object { @{ graphId = $_.graphId; name = $_.name } } }) + @{ graphId = $gid; name = $GroupName }
+        $body = @{ enabled = $true; enabledSecurityGroups = $groups }
+        # The documentation does not say what happens to what the request leaves out. So all the rest goes back as it was read.
+        foreach ($name in "delegateToCapacity", "delegateToDomain", "delegateToWorkspace") { if ($null -ne $set.$name) { $body[$name] = $set.$name } }
+        foreach ($name in "excludedSecurityGroups", "properties") { if ($null -ne $set.$name) { $body[$name] = @($set.$name) } }
         foreach ($attempt in 1..4) {
-            $u = AzRest "post" "$fab/v1/admin/tenantsettings/$($set.settingName)/update" $fab @{ enabled = $true; enabledSecurityGroups = $groups }
+            $u = AzRest "post" "$fab/v1/admin/tenantsettings/$($set.settingName)/update" $fab $body
             if ($u.ok -or $attempt -eq 4 -or $u.err -notmatch "400|Bad ?Request") { break }
             # A group created a moment ago can take a minute or two to reach Fabric, which answers 400 Bad Request meanwhile.
             Write-Host "    Fabric does not accept $GroupName yet; retrying in 30 seconds ($attempt/3)..." -ForegroundColor DarkGray
             Start-Sleep -Seconds 30
         }
-        if ($u.ok) { Note $w.label $true "Enabled for $GroupName" } else { Note $w.label $false "API update failed ($($u.err)). Run this script again in a few minutes, or enable it in Fabric > Admin portal > Tenant settings > Admin API settings for $GroupName" }
+        $now = @($u.data.tenantSettings) + @($u.data.value) | Where-Object { $_.settingName -eq $set.settingName } | Select-Object -First 1
+        if (-not $u.ok) {
+            Note $w.label $false "API update failed ($($u.err)). Run this script again in a few minutes, or enable it in Fabric > Admin portal > Tenant settings > Admin API settings for $GroupName"
+        } elseif ($now.enabled -and -not $now.enabledSecurityGroups) {
+            Note $w.label $false "Fabric answers that this setting is now on for the WHOLE organization, not only for $GroupName. Limit it now in Fabric > Admin portal > Tenant settings."
+        } elseif ($now -and -not ($now.enabled -and $now.enabledSecurityGroups.graphId -contains $gid)) {
+            Note $w.label $false "Fabric accepted the change, but its answer does not have $GroupName in this setting. Check it in Fabric > Admin portal > Tenant settings."
+        } else {
+            Note $w.label $true ("Enabled for $GroupName" + $(if ($old) { ". The setting was off and kept other groups, which get no access: $($old -join ', ')" }))
+        }
     }
 }
 

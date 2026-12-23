@@ -330,7 +330,7 @@ What it does (idempotent, safe to re-run; each step prints `OK` or `!!` and a su
 | # | Action | Why |
 |---|---|---|
 | 1 | Creates security group `sg-sre-agent-fabric` (change with `-GroupName`) and adds the UAMI as member | Fabric tenant settings are scoped to a group, never to the whole tenant |
-| 2 | Enables **Service principals can call Fabric public APIs** and **Service principals can access read-only admin APIs**, scoped **only** to that group | Admin APIs (sources 1-6, 15 and 16) and Fabric REST (sources 7 and 18) |
+| 2 | Enables **Service principals can call Fabric public APIs** and **Service principals can access read-only admin APIs** for that group. A setting that is on keeps the groups that it has. One that is off is turned on **only** for this group: if it kept old ones, the script names them and leaves them out. The rest of the setting stays as it was | Admin APIs (sources 1-6, 15 and 16) and Fabric REST (sources 7 and 18) |
 | 3 | Adds the group as **Viewer** on every active shared workspace (`-WorkspaceRole Contributor` to also read OneLake size; `-SkipWorkspaces` to do it by hand) | Spark sessions (source 7) and optionally OneLake (source 8) |
 | 4 | Assigns **Reader** + **Cost Management Reader** on each `-SubscriptionId` | ARM, Activity Log and Cost Management (sources 9-13 and 19) |
 

@@ -222,5 +222,5 @@ Six offline checks, from the root of the repository. They need no sign-in and cr
 | `pwsh -NoProfile -File shared/iac/tests/test-deploy-unchanged.ps1` | Every `iac/deploy.ps1` makes the same calls and writes the same as before. After a change on purpose, `-Update` writes the record again. |
 | `pwsh -NoProfile -File shared/iac/tests/test-cloud-shell-sign-in.ps1` | The sign-in of every `iac/deploy.ps1`. |
 | `pwsh -NoProfile -File shared/iac/tests/test-graph-grants.ps1` | In Cloud Shell, the scripts of cases 11 and 13 that grant Microsoft Graph permissions ask for a sign-in with a code, and only when something is missing. |
-| `pwsh -NoProfile -File shared/iac/tests/test-fabric-access.ps1` | The script of case 11 that gives the agent its access to Fabric tells a missing Fabric license from a missing role. |
+| `pwsh -NoProfile -File shared/iac/tests/test-fabric-access.ps1` | The script of case 11 that gives the agent its access to Fabric. It tells a missing Fabric license from a missing role, changes a tenant setting only for the group of the agent, and never says OK when the agent has no access or the setting is open to everybody. |
 | `pwsh -NoProfile -File shared/iac/tests/test-no-progress-bar.ps1` | No script draws the progress bar that makes Cloud Shell slow. |
